@@ -140,3 +140,35 @@ inside a function. Type checking is weak.
 `sh4cc.c` + `src/` (compiler; `output.c` writes objects), `shlink.c`, `asm/` (encoder,
 assembler, shared ELF writer), `rt/` (`edlrt.c` device runtime, `simrt.c` simulator runtime),
 `tools/`, `tests/`, `sh4sim.c`.
+
+## Standalone PC build
+
+The host tools can be built independently of NTOS and the device SDK using
+CMake 3.13 or newer, a C compiler, and Python 3 for the tests. On Linux, MinGW on Windows,
+or an equivalent GCC/Clang environment:
+
+    cmake -S . -B build/pc -DCMAKE_BUILD_TYPE=Release
+    cmake --build build/pc
+    ctest --test-dir build/pc --output-on-failure
+    cmake --install build/pc --prefix dist
+
+The `ctest --test-dir` and `cmake --install` commands above require CMake 3.20
+and 3.15 respectively; on older CMake, run `ctest` and `make install` from
+the build directory after setting `CMAKE_INSTALL_PREFIX`.
+
+`dist/bin` contains `sh4cc`, `shlink`, `asmsh_lite`, and the test simulator;
+`dist/share/sh4cc/rt` contains the target runtimes. Windows binaries are PC
+executables, not the similarly named SH4 NTOS executables. They generate
+big-endian SH4AL-DSP ELF objects and do not require a SuperH GCC at runtime.
+The CI workflow publishes separate Windows x86, Windows x64, and Linux x64
+artifacts. Use an x86 or x64 MinGW compiler respectively when configuring.
+Optional `-DSH4CC_BIG=ON` lifts the compiler's host-side table limits.
+
+Example (paths relative to this source directory):
+
+    dist/bin/sh4cc examples/hello.c -o hello.obj
+    dist/bin/shlink -f bin -e _main -o hello.bin hello.obj
+
+The tools retain the C-subset and ABI limitations described above. The
+assembler has its own syntax, and the simulator only supports the instruction
+subset it documents.

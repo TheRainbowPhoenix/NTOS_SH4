@@ -256,7 +256,8 @@ int unlink(char *path)
 
 int main(int argc, char **argv);
 /* calls main; exit() unwinds to the same frame from any depth */
-__asm__ static int rt_run(int argc, char **argv){
+__asm__ static int rt_run(int argc, char **argv)
+{
     "        mov.l   r8,@-r15"
     "        mov.l   r9,@-r15"
     "        mov.l   r10,@-r15"
@@ -281,20 +282,25 @@ __asm__ static int rt_run(int argc, char **argv){
     "        mov.l   @r15+,r8"
     "        .align  4"
     "save:   .data.l _rt_saved_sp"
-    "entry:  .data.l _main"} __asm__ void exit(int status){"        mov.l   @(save,pc),r0"
-                                                           "        mov.l   @r0,r15"
-                                                           "        mov     r4,r0"
-                                                           "        lds.l   @r15+,pr"
-                                                           "        mov.l   @r15+,r14"
-                                                           "        mov.l   @r15+,r13"
-                                                           "        mov.l   @r15+,r12"
-                                                           "        mov.l   @r15+,r11"
-                                                           "        mov.l   @r15+,r10"
-                                                           "        mov.l   @r15+,r9"
-                                                           "        rts"
-                                                           "        mov.l   @r15+,r8"
-                                                           "        .align  4"
-                                                           "save:   .data.l _rt_saved_sp"}
+    "entry:  .data.l _main"
+}
+__asm__ void exit(int status)
+{
+    "        mov.l   @(save,pc),r0"
+    "        mov.l   @r0,r15"
+    "        mov     r4,r0"
+    "        lds.l   @r15+,pr"
+    "        mov.l   @r15+,r14"
+    "        mov.l   @r15+,r13"
+    "        mov.l   @r15+,r12"
+    "        mov.l   @r15+,r11"
+    "        mov.l   @r15+,r10"
+    "        mov.l   @r15+,r9"
+    "        rts"
+    "        mov.l   @r15+,r8"
+    "        .align  4"
+    "save:   .data.l _rt_saved_sp"
+}
 
 static char then_program[PATH_LIMIT];
 static int same_text(char *a, char *b)

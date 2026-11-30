@@ -5,6 +5,16 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <stdlib.h>
+/* Windows defaults to text-mode descriptors, which corrupts ELF and spool
+ * files (CR/LF translation and 0x1a EOF).  Keep every tool file binary. */
+#ifdef _WIN32
+#include <io.h>
+static int sh4cc_host_open(const char *path, int flags, int mode)
+{
+    return _open(path, flags | _O_BINARY, mode);
+}
+#define open sh4cc_host_open
+#endif
 #define OUTPUT_FLAGS (O_WRONLY | O_CREAT | O_TRUNC)
 #else
 #define OUTPUT_FLAGS 577

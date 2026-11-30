@@ -30,3 +30,59 @@ jobs:
           name: SH4CC-NTOS
           path: sh4cc/ntos/
           if-no-files-found: error
+  pc-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure, build and test standalone host tools
+        run: |
+          cmake -S sh4cc -B sh4cc/build/pc -DCMAKE_BUILD_TYPE=Release
+          cmake --build sh4cc/build/pc --parallel
+          ctest --test-dir sh4cc/build/pc --output-on-failure
+          cmake --install sh4cc/build/pc --prefix "$PWD/sh4cc/dist"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SH4CC-PC-linux-x86_64
+          path: sh4cc/dist/
+          if-no-files-found: error
+
+  pc-windows:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - msystem: MINGW32
+            prefix: mingw-w64-i686
+            arch: x86
+            pe_machine: '0x14c'
+          - msystem: MINGW64
+            prefix: mingw-w64-x86_64
+            arch: x64
+            pe_machine: '0x8664'
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: ${{ matrix.msystem }}
+          update: true
+          install: >-
+            ${{ matrix.prefix }}-gcc
+            ${{ matrix.prefix }}-cmake
+            ${{ matrix.prefix }}-ninja
+            ${{ matrix.prefix }}-python
+      - name: Configure, build and test standalone host tools
+        run: |
+          cmake -S sh4cc -B sh4cc/build/pc -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build sh4cc/build/pc
+          ctest --test-dir sh4cc/build/pc --output-on-failure
+          cmake --install sh4cc/build/pc --prefix "$PWD/sh4cc/dist"
+          python sh4cc/tests/check_pe.py "${{ matrix.pe_machine }}" sh4cc/dist/bin/*.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SH4CC-PC-windows-${{ matrix.arch }}
+          path: sh4cc/dist/
+          if-no-files-found: error

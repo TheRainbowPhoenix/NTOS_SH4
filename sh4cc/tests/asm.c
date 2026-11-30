@@ -11,7 +11,8 @@ void show(int v)
     } while (v);
     write(1, t + i, 12 - i);
 }
-__asm__ int dot(const int *x, const int *y, int n){
+__asm__ int dot(const int *x, const int *y, int n)
+{
     "        mov     #0,r0"
     "loop:   mov.l   @r4+,r1"
     "        mov.l   @r5+,r2"
@@ -21,16 +22,17 @@ __asm__ int dot(const int *x, const int *y, int n){
     "        bf/s    loop"
     "        add     r1,r0     ; delay slot"
     "        rts"
-    "        nop"} __asm__ int magic(void){"        mov.l   @(value,pc),r0"
-                                           "        rts"
-                                           "        nop"
-                                           "        .align  4"
-                                           "value:  .data.l H'12345"} int a[4] = {
-    1,
-    2,
-    3,
-    4
-};
+    "        nop"
+}
+__asm__ int magic(void)
+{
+    "        mov.l   @(value,pc),r0"
+    "        rts"
+    "        nop"
+    "        .align  4"
+    "value:  .data.l H'12345"
+}
+int a[4] = {1, 2, 3, 4};
 int b[4] = {5, 6, 7, 8};
 int main(void)
 {

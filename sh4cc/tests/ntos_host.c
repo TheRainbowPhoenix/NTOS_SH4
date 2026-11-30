@@ -9,10 +9,13 @@ int write(int fd, char *buffer, int count);
 int close(int fd);
 void exit(int status);
 int unlink(char *path);
-__asm__ int lseek(int fd, int offset, int whence){"        mov     #8,r3"
-                                                  "        trapa   #34"
-                                                  "        rts"
-                                                  "        nop"}
+__asm__ int lseek(int fd, int offset, int whence)
+{
+    "        mov     #8,r3"
+    "        trapa   #34"
+    "        rts"
+    "        nop"
+}
 #define FILE_AREA 0x8C400000
 #define IMAGE_AREA 0x8C800000
 #define IMAGE_LIMIT 0x000EA000

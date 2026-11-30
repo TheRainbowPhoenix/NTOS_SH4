@@ -4,8 +4,7 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
-#include <fcntl.h>
-#include <unistd.h>
+#include "rt/host.h"
 #define BASE 0x8C000000u
 #define SIZE (32u << 20)
 static uint8_t M[SIZE];

@@ -5,19 +5,7 @@
  *         or import becomes a relocation). -o writes a flat image and ignores sections.
  * -list prints an ASMSH-PY style listing.
  */
-#ifndef __SH4CC__
-#include <fcntl.h>
-#include <unistd.h>
-#include <stdlib.h>
-#define OUTPUT_FLAGS (O_WRONLY | O_CREAT | O_TRUNC)
-#else
-#define OUTPUT_FLAGS 577
-int open(char *path, int flags, int mode);
-int read(int fd, char *buffer, int count);
-int write(int fd, char *buffer, int count);
-int close(int fd);
-void exit(int status);
-#endif
+#include "../rt/host.h"
 
 #include "sh4enc.c"
 #include "elf.c"
