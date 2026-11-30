@@ -1,5 +1,5 @@
 /* Call a relocatable SH4BE NTOS PE from its separate, vetted P1 stack.
- * r4 entry, r5 API table, r6 guest stack end. Return int in r0.
+ * r4 entry, r5 API table, r6 guest stack end, r7 argv. Return int in r0.
  * Preserve host PR/GBR/VBR/SR/MAC/callee registers even on normal return.
  * A faulting guest is NOT recoverable without a dedicated guest VBR.
  */
@@ -23,7 +23,7 @@ _ntos_exword_invoke:
     mov r4,r0
     mov r5,r4
     mov r6,r15
-    mov #0,r5
+    mov r7,r5
     mov #0,r6
     jsr @r0
     nop

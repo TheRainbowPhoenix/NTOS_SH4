@@ -1182,7 +1182,7 @@ sh4cc-ntos:
 	cp $(addprefix sh4cc/ntos/,$(SH4CC_FILES)) $(OUTDIR)/
 # Cross-compile the safe NTOS exec/Ob/Ex/IO fixtures from the SAME sources
 # as Hollyhock. Only proven non-faulting probes enter physical Exword builds.
-exword-probes: sh4cc-ntos exword-vmtest $(NT_PROBE_DIST)/OBTEST.EXE $(NT_PROBE_DIST)/EVTEST.EXE $(NT_PROBE_DIST)/POOLTEST.EXE $(NT_PROBE_DIST)/IOTEST.EXE $(NT_PROBE_DIST)/PROCTEST.EXE $(NT_PROBE_DIST)/PROCNEXT.EXE $(NT_PROBE_DIST)/PROCFINAL.EXE $(NT_PROBE_DIST)/MMTEST.EXE $(NT_PROBE_DIST)/MMROTEST.EXE $(OUTDIR)/NATIVEVM.EXE $(OUTDIR)/MMREUSE.EXE $(OUTDIR)/MMSTRESS.EXE $(OUTDIR)/ROMDIAG.EXE $(NT_PROBE_DIST)/CALC.EXE $(NT_PROBE_DIST)/DLGCHK.EXE $(NT_PROBE_DIST)/GWESCHK.EXE $(NT_PROBE_DIST)/PAGERTEST.EXE $(NT_PROBE_DIST)/PAGERSTRESS.DLL
+exword-probes: $(OUTDIR)/CMD.EXE sh4cc-ntos exword-vmtest $(NT_PROBE_DIST)/OBTEST.EXE $(NT_PROBE_DIST)/EVTEST.EXE $(NT_PROBE_DIST)/POOLTEST.EXE $(NT_PROBE_DIST)/IOTEST.EXE $(NT_PROBE_DIST)/PROCTEST.EXE $(NT_PROBE_DIST)/PROCNEXT.EXE $(NT_PROBE_DIST)/PROCFINAL.EXE $(NT_PROBE_DIST)/MMTEST.EXE $(NT_PROBE_DIST)/MMROTEST.EXE $(OUTDIR)/NATIVEVM.EXE $(OUTDIR)/MMREUSE.EXE $(OUTDIR)/MMSTRESS.EXE $(OUTDIR)/ROMDIAG.EXE $(NT_PROBE_DIST)/CALC.EXE $(NT_PROBE_DIST)/DLGCHK.EXE $(NT_PROBE_DIST)/GWESCHK.EXE $(NT_PROBE_DIST)/PAGERTEST.EXE $(NT_PROBE_DIST)/PAGERSTRESS.DLL
 	@mkdir -p $(OUTDIR)
 	cp $(NT_PROBE_DIST)/OBTEST.EXE $(NT_PROBE_DIST)/EVTEST.EXE $(NT_PROBE_DIST)/POOLTEST.EXE $(NT_PROBE_DIST)/IOTEST.EXE $(NT_PROBE_DIST)/PROCTEST.EXE $(NT_PROBE_DIST)/PROCNEXT.EXE $(NT_PROBE_DIST)/PROCFINAL.EXE $(NT_PROBE_DIST)/MMTEST.EXE $(NT_PROBE_DIST)/MMROTEST.EXE $(OUTDIR)/
 	cp $(NT_PROBE_DIST)/CALC.EXE $(OUTDIR)/
@@ -1271,3 +1271,15 @@ exword: ntx exword-probes
 	  $(if $(EXWORD_METADATA_SOURCE),-DEXWORD_METADATA_SOURCE="$(EXWORD_METADATA_SOURCE)",)
 	cmake --build build-exword --parallel 2
 	$(PYTHON) tools/check_exword_d01.py build-exword $(EXWORD_PAYLOAD_DIR)
+
+# Native EX-word command shell: no COREDLL and no CP400 API-window literals.
+$(BUILDDIR)/payload/cmd_exword.o: payload/cmd_exword.c payload/nt_cmd_model.h payload/nt_launch_args.h
+	@mkdir -p $(dir $@)
+	$(CC) -c $< -o $@ $(PAYLOAD_CFLAGS)
+
+$(BUILDDIR)/payload/cmd_exword.elf: $(BUILDDIR)/payload/cmd_exword.o payload/payload.ld
+	$(LD) -nostdlib -Wl,--emit-relocs -Wl,-e,_main -T payload/payload.ld -o $@ $<
+
+$(OUTDIR)/CMD.EXE: $(BUILDDIR)/payload/cmd_exword.elf tools/elf2ntx.py
+	@mkdir -p $(dir $@)
+	$(PYTHON) tools/elf2ntx.py $< -o $@

@@ -14,6 +14,7 @@
 #include "rom32a_mmu.hpp"
 #include "native_vm.hpp"
 #include "../src/nt/process.hpp"
+#include "../payload/nt_launch_args.h"
 #include "profile.hpp"
 #include "../src/pe.hpp"
 #include "../src/pe_rebase.hpp"
@@ -26,11 +27,11 @@
 extern "C" {
     uint32_t ntos_exword_lookup_coredll(const char *);
     int ntos_exword_dll_main(void *,uint32_t,void *);
-    int ntos_exword_invoke(uint32_t,const void *const *,uint32_t);
+    int ntos_exword_invoke(uint32_t,const void *const *,uint32_t,char **);
     int ntos_exword_invoke_dll(uint32_t,uint32_t,uint32_t,uint32_t);
     /* Provide all tested NtosApi indices without touching the CP400-only
      * 0x08100000 P0 TLB API window. */
-    const void *ntos_host_table[64]={};
+    const void *ntos_host_table[91]={};
 }
 
 static const char *g_error="not started";
@@ -295,6 +296,16 @@ static uint32_t exword_vk(uint32_t key)
         case KEY_EXIT: case KEY_ACON: return 0x80u;
         case KEY_DEL: return 0x08u;
         case KEY_SHIFT: return 0x10u;
+        case KEY_EX_AUDIO: case KEY_EX_LAYOUT: return 0xb3u;
+        case KEY_EX_ZOOM: return ' ';
+        case KEY_EX_JUMP: return '\t';
+        case KEY_EX_HISTORY: return 0x90u;
+        case KEY_PAGEUP: return 0x95u;
+        case KEY_PAGEDOWN: return 0x96u;
+        case KEY_COMMA: return ',';
+        case KEY_LEFTP: return '(';
+        case KEY_RIGHTP: return ')';
+        case KEY_EXP: return '=';
         case KEY_0: return '0';
         case KEY_1: return '1';
         case KEY_2: return '2';
@@ -341,6 +352,11 @@ static uint32_t host_event(uint32_t *x,uint32_t *y,uint32_t *direction)
             /* Exword QWERTY scan codes map to upper-case VK values for
              * navigation, but printable text defaults to lower-case.
              * Preserve hardware Shift instead of generating both cases. */
+            if(e.key>=KEY_EX_Q && e.key<=KEY_EX_M && keydown(KEY_ALPHA)) {
+                unsigned i=(unsigned)e.key-KEY_EX_Q;
+                if(i<10u)vk=(uint32_t)"1234567890"[i];
+                else if(e.key==KEY_EX_A)vk='.';
+            }
             if(vk>='A' && vk<='Z' && !keydown(KEY_SHIFT))
                 vk=vk-'A'+'a';
             *x=vk;*y=0u;*direction=0u;
@@ -377,6 +393,9 @@ static char g_guest_root[NTOS_EXWORD_PATH_MAX];
 /* Serial foreground execution only. Each child starts AFTER parent Ob/Ex
  * teardown and native OS descriptor close; no shared P0 address space. */
 static char g_next_program[NTOS_EXWORD_PATH_MAX];
+static char g_next_command[NT_LAUNCH_TEXT];
+static bool g_command_resume;
+bool ntos_exword_command_resume(){return g_command_resume;}
 static unsigned g_handoff_depth;
 static uint32_t g_guest_cookie_seed=1u;
 /* NTOS Ob issues stale-proof typed file handles; no raw fd escapes. */
@@ -461,7 +480,7 @@ static int guest_launch(const char *path)
         if(leaf[len]=='\\' || leaf[len]=='/')return 0;
         ++len;
     }
-    if(len<5u || !same_case(leaf+len-4u,".EXE"))return 0;
+    if(len<5u || !same_case(leaf+len-4u,".EXE") || same_case(leaf,"AALARM.EXE"))return 0;
     uint32_t size=0u;
     if(ntos_exword_file_size(candidate,&size)<0) {
         char actual[NTOS_EXWORD_PATH_MAX];
@@ -480,7 +499,49 @@ static int guest_launch(const char *path)
         g_next_program[j]=candidate[j];++j;
     }
     g_next_program[j]=0;
+    g_next_command[0]=0;
     return candidate[j]==0?1:0;
+}
+
+/* Copy a bounded literal command before queuing the child. No ARG writes. */
+static int guest_queue_command(const char *path,const char *args)
+{
+    char text[NT_LAUNCH_TEXT];
+    if(!args)return 0;
+    unsigned n=0u;
+    for(;n<sizeof text;++n) {
+        if(!guest_buffer((void *)(args+n),1u))return 0;
+        text[n]=args[n];
+        if(!text[n])break;
+    }
+    if(n==sizeof text || !nt_launch_copy(text,text) || !guest_launch(path))return 0;
+    (void)nt_launch_copy(g_next_command,text);
+    return 1;
+}
+
+/* Return one bounded directory page, from the current flat content folder. */
+static int guest_command_dir(char *out,unsigned cap)
+{
+    if(!out || cap<2u || cap>512u || !guest_buffer(out,cap) || !g_guest_root[0])return -1;
+    char pattern[NTOS_EXWORD_PATH_MAX];
+    unsigned n=0u;
+    while(g_guest_root[n] && n+3u<sizeof pattern) {
+        pattern[n]=g_guest_root[n];++n;
+    }
+    if(g_guest_root[n])return -1;
+    pattern[n++]='\\';pattern[n++]='*';pattern[n]=0;
+    auto *page=ntos_exword_scratch();
+    unsigned more=0u,used=0u;
+    if(ntos_exword_scan_exes_page(pattern,0u,page,&more)<0)return -1;
+    for(unsigned i=0u;i<page->count;++i) {
+        if(page->kinds[i]==5u)continue;
+        const char *name=page->names[i];
+        unsigned j=0u;
+        while(name[j] && used+2u<cap)out[used++]=name[j++];
+        if(used+1u<cap)out[used++]='\n';
+    }
+    out[used]=0;
+    return more?1:0;
 }
 
 /* HH3-compatible open flags: 1 read, 2 write, 2|4 write and create. */
@@ -622,7 +683,7 @@ static uint32_t nt_free(uint32_t process,uint32_t *base,uint32_t *size,
 }
 static void init_host_api()
 {
-    for(unsigned i=0;i<64u;++i)ntos_host_table[i]=nullptr;
+    for(unsigned i=0;i<91u;++i)ntos_host_table[i]=nullptr;
     ntos_host_table[0]=(const void *)&host_puts;
     ntos_host_table[2]=(const void *)&host_refresh;
     ntos_host_table[3]=(const void *)&host_malloc;
@@ -668,6 +729,8 @@ static void init_host_api()
     ntos_host_table[51]=(const void *)&nt_alloc;
     ntos_host_table[52]=(const void *)&nt_protect;
     ntos_host_table[53]=(const void *)&nt_free;
+    ntos_host_table[NT_LAUNCH_ARGS_SLOT]=(const void *)&guest_queue_command;
+    ntos_host_table[90]=(const void *)&guest_command_dir;
 }
 struct Source {const char *path;};
 static bool file_read(void *context,uint32_t off,uint8_t *to,uint32_t n)
@@ -794,8 +857,10 @@ static bool nt_write_word(void *,uint32_t at,uint32_t value)
     return true;
 }
 
-int ntos_exword_run_pe(const char *path,const char *content_dir,uint32_t *exit_code)
+static int run_pe_with_args(const char *path,const char *content_dir,uint32_t *exit_code,const char *args)
 {
+    NT_LAUNCH_ARGS launch;
+    nt_launch_prepare(&launch,const_cast<char *>(path),args);
     if(exit_code)*exit_code=0u;
     set_error("invalid EXE path");
     if(!path || !exit_code)return -1;
@@ -893,7 +958,7 @@ int ntos_exword_run_pe(const char *path,const char *content_dir,uint32_t *exit_c
     dupdate();
     int rc=ntos_exword_invoke(
         modules[exe].base+modules[exe].pe.oh.entry_rva,
-        ntos_host_table,area.stack_end-16u);
+        ntos_host_table,area.stack_end-16u,launch.argv);
     unload();
     /* DLL and COREDLL teardown happens BEFORE releasing guest heap. */
     ntos_exword_dll_main(nullptr,0u,nullptr);
@@ -909,13 +974,24 @@ int ntos_exword_run_pe(const char *path,const char *content_dir,uint32_t *exit_c
         child[at]=g_next_program[at];++at;
     }
     child[at]=0;
+    char child_args[NT_LAUNCH_TEXT];
+    (void)nt_launch_copy(child_args,g_next_command);
     g_next_program[0]=0;
+    g_next_command[0]=0;
     ntos_exword_arena_release(area);
     if(child[0]) {
         ++g_handoff_depth;
-        int status=ntos_exword_run_pe(child,content_dir,exit_code);
+        int status=run_pe_with_args(child,content_dir,exit_code,child_args);
         --g_handoff_depth;
+        if(!g_handoff_depth && rc==0x434d4401)g_command_resume=true;
         return status;
     }
     return 0;
+}
+
+int ntos_exword_run_pe(const char *path,const char *content_dir,uint32_t *exit_code)
+{
+    g_command_resume=false;
+    g_next_command[0]=0;
+    return run_pe_with_args(path,content_dir,exit_code,"");
 }

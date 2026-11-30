@@ -5,3 +5,6 @@
 #include <stdint.h>
 int ntos_exword_run_pe(const char *path,const char *content_dir,uint32_t *exit_code);
 const char *ntos_exword_pe_error(void);
+
+/* True only when a CMD handoff finished; the picker may reopen the shell. */
+bool ntos_exword_command_resume();
