@@ -39,7 +39,10 @@ provides Back, Home and Search.
 When `CMD.EXE` is installed at the storage root, NTOS boots the **native
 command prompt** first. The original EXE picker remains available when CMD is
 absent, and typing `EXIT` returns to that picker. `RUN app.exe` or a bare EXE
-name launches a PE through NTOS's existing serial foreground handoff. When
+name launches a PE through NTOS's existing serial foreground handoff.
+The shell uses the full system TouchKB and accepts literal arguments, e.g.
+`SH4CC TRY.C -o TRY.OBJ`, `SHLINK -f exe -o TRY.EXE NTRT.OBJ TRY.OBJ`,
+and `TRY.EXE`. Explicit arguments override `.ARG` defaults for this launch only. When
 the child exits, a fresh CMD session starts (command history is not yet saved
 across launch).
 

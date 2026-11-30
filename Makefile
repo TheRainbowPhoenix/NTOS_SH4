@@ -385,7 +385,7 @@ $(GDIBLIT_EXE): $(GDIBLIT_ELF) $(COREDLL_DLL) tools/elf2ntx.py
 	$(PYTHON) tools/elf2ntx.py $< -o $@ --import-module COREDLL.DLL
 
 # Native shell runs as a real COREDLL/GWES client. No new ABI profile.
-$(CMD_OBJ): $(PAYLOAD_DIR)/cmd.c $(PAYLOAD_DIR)/nt_cmd_model.h $(PAYLOAD_DIR)/nt_tiling.h $(PAYLOAD_DIR)/wince_ui.h $(PAYLOAD_DIR)/ntimport.h
+$(CMD_OBJ): $(PAYLOAD_DIR)/cmd.c $(PAYLOAD_DIR)/nt_cmd_model.h $(PAYLOAD_DIR)/nt_launch_args.h $(PAYLOAD_DIR)/nt_tiling.h $(PAYLOAD_DIR)/wince_ui.h $(PAYLOAD_DIR)/ntimport.h
 	@mkdir -p $(dir $@)
 	$(CC) -c $< -o $@ $(PAYLOAD_CFLAGS)
 

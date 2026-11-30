@@ -35,6 +35,7 @@
 #include "mmu.hpp"
 #include "nt/mm_protect.hpp"
 #include "nt/launch_policy.hpp"
+#include "../payload/nt_launch_args.h"
 #include "nt/picker.hpp"
 #include "nt/native_vm.hpp"
 #include "nt/guest_buffer.hpp"
@@ -202,6 +203,7 @@ struct NtosApi {
     uint32_t (*ps_user_arm)(uint32_t,uint32_t);          // [86] vetted TRAPA sites
     uint32_t (*ps_user_syscalls)(void);                  // [87] actual VBR dispatches
     uint32_t (*io_open_handle_count)(void);             // [88] kernel Io FILE_OBJECT count
+    int32_t (*queue_command)(const char *,const char *); // [89] serial argv handoff
 };
 
 static int cur_row = 0;
@@ -910,6 +912,7 @@ static uint32_t ntos_ex_pool_live() {return ntos_process_current().pool.current;
 static uint32_t ntos_ob_handle_count() {return ntos_process_current().handles.used;}
 
 static char pending_app[96];
+static char pending_command[NT_LAUNCH_TEXT];
 static uint32_t pending_parent_pid=0u;
 static int32_t ntos_launch(const char *name) {
     char path[96];if(!kernel_path(path,name))return 0;
@@ -917,8 +920,15 @@ static int32_t ntos_launch(const char *name) {
     if(fs_close(fd)<0)return 0;
     unsigned i=0;for(;i+1<sizeof(pending_app)&&path[i];++i)pending_app[i]=path[i];
     pending_app[i]=0;
+    pending_command[0]=0;
     pending_parent_pid=g_nt_process.ke.process.active ?
         g_nt_process.ke.process.unique_process_id : 0u;
+    return 1;
+}
+static int32_t ntos_queue_command(const char *name,const char *args) {
+    char text[NT_LAUNCH_TEXT];
+    if(!nt_launch_copy(text,args) || !ntos_launch(name))return 0;
+    (void)nt_launch_copy(pending_command,text);
     return 1;
 }
 static NtosApi g_ntos_api = {
@@ -1011,6 +1021,7 @@ static NtosApi g_ntos_api = {
     &ntos_ps_user_arm, // [86]
     &ntos_ps_user_syscalls, // [87]
     &ntos_io_open_handle_count, // [88]
+    &ntos_queue_command, // [89]
 };
 
 // ---------------------------------------------------------------------------
@@ -2572,7 +2583,7 @@ static int run_mapped(uint8_t *file, uint32_t fsize, const pe::Image &hdr,
                       const char *extra_path, uint32_t extra_size,
                       int *out_ret, const char **err,
                       const char *source_path=nullptr,
-                      uint32_t parent_pid=0u) {
+                      uint32_t parent_pid=0u,char **command_argv=nullptr) {
     (void)core_path;(void)core_size;(void)extra_path;(void)extra_size;
     *err="unknown";
     (void)source_path; // used only by the streamed-build variant
@@ -3340,7 +3351,8 @@ static int run_mapped(uint8_t *file, uint32_t fsize, const pe::Image &hdr,
         using exe_entry=int (*)(const NtosApi *,char **,char **);
         exe_entry entry=reinterpret_cast<exe_entry>(
             nodes[0].mapped.base+hdr.oh.entry_rva);
-        *out_ret=entry(&g_ntos_api,nullptr,nullptr);
+        char *no_args[2]={nullptr,nullptr};
+        *out_ret=entry(&g_ntos_api,command_argv?command_argv:no_args,nullptr);
         *err="ok";
         rc=0;
         dll_plan.detach(callback,nodes);
@@ -3995,7 +4007,8 @@ int main(int argc, char **argv, char **envp) {
             wait_error_key_release();
             continue;
         }
-        ret = entry(&g_ntos_api, nullptr, nullptr);
+        char *no_args[2]={nullptr,nullptr};
+        ret = entry(&g_ntos_api, no_args, nullptr);
         if(!fs_recover()) {
             g_nt_process.finish();
             Mem_Free(image);
@@ -4019,6 +4032,9 @@ int main(int argc, char **argv, char **envp) {
             char next[96];unsigned i=0;
             for(;i+1<sizeof(next)&&pending_app[i];++i)next[i]=pending_app[i];
             next[i]=0;pending_app[0]=0;
+            NT_LAUNCH_ARGS command;
+            nt_launch_prepare(&command,next,pending_command);
+            pending_command[0]=0;
             const uint32_t parent_for_next=pending_parent_pid;
             pending_parent_pid=0u;
             uint8_t *app_file=nullptr;uint32_t app_size=0;const char *launch_error=nullptr;
@@ -4027,11 +4043,11 @@ int main(int argc, char **argv, char **envp) {
             bool ok=read_pe_source(next,false,false,&app_hdr,nullptr,
                                    &app_size,&launch_error);
             if(ok)ok=run_mapped(nullptr,app_size,app_hdr,nullptr,0,nullptr,0,
-                                &ret,&launch_error,next,parent_for_next)==0;
+                                &ret,&launch_error,next,parent_for_next,command.argv)==0;
 #else
             bool ok=read_module_file(next,&app_file,&app_size,&launch_error);
             if(ok)ok=pe::parse(app_file,app_size,&app_hdr)==0;
-            if(ok)ok=run_mapped(app_file,app_size,app_hdr,nullptr,0,nullptr,0,&ret,&launch_error,nullptr,parent_for_next)==0;
+            if(ok)ok=run_mapped(app_file,app_size,app_hdr,nullptr,0,nullptr,0,&ret,&launch_error,nullptr,parent_for_next,command.argv)==0;
 #endif
             if(app_file)Mem_Free(app_file);
             if(ok && ret) {

@@ -22,8 +22,7 @@ included simulator). Nothing has run on real hardware.**
 (`make ntos-dist` stages them in `ntos/`; these generated files are not tracked). They are SH4 big-endian PE
 programs compiled by sh4cc itself. `make ntos-test` runs them on the simulator.
 
-Put these and your sources in the NTOS folder (flat, 8.3 names). NTOS passes no command line,
-so each program reads `<NAME>.ARG`; `-then X.EXE` starts the next program after success:
+Put these and your sources in the NTOS folder (flat, 8.3 names). Updated NTOS CMD passes a one-shot argument vector. Picker launches still have no command line, so each program reads `<NAME>.ARG`; `-then X.EXE` starts the next program after success:
 
     SH4CC.ARG    TRY.C -o TRY.OBJ -then SHLINK.EXE
     SHLINK.ARG   -f exe -o TRY.EXE NTRT.OBJ TRY.OBJ -then TRY.EXE
