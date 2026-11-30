@@ -1,0 +1,42 @@
+        .CPU SH4ALDSP
+        .IMPORT _c_scale, _c_table
+        .EXPORT _asm_sum, _asm_call, _asm_names, _asm_buffer
+        .SECTION P,CODE,ALIGN=4
+; int asm_sum(int n): sum of the first n entries of the C table
+_asm_sum:
+        MOV.L   @(ptable,PC),R1
+        MOV     #0,R0
+loop:   MOV.L   @R1+,R2
+        DT      R4
+        BF/S    loop
+        ADD     R2,R0
+        RTS
+        NOP
+        .ALIGN  4
+ptable: .DATA.L _c_table
+; int asm_call(int x): calls back into C through a local data word
+_asm_call:
+        STS.L   PR,@-R15
+        MOV.L   @(pfn,PC),R1
+        MOV.L   @R1,R1
+        JSR     @R1
+        NOP
+        MOV.L   @(pbias,PC),R1
+        MOV.L   @R1,R1
+        ADD     R1,R0
+        LDS.L   @R15+,PR
+        RTS
+        NOP
+        .ALIGN  4
+pfn:    .DATA.L vector
+pbias:  .DATA.L bias+4
+        .SECTION D,DATA,ALIGN=4
+vector: .DATA.L _c_scale
+bias:   .DATA.L 999, 100
+_asm_names:
+        .DATA.L text, text+3
+text:   .DATA.B H'6F, H'6B, 0, H'67, H'6F, 0
+        .SECTION B,DATA,ALIGN=4
+_asm_buffer:
+        .RES.L  16
+        .END

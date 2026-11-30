@@ -1,0 +1,25 @@
+        .CPU    SH4ALDSP
+        .SECTION P,CODE
+        .EXPORT _dot
+; int dot(const short *x, const short *y, int n)
+_dot:
+        CLRMAC
+        MOV     #0,R0
+loop:   MAC.W   @R4+,@R5+
+        DT      R6
+        BF      loop
+        STS     MACL,R0
+        RTS
+        NOP
+tail:   MOV.L   @(table,PC),R1
+        MOV.W   @(small,PC),R2
+        MOVA    @(table,PC),R0
+        BRA     tail
+        BF/S    tail
+        .ALIGN  4
+table:  .DATA.L H'12345678, tail
+small:  .DATA.W 100, -1
+        MOVS.W  @R4+,X0
+        PADD    X0, Y0, A0  MOVX.W @R4+,X1  MOVY.W @R6,Y0
+        DCT PCOPY X0,A0
+        .END

@@ -1,0 +1,10 @@
+build/
+sh4cc
+sh4cc-big
+shlink
+asmsh_lite
+sh4sim
+__pycache__/
+
+/ntos/*.EXE
+/ntos/*.OBJ

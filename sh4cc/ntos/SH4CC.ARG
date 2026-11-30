@@ -1,0 +1,1 @@
+TRY.C -o TRY.OBJ -then SHLINK.EXE

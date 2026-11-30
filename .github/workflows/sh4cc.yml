@@ -1,0 +1,32 @@
+name: SH4CC toolchain
+on:
+  push:
+    branches: [main, feat/exword-d01-ntosh-20261121]
+    paths:
+      - 'sh4cc/**'
+      - '.github/workflows/sh4cc.yml'
+  pull_request:
+    paths:
+      - 'sh4cc/**'
+      - '.github/workflows/sh4cc.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test SH4CC
+        run: |
+          make -C sh4cc test
+          make -C sh4cc ntos-test
+          make -C sh4cc ntos-dist
+          for file in SH4CC.EXE SHLINK.EXE ASMSH.EXE NTRT.OBJ; do
+            test -s "sh4cc/ntos/$file"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SH4CC-NTOS
+          path: sh4cc/ntos/
+          if-no-files-found: error
