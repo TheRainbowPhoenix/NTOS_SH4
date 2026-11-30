@@ -203,6 +203,7 @@ struct NtosApi {
     uint32_t (*ps_user_arm)(uint32_t,uint32_t);          // [86] vetted TRAPA sites
     uint32_t (*ps_user_syscalls)(void);                  // [87] actual VBR dispatches
     uint32_t (*io_open_handle_count)(void);             // [88] kernel Io FILE_OBJECT count
+    int32_t (*queue_command)(const char *,const char *); // [89] serial argv handoff
 };
 
 static int cur_row = 0;
@@ -1021,7 +1022,6 @@ static NtosApi g_ntos_api = {
     &ntos_ps_user_syscalls, // [87]
     &ntos_io_open_handle_count, // [88]
     &ntos_queue_command, // [89]
-    int32_t (*queue_command)(const char *,const char *); // [89] serial argv handoff
 };
 
 // ---------------------------------------------------------------------------
