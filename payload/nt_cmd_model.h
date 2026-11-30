@@ -3,6 +3,7 @@
  * redirection, or command interpolation. A path launches a PE through NTOS. */
 #ifndef NTOS_CMD_MODEL_H
 #define NTOS_CMD_MODEL_H
+#include "nt_launch_args.h"
 
 typedef enum {
     NT_CMD_EMPTY,
@@ -23,6 +24,7 @@ typedef enum {
 typedef struct {
     NT_CMD_KIND kind;
     char path[96];
+    char args[NT_LAUNCH_TEXT];
 } NT_CMD_ACTION;
 
 static inline int nt_cmd_space(char c)
@@ -98,8 +100,16 @@ static inline void nt_cmd_parse(const char *line, NT_CMD_ACTION *a)
         return;
     a->kind = NT_CMD_EMPTY;
     a->path[0] = 0;
+    a->args[0] = 0;
     if (!line)
         return;
+    unsigned length = 0;
+    while (length < NT_LAUNCH_TEXT && line[length])
+        ++length;
+    if (length == NT_LAUNCH_TEXT) {
+        a->kind = NT_CMD_BAD;
+        return;
+    }
     while (nt_cmd_space(line[i]))
         ++i;
     start = i;
@@ -140,7 +150,10 @@ static inline void nt_cmd_parse(const char *line, NT_CMD_ACTION *a)
     }
     while (nt_cmd_space(line[i]))
         ++i;
-    if (line[i] != 0 && a->kind != NT_CMD_BAD_PATH)
+    if (a->kind == NT_CMD_RUN) {
+        if (!nt_launch_copy(a->args, line + i))
+            a->kind = NT_CMD_BAD;
+    } else if (line[i] != 0 && a->kind != NT_CMD_BAD_PATH)
         a->kind = NT_CMD_BAD;
 }
 #endif

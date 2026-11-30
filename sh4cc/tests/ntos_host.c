@@ -234,10 +234,10 @@ int load(char *path)
     entry = IMAGE_AREA + le32(h + 24 + 16);
     return entry;
 }
-int call(int entry, int *api)
+int call(int entry, int *api, char **argv)
 {
-    int (*f)(int *) = (int (*)(int *))entry;
-    return f(api);
+    int (*f)(int *, char **, char **) = (int (*)(int *, char **, char **))entry;
+    return f(api, argv, 0);
 }
 int main(int argc, char **argv)
 {
@@ -260,7 +260,7 @@ int main(int argc, char **argv)
     program[i] = 0;
     while (1) {
         next_name[0] = 0;
-        status = call(load(program), api_table);
+        status = call(load(program), api_table, depth ? 0 : argv + 1);
         say("[");
         say(program);
         say(status ? " failed]\n" : " ok]\n");

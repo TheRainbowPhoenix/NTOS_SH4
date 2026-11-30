@@ -20,16 +20,29 @@ NT_DEFINE(FindFirstFileW)
 NT_DEFINE(FindNextFileW)
 NT_DEFINE(FindClose)
 
+/* The real COREDLL SIP owns the bottom of the display and emits WM_CHAR. */
+typedef struct {
+    DWORD size, flags;
+    RECT desktop, sip;
+    DWORD data_size;
+    void *data;
+} CMD_SIP_INFO;
+NT_IMPORT(int, SipShowIM, (DWORD))
+NT_IMPORT(int, SipGetInfo, (CMD_SIP_INFO *))
+NT_DEFINE(SipShowIM)
+NT_DEFINE(SipGetInfo)
+
 static const WCHAR16 shell_class[] = {'N', 'T', 'O', 'S', 'C', 'm', 'd', 0};
 static const WCHAR16 shell_title[] = {'N', 'T', 'O', 'S', ' ', 'C', 'o',
                                       'm', 'm', 'a', 'n', 'd', 0};
 static const WCHAR16 files_pattern[] = {'\\', 'f', 'l', 's', '0', '\\', '*', '.', 'E', 'X', 'E', 0};
 static NT_TILE_STATE layout;
-static char entry[80];
+static char entry[NT_LAUNCH_TEXT];
 static unsigned entry_len;
 static char history[16][48];
 static unsigned history_count;
-static unsigned keyboard_open, keyboard_numeric;
+static unsigned keyboard_open;
+static int (*queue_command)(const char *,const char *);
 static void *shell_window;
 
 #define FACE RGB(248, 249, 251)
@@ -61,6 +74,19 @@ static void redraw(void)
 {
     if (shell_window)
         NT_CALL(InvalidateRect, (shell_window, 0, 0));
+}
+static void set_keyboard(unsigned on)
+{
+    if (NT_CALL(SipShowIM, (on)))
+        keyboard_open = on;
+    redraw();
+}
+static void sync_keyboard(void)
+{
+    CMD_SIP_INFO info;
+    info.size = sizeof(info);
+    if (NT_CALL(SipGetInfo, (&info)))
+        keyboard_open = info.flags & 1u;
 }
 static void add_input(int ch)
 {
@@ -114,6 +140,8 @@ static void command_execute(const char *line)
             line_history("HELP CLS DIR RUN EXIT");
             line_history("SPLIT FULL SWAP ROTATE KB");
             line_history("RUN app.exe or Apps\\name\\app.exe");
+            line_history("SH4CC TRY.C -o TRY.OBJ");
+            line_history("SHLINK -f exe -o TRY.EXE NTRT.OBJ TRY.OBJ");
             break;
         case NT_CMD_CLS:
             history_count = 0;
@@ -136,13 +164,17 @@ static void command_execute(const char *line)
             nt_tile_rotate(&layout);
             break;
         case NT_CMD_KB:
-            keyboard_open = !keyboard_open;
+            set_keyboard(!keyboard_open);
             break;
         case NT_CMD_RUN:
             line_history("Launching EXE (serial handoff)");
             /* API returns 1 only if the file can be opened by the kernel.
              * The current process must exit to let the loader start it. */
-            if (NT_CALL(coredll_launch, (a.path)))
+            if (a.args[0] && !queue_command) {
+                line_history("Arguments require updated NTOS loader");
+                break;
+            }
+            if (a.args[0] ? queue_command(a.path, a.args) : NT_CALL(coredll_launch, (a.path)))
                 NT_CALL(PostQuitMessage, (0));
             else
                 line_history("Cannot open EXE");
@@ -208,7 +240,11 @@ static void pane_paint(void *dc, unsigned pane)
         int baseline = c.bottom - 25;
         ui_fill(dc, c.left + 3, baseline - 3, c.right - 3, baseline + 19, FACE);
         text_clipped(dc, c.left + 7, baseline, "> ", c.right - c.left - 10, BLUE);
-        text_clipped(dc, c.left + 23, baseline, entry, c.right - c.left - 30, INK);
+        /* Keep the typing end visible on the narrow CP400 display. */
+        unsigned visible = (unsigned)((c.right - c.left - 38) / 10);
+        if (visible > 47) visible = 47;
+        unsigned start = entry_len > visible ? entry_len - visible : 0;
+        text_clipped(dc, c.left + 23, baseline, entry + start, c.right - c.left - 30, INK);
         int available = (baseline - c.top - 6) / 18;
         if (available > 15)
             available = 15;
@@ -231,69 +267,13 @@ static void pane_paint(void *dc, unsigned pane)
         }
     }
 }
-static void key_button(void *dc, int l, int t, int r, int b, const char *s)
-{
-    ui_fill(dc, l, t, r, b, WHITE);
-    ui_fill(dc, l, b - 1, r, b, EDGE);
-    ui_fill(dc, r - 1, t, r, b, EDGE);
-    text_clipped(dc, l + 5, t + 9, s, r - l - 7, INK);
-}
-/* The native profile does not yet render the phone FingerKB DLL as a
- * COREDLL SIP. This small fallback makes the real command line usable. */
-static void keyboard_paint(void *dc)
-{
-    const char *rows[3] = {"qwertyuiop", "asdfghjkl", "zxcvbnm.\\/"};
-    ui_fill(dc, 0, 328, 320, 528, BAR);
-    for (int row = 0; row < 3; ++row) {
-        int x0 = row == 1 ? 18 : 3;
-        int count = row == 1 ? 9 : 10;
-        int y = 331 + row * 45;
-        for (int col = 0; col < count; ++col) {
-            char label[2] = {keyboard_numeric && row == 0 ? "1234567890"[col] : rows[row][col], 0};
-            int x = x0 + col * 31;
-            key_button(dc, x, y, x + 29, y + 41, label);
-        }
-    }
-    key_button(dc, 3, 468, 62, 522, keyboard_numeric ? "ABC" : "123");
-    key_button(dc, 66, 468, 158, 522, "SPACE");
-    key_button(dc, 162, 468, 238, 522, "DEL");
-    key_button(dc, 242, 468, 317, 522, "ENTER");
-}
-static int keyboard_touch(int x, int y)
-{
-    if (y < 328 || x < 0 || x >= 320)
-        return 0;
-    if (y >= 468) {
-        if (x < 64)
-            keyboard_numeric = !keyboard_numeric;
-        else if (x < 160)
-            add_input(' ');
-        else if (x < 240)
-            add_input(8);
-        else
-            enter_input();
-        return 1;
-    }
-    int row = (y - 331) / 45;
-    if (row < 0 || row >= 3 || y >= 331 + (row + 1) * 45 - 4)
-        return 1;
-    int x0 = row == 1 ? 18 : 3;
-    int col = (x - x0) / 31;
-    int count = row == 1 ? 9 : 10;
-    if (x < x0 || col < 0 || col >= count || (x - x0) % 31 >= 29)
-        return 1;
-    const char *rows[3] = {"qwertyuiop", "asdfghjkl", "zxcvbnm.\\/"};
-    add_input(keyboard_numeric && row == 0 ? "1234567890"[col] : rows[row][col]);
-    return 1;
-}
 static void paint(void *dc)
 {
-    nt_tile_work_bottom(&layout, keyboard_open ? 328 : 528);
-    ui_fill(dc, 0, 24, 320, 528, FACE);
+    sync_keyboard();
+    nt_tile_work_bottom(&layout, keyboard_open ? 271 : 528);
+    ui_fill(dc, 0, 24, 320, keyboard_open ? 271 : 528, FACE);
     pane_paint(dc, 0);
     pane_paint(dc, 1);
-    if (keyboard_open)
-        keyboard_paint(dc);
 }
 static void choose_tool(int index)
 {
@@ -304,10 +284,6 @@ static void choose_tool(int index)
 }
 static void touch(int x, int y)
 {
-    if (keyboard_open && keyboard_touch(x, y)) {
-        redraw();
-        return;
-    }
     int pane = nt_tile_hit(&layout, x, y);
     if (pane < 0)
         return;
@@ -325,7 +301,7 @@ static void touch(int x, int y)
         else
             nt_tile_split(&layout);
     } else if (pane == 0 && y >= c.bottom - 28) {
-        keyboard_open = 1;
+        set_keyboard(1);
     } else if (pane == 1 && y >= c.top + 4) {
         choose_tool((y - c.top - 4) / 28);
     }
@@ -342,15 +318,25 @@ static int shell_proc(void *hwnd, DWORD msg, DWORD wp, DWORD lp)
         }
         return 0;
     }
+    if (msg == 0x001au || msg == 0x0005u) { /* WM_SETTINGCHANGE / WM_SIZE */
+        sync_keyboard();
+        redraw();
+        return 0;
+    }
+    if (msg == 0x0102u) { /* WM_CHAR from full TouchKB */
+        if (wp == VK_RETURN) enter_input();
+        else add_input((int)wp);
+        return 0;
+    }
     if (msg == WM_KEYDOWN) {
         if (wp == VK_RETURN)
             enter_input();
         else if (wp == 8 || wp == 0x2eu)
             add_input(8);
         else if (wp == 0x71u)
-            keyboard_open = !keyboard_open;
+            sync_keyboard(); /* COREDLL already toggled the SIP */
         else if (wp == 27u && keyboard_open)
-            keyboard_open = 0;
+            set_keyboard(0);
         else if (wp >= 32u && wp <= 126u)
             add_input((int)wp);
         redraw();
@@ -362,8 +348,11 @@ static int shell_proc(void *hwnd, DWORD msg, DWORD wp, DWORD lp)
     }
     return 0;
 }
-int main(void)
+int main(const void **api, char **argv, char **envp)
 {
+    (void)envp;
+    if (api && argv)
+        queue_command = (int (*)(const char *,const char *))api[NT_LAUNCH_ARGS_SLOT];
     ui_init();
     nt_tile_init(&layout, 320, 528, 24);
     history_count = 0;
@@ -381,6 +370,7 @@ int main(void)
     if (!shell_window)
         return 2;
     NT_CALL(ShowWindow, (shell_window, 1));
+    set_keyboard(1);
     NT_CALL(UpdateWindow, (shell_window));
     for (;;) {
         int rc = NT_CALL(GetMessageW, (&msg, shell_window, 0, 0));
@@ -389,6 +379,7 @@ int main(void)
         NT_CALL(TranslateMessage, (&msg));
         NT_CALL(DispatchMessageW, (&msg));
     }
+    set_keyboard(0);
     NT_CALL(DestroyWindow, (shell_window));
     shell_window = 0;
     return 0;
