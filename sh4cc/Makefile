@@ -82,6 +82,7 @@ ntos-test: all ntos build/simrt.obj
 	$(SIM) -o build/ntos_host.bin build/simrt.obj build/ntos_host.obj
 	rm -rf build/ntos-run && mkdir -p build/ntos-run && cp -r build/ntos/* ntos/TRY.C ntos/*.ARG sh4cc.c shlink.c src asm rt build/ntos-run/
 	cd build/ntos-run && ../../sh4sim ../ntos_host.bin SH4CC.EXE | grep -q "compiled and linked on the device" && echo "PASS ntos compile, link, run"
+	cd build/ntos-run && ../../sh4sim ../ntos_host.bin SH4CC.EXE TRY.C -o CLI.OBJ | grep -q "done" && test -s CLI.OBJ && cmp CLI.OBJ TRY.OBJ && echo "PASS explicit NTOS argv overrides ARG" 
 	cd build/ntos-run && echo 'sh4cc.c -o SELF.OBJ -then SHLINK.EXE' > SH4CC.ARG && echo '-f exe -o SH4CC2.EXE NTRT.OBJ SELF.OBJ' > SHLINK.ARG && \
 	  ../../sh4sim ../ntos_host.bin SH4CC.EXE > /dev/null && echo 'sh4cc.c -o SELF2.OBJ' > SH4CC2.ARG && ../../sh4sim ../ntos_host.bin SH4CC2.EXE > /dev/null && \
 	  cmp SELF.OBJ ../sh4cc.obj && cmp SELF2.OBJ SELF.OBJ && echo "PASS ntos self-compile"

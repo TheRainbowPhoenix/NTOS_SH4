@@ -1,7 +1,7 @@
 /* Runtime for programs run by NTOS (EX-word and HH3 hosts): ntos_entry receives the NtosApi
  * table, builds argc/argv, calls main and provides open/read/write/close/unlink/exit.
  *
- * NTOS passes no command line, so arguments are read from <NAME>.ARG in the program's folder
+ * New NTOS loaders pass a one-shot argv. Picker launches still read <NAME>.ARG in the program's folder
  * (SH4CC.EXE -> SH4CC.ARG; shlink -f exe writes the name into rt_name). "-then X.EXE" in
  * that file starts X.EXE after a successful run, so one tap can compile, link and run.
  *
@@ -306,7 +306,7 @@ static int same_text(char *a, char *b)
     return *a == *b;
 }
 /* argv[0] is the program name, the rest comes from <NAME>.ARG */
-static int file_arguments(void)
+static int file_arguments(char **incoming)
 {
     char name[24];
     int n = 0;
@@ -326,6 +326,21 @@ static int file_arguments(void)
     name[n + 2] = 'R';
     name[n + 3] = 'G';
     name[n + 4] = 0;
+    if (incoming && incoming[0] && incoming[1]) {
+        /* Copy the ephemeral loader vector before using it. Same literal
+         * token grammar as .ARG, including the existing -then handoff. */
+        for (i = 1; i < ARGUMENT_LIMIT && incoming[i]; i++) {
+            int j = 0;
+            if (used && used < ARGUMENT_TEXT - 1)
+                argument_text[used++] = ' ';
+            while (incoming[i][j] && used < ARGUMENT_TEXT - 1)
+                argument_text[used++] = incoming[i][j++];
+            if (incoming[i][j])
+                return -1;
+        }
+        if (i == ARGUMENT_LIMIT)
+            return -1;
+    } else {
     if (rt_name[0] == '@')
         return argc;
     fd = open(name, 0, 0);
@@ -335,6 +350,7 @@ static int file_arguments(void)
            (got = read(fd, argument_text + used, ARGUMENT_TEXT - 1 - used)) > 0)
         used += got;
     close(fd);
+    }
     argument_text[used] = 0;
     start = 0;
     for (i = 0; i <= used; i++) {
@@ -355,13 +371,17 @@ static int file_arguments(void)
     arguments[argc] = 0;
     return argc;
 }
-int ntos_entry(struct ntos_api *api)
+int ntos_entry(struct ntos_api *api, char **argv, char **envp)
 {
     int argc;
     int status;
     int i;
     host = api; /* the image is reloaded for every run */
-    argc = file_arguments();
+    argc = file_arguments(argv);
+    if (argc < 0) {
+        say("command line too long\n");
+        return 1;
+    }
     status = rt_run(argc, arguments);
     for (i = 0; i < FILE_LIMIT; i++)
         if (file_mode[i])

@@ -48,6 +48,23 @@ fxsdk-exword/gint-exword for the D01.
 
 The payload files are *not embedded* in the D01's 128 KiB image.
 
+## Command prompt
+
+Select `CMD.EXE` from the native picker. It uses the physical QWERTY keyboard;
+SHIFT gives capitals and ALPHA+Q..P gives digits. AUDIO/LAYOUT or the touch
+SYMBOLS button toggles a small punctuation assist keyboard. EXE submits,
+DEL erases, HISTORY/UP recalls, LEFT/RIGHT scroll output, EXIT returns to the
+picker. `DIR` lists the first content-folder page; use the picker for more.
+
+    SH4CC TRY.C -o TRY.OBJ
+    SHLINK -f exe -o TRY.EXE NTRT.OBJ TRY.OBJ
+    TRY.EXE
+
+Each foreground program replaces the shell and is unloaded before CMD reopens.
+Arguments are passed in memory once, leaving the `.ARG` defaults untouched.
+There are no pipes, quoting, redirection or concurrent guest processes.
+The shell and keyboard still need physical-device verification.
+
 ## Writing files and SH4CC
 
 Guest EXEs may create, write and delete files (NtosApi 13 and 19; open flags

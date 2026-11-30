@@ -15,7 +15,7 @@ import struct
 REQUIRED = ("HELLO.EXE", "HELLOCORE.EXE", "COREDLL.DLL", "XAMLUI.DLL",
             "VMTEST.EXE", "OBTEST.EXE", "EVTEST.EXE", "POOLTEST.EXE", "IOTEST.EXE", "PROCTEST.EXE", "PROCNEXT.EXE",
             "PROCFINAL.EXE", "MMTEST.EXE", "MMROTEST.EXE", "NATIVEVM.EXE",
-            "MMREUSE.EXE", "MMSTRESS.EXE", "ROMDIAG.EXE")
+            "MMREUSE.EXE", "MMSTRESS.EXE", "ROMDIAG.EXE", "CMD.EXE")
 EXTENSIONS = {".EXE", ".DLL", ".CPL"}
 # Non-PE files staged beside the programs when present in dist (SH4CC's runtime
 # object, example source and argument files).

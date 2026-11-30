@@ -245,10 +245,17 @@ static void run_selected() {
     dtext(9,28,C_BLACK,name);
     dupdate();
     uint32_t result=0u;
-    int rc=ntos_exword_run_pe(path,g_content_root[g_volume],&result);
+    const bool command=compare(name,"CMD.EXE")==0;
+    int rc;
     char error[72];
-    copy(error,sizeof error,rc<0?ntos_exword_pe_error():"");
-    show_result(name,rc,result,error);
+    do {
+        rc=ntos_exword_run_pe(path,g_content_root[g_volume],&result);
+        copy(error,sizeof error,rc<0?ntos_exword_pe_error():"");
+        /* EXIT from CMD is a normal return to the picker. Child results
+         * stay visible until the user acknowledges, then reopen CMD. */
+        if(!command || rc<0 || ntos_exword_command_resume())
+            show_result(command?"CMD child":name,rc,result,error);
+    } while(command && ntos_exword_command_resume());
     /* Enumeration may use a different native case and revisit the root
      * after a process switch. The status survives the rescan. */
     scan();
