@@ -5,6 +5,16 @@ D01. Exword transfer installs only files adjacent to the D01; it
 **does not upload nested directories**, and requires DOS **8.3 names**
 (8-character stem, dot, 3-character extension, max 12 total).
 
+## Reference build and installation
+
+The `exword` branch is the reference EX-word source and build branch.
+Open [EX-word Actions](https://github.com/TheRainbowPhoenix/NTOS_SH4/actions/workflows/exword-d01.yml?query=branch%3Aexword)
+and select the latest successful run on `exword`. Download exactly one of
+`NTOSH-EXWORD-JA` (Japanese) or `NTOSH-EXWORD-CN` (Chinese).
+Extract the ZIP as the NTOSH install folder, retaining its locale-specific
+metadata. Transfer the flat package using the EX-word installer.
+The short-lived `_internal-exword-payloads` artifact is CI-only, not an installer.
+
 ## Installed files
 
 Both [Exword CI](../.github/workflows/exword-d01.yml) locales now ship one
@@ -16,6 +26,13 @@ flat set of PE modules beside the D01 in NTOSH/_CONTENT:
       HELLOCOR.EXE   (the compiled HELLOCORE.EXE)
       COREDLL.DLL
       XAMLUI.DLL
+      SH4CC.EXE
+      SHLINK.EXE
+      ASMSH.EXE
+      NTRT.OBJ
+      TRY.C
+      SH4CC.ARG
+      SHLINK.ARG
       VMTEST.EXE      (adapted from payload/vmtest.c for Exword)
       UIXMOBIL.DLL   (the compiled UIXMOBILE.DLL)
       ...other SH4BE EXEs and DLLs, all 8.3 names
@@ -47,6 +64,8 @@ the normal Hollyhock-3 SH4BE compiler for the common PEs, and
 fxsdk-exword/gint-exword for the D01.
 
 The payload files are *not embedded* in the D01's 128 KiB image.
+Both packages are checked for the complete SH4CC toolchain. Deliberate CP400
+fault fixtures are excluded. The normal EX-word regression probes remain included.
 
 ## Writing files and SH4CC
 

@@ -12,7 +12,9 @@ assert 128 < len(native) <= 128 * 1024, "EX-word D01 exceeds 128 KiB"
 assert (build / "NTOS.d01").read_bytes() == native, "NTOS alias is stale"
 for locale in ("ja", "cn"):
     dest = build / "packages" / locale / "NTOSH"
-    if not dest.exists():
+    if pe_dist is not None:
+        assert dest.is_dir(), f"missing required locale package: {dest}"
+    elif not dest.exists():
         continue
     assert (dest / "ntos_sh.d01").read_bytes() == native
     assert (dest / "fileinfo.cji").is_file()

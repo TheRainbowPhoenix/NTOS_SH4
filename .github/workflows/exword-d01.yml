@@ -1,31 +1,15 @@
 name: NTOSH EX-word native D01
 on:
   push:
-    branches: [feat/exword-d01-ntosh-20261121]
+    branches: [exword]
   pull_request:
-    paths:
-      - "exword/**"
-      - "sh4cc/**"
-      - "tests/exword_write_guard_test.c"
-      - "Makefile"
-      - "payload/**"
-      - "tools/elf2ntx.py"
-      - "tools/package_exword_flat.py"
-      - "tests/exword_packaging_test.py"
-      - "tests/exword_names_test.c"
-      - "tests/exword_vm_test.cpp"
-      - "tests/exword_rom_mmu_test.cpp"
-      - "tests/exword_native_vm_test.cpp"
-      - "tests/exword_ob_ex_test.cpp"
-      - "src/nt/**"
-      - "src/pe.hpp"
-      - "src/pe_stream.hpp"
-      - "src/pe_rebase.hpp"
-      - "payload/coredll.c"
-      - "payload/wince/**"
-      - "tools/check_exword_d01.py"
-      - ".github/workflows/exword-d01.yml"
+    branches: [exword]
   workflow_dispatch:
+    inputs:
+      debug:
+        description: Upload D01 ELF/map debug files as well
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -33,6 +17,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   pe-payloads:
+    if: github.event_name != 'workflow_dispatch' || github.ref_name == 'exword'
     name: Build shared NTOS SH4BE EXE/DLL payloads
     runs-on: ubuntu-latest
     container:
@@ -41,7 +26,7 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.github_token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Python/PE dependencies (same as NTOS.hh3 CI)
         shell: bash
         run: apt-get update -qq && apt-get install -y -qq gcc python3 python3-pefile
@@ -51,6 +36,8 @@ jobs:
           set -euo pipefail
           make -j4
           make exword-probes
+          make -C sh4cc CC=gcc test
+          make -C sh4cc CC=gcc ntos-test
           for file in SH4CC.EXE SHLINK.EXE ASMSH.EXE NTRT.OBJ TRY.C SH4CC.ARG SHLINK.ARG; do
             test -s "dist/$file"
           done
@@ -74,21 +61,35 @@ jobs:
           test -s dist/COREDLL.DLL
           test -s dist/XAMLUI.DLL
           test "$(find dist/Apps -mindepth 2 -maxdepth 2 -iname '*.exe' | wc -l)" -eq 24
-      - uses: actions/upload-artifact@v4
+      - name: Stage only device payloads for the D01 packaging job
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p exword-payloads
+          cp dist/*.EXE dist/*.DLL dist/*.CPL exword-payloads/
+          # Deliberate CP400 fault fixtures must never be in a device bundle.
+          rm -f exword-payloads/FAULTTEST.EXE exword-payloads/FAULTSTRESS.DLL
+          for file in NTRT.OBJ TRY.C SH4CC.ARG SHLINK.ARG; do
+            cp "dist/$file" exword-payloads/
+          done
+          (cd dist && find Apps -type f -iname '*.exe' -exec cp --parents {} ../exword-payloads/ \;)
+      - uses: actions/upload-artifact@v7
         with:
-          name: NTOSH-SH4BE-PE-build
-          path: dist/
+          name: _internal-exword-payloads
+          path: exword-payloads/
           if-no-files-found: error
+          retention-days: 1
+          compression-level: 6
   build:
     needs: pe-payloads
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/therainbowphoenix/gint-docker:main
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v4
         with:
-          name: NTOSH-SH4BE-PE-build
+          name: _internal-exword-payloads
           path: ntos-pe-dist
       - name: Test portable NTOS Ke/Ps/Ob/Ex code used in D01
         shell: bash
@@ -154,21 +155,32 @@ jobs:
             -DEXWORD_PAYLOAD_DIR="$GITHUB_WORKSPACE/ntos-pe-dist"
           cmake --build build-exword --parallel 2
           python3 tools/check_exword_d01.py build-exword ntos-pe-dist
+          for locale in ja cn; do
+            for file in SH4CC.EXE SHLINK.EXE ASMSH.EXE NTRT.OBJ TRY.C SH4CC.ARG SHLINK.ARG; do
+              test -s "build-exword/packages/$locale/NTOSH/$file"
+              cmp "ntos-pe-dist/$file" "build-exword/packages/$locale/NTOSH/$file"
+            done
+          done
           sh-elf-readelf -h build-exword/ntos_sh
           sh-elf-nm build-exword/ntos_sh | grep -E '_exword_entry|_mmu_exword_prepare|_main'
           (cd build-exword && sha256sum ntos_sh.d01 NTOS.d01 > BUILD-SHA256.txt)
           git rev-parse HEAD > build-exword/BUILD-ID.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: NTOSH-EXWORD-JA
           path: build-exword/packages/ja/NTOSH/
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+          compression-level: 6
+          retention-days: 30
+      - uses: actions/upload-artifact@v7
         with:
           name: NTOSH-EXWORD-CN
           path: build-exword/packages/cn/NTOSH/
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+          compression-level: 6
+          retention-days: 30
+      - if: github.event_name == 'workflow_dispatch' && inputs.debug
+        uses: actions/upload-artifact@v7
         with:
           name: NTOSH-D01-debug
           path: |
