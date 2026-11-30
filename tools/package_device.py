@@ -17,8 +17,10 @@ APPS = (
     "STARTHOST.EXE", "CMD.EXE", "GDILAB.EXE", "CTRLDEMO.EXE", "CALC.EXE", "CONTROL.EXE", "METROWIN.EXE",
     "MEMTOOL.EXE", "SVFEDITOR.EXE", "HELLO.EXE", "HELLOCORE.EXE",
     "PAINT.EXE", "WINLAB.EXE", "GUIWIN.EXE",
+    "SH4CC.EXE", "SHLINK.EXE", "ASMSH.EXE",
 )
 EXTRA_MODULES = ("DEMO.CPL",)
+TOOLCHAIN_DATA = ("NTRT.OBJ", "TRY.C", "SH4CC.ARG", "SHLINK.ARG")
 SIDE_CARS = ("home.dat", "apps.dat", "nav.dat", "edge.uxaml", "edgelight.uxaml",
              "calc.uxaml", "files.uxaml", "cortana.uxaml", "article.md", "logo.svf",
              "demo.md", "cool.svf", "swap.html")
@@ -26,6 +28,10 @@ README = """NTOS for Casio fx-CP400 — copy this folder's CONTENTS to storage.
 Keep Apps/ and Windows/System32/ directory structure. Install NTOS.hh3 as
 the calculator add-in. COREDLL.DLL is shared by ALL phone and native
 WinCE-style programs; do not replace it with an experimental CE DLL.
+
+SH4CC.EXE, SHLINK.EXE, ASMSH.EXE and NTRT.OBJ are the on-device toolchain.
+Start SH4CC.EXE to compile, link and run TRY.C using the supplied ARG files.
+On updates, preserve your own TRY.C and customized ARG files if needed.
 
 If updating an existing installation, preserve personal home.dat and
 nav.dat preferences rather than overwriting them with package defaults.
@@ -94,6 +100,12 @@ def build(source: Path, target: Path) -> None:
     shutil.copytree(apps_dir, target / "Apps")
     if len(list((target / "Apps").glob("*/*.exe"))) != 24:
         raise ValueError("Expected exactly 24 phone applications")
+
+    for name in TOOLCHAIN_DATA:
+        file = source / name
+        if not file.is_file() or file.stat().st_size == 0:
+            raise FileNotFoundError(f"Missing SH4CC runtime or example: {file}")
+        shutil.copy2(file, target / name)
 
     for name in SIDE_CARS:
         file = source / name

@@ -2,9 +2,6 @@ name: Clang C and H cleanup
 # Reformat filesystem safety gate, kernel crash handling and browser SVF editor host tests.
 
 on:
-  push:
-    paths:
-      - ".github/workflows/format-c.yml"
   workflow_dispatch:
 
 permissions:

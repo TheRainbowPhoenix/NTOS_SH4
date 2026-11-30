@@ -206,7 +206,7 @@ ntx: $(HELLO_EXE) $(COREDLL_DLL) $(XAMLUI_DLL) $(HELLOCORE_EXE) $(MEMTOOL_EXE) $
 # Basic builds must work with the older HH3 v2.2.1 toolchain too.
 # The BFD/COFF parity suite is a diagnostic target (and a CI gate), not
 # a prerequisite for deploying NTOS.
-all: elf hh3 ntx phone
+all: elf hh3 ntx phone sh4cc-ntos
 
 # GNU binutils is the authoritative SH4BE object/code linker. The bundled
 # cross toolchain does NOT support sh-pe or pei-shl output: do not replace
@@ -1221,3 +1221,11 @@ unified: all
 
 # Native WinCE-first phone launcher.
 include payload/phone/phone.mk
+
+# Build the on-device toolchain with the host compiler, not the SH4 cross compiler.
+SH4CC_FILES := SH4CC.EXE SHLINK.EXE ASMSH.EXE NTRT.OBJ TRY.C SH4CC.ARG SHLINK.ARG
+.PHONY: sh4cc-ntos
+sh4cc-ntos:
+	$(MAKE) -C sh4cc CC=gcc ntos-dist
+	@mkdir -p $(OUTDIR)
+	cp $(addprefix sh4cc/ntos/,$(SH4CC_FILES)) $(OUTDIR)/

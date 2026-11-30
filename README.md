@@ -19,10 +19,13 @@ and download the **NTOS-CP400** artifact from the latest successful run.
    `Apps/` and `Windows/`. Install `NTOS.hh3` as your add-in.
 3. On updates, preserve personal `home.dat` and `nav.dat` where present.
 
-This is the **only device artifact**. It contains the single shared
+This is the **only automatic CP400 build artifact**. It contains SH4CC.EXE,
+SHLINK.EXE, ASMSH.EXE, NTRT.OBJ, TRY.C and the argument files (start SH4CC.EXE
+to compile/link/run the example), as well as the single shared
 `COREDLL.DLL`, launchable EXEs, runtime DLL dependencies, 24 phone apps,
 and `Windows/demo.cpl`. It does **not** contain development tests,
-alternative ABI profiles, `dist_pager*`, ELF objects, or build maps.
+alternative ABI profiles, `dist_pager*`, developer ELF objects, or build maps.
+NTRT.OBJ is the device compiler's required runtime object.
 
 Build locally with `make -j4 && python3 tools/package_device.py`; copy the
 contents of `install/`, not the unfiltered development `dist/` directory.
@@ -73,7 +76,8 @@ EXE foreground handoff. See
 ## Windows Edge demo
 
 The same [Build workflow](https://github.com/TheRainbowPhoenix/NTOS_SH4/actions/workflows/c-cpp.yml)
-also builds **NTOS-Windows-Edge**, independently of the SuperH device job.
+can also build **NTOS-Windows-Edge** when manually dispatched with
+`windows_demo` enabled; normal pushes only produce NTOS-CP400.
 Download and extract that artifact, then double-click `run-edge.bat`.
 Keep the executable, five DLLs and `fs/` directory together.
 
@@ -83,11 +87,17 @@ the demo assets; visual regression tests are not required for this job.
 
 CI is intentionally split:
 [Build](https://github.com/TheRainbowPhoenix/NTOS_SH4/actions/workflows/c-cpp.yml)
-provides the calculator package and the Windows demo,
+provides the calculator package (optional Windows demo on manual dispatch),
 [Tests](https://github.com/TheRainbowPhoenix/NTOS_SH4/actions/workflows/tests.yml)
 checks correctness without uploading test binaries, and
 [Experiments](https://github.com/TheRainbowPhoenix/NTOS_SH4/actions/workflows/experiments.yml)
-is manual-only for ABI and pager research. CodeQL remains independent.
+is manual-only for ABI and pager research. Native linker experiments and
+formatting are also manual. Historical one-off workflows are kept under
+`docs/ci-archive/`, outside GitHub Actions. CodeQL remains independent.
+
+For EX-word, use the reference [`exword` branch](https://github.com/TheRainbowPhoenix/NTOS_SH4/tree/exword)
+and its [EX-word build workflow](https://github.com/TheRainbowPhoenix/NTOS_SH4/actions/workflows/exword-d01.yml?query=branch%3Aexword),
+not the CP400 HH3 artifact.
 
 **Caution:** The default loader uses experimental exception-driven UTLB
 paging. It has emulator coverage but is not certified for physical CP400 use.

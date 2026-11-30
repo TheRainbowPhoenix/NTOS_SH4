@@ -1,5 +1,5 @@
 name: Tests · no release artifacts
-# Confirm Clang-normalized VEC2 decoder, native editor and Settings UI tests.
+# Host and cross-build regressions; no device artifacts.
 
 on:
   push:
@@ -102,7 +102,6 @@ jobs:
           /tmp/pe-stream-test dist_ntprobe/LARGE4M.EXE
       - name: Static checks and PE import/link validation
         run: |
-          python3 tools/format_c_sources.py --check
           clang-tidy -quiet -checks='-*,clang-analyzer-*' payload/calc.c payload/phone/starthost.c -- -std=c11 -Ipayload -Ipayload/phone
           python3 -m py_compile tools/svf_icon_preflight.py payload/phone/generate_apps.py
           python3 -c 'import xml.etree.ElementTree as E; from pathlib import Path; [E.parse(p) for p in Path("payload/phone/svg_reference").glob("*.svg")]'
@@ -154,4 +153,7 @@ jobs:
           g++ -std=c++20 -Wall -Wextra -Werror -pedantic -O2 tests/pe_rebase_test.cpp -o /tmp/pe-rebase
           python3 tools/make_collision_dll.py dist/XAMLUI.DLL -o dist_collision/XAMLUI.DLL --base 0x01000000
           /tmp/pe-rebase dist/COREDLL.DLL dist/XAMLUI.DLL dist/METROWIN.EXE dist_collision/XAMLUI.DLL
+      - name: Check C/H formatting independently of functional tests
+        if: ${{ !cancelled() }}
+        run: python3 tools/format_c_sources.py --check
       # Deliberately no artifact upload: diagnostics are not calculator files.
