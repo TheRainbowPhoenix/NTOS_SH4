@@ -15,11 +15,13 @@ import struct
 REQUIRED = ("HELLO.EXE", "HELLOCORE.EXE", "COREDLL.DLL", "XAMLUI.DLL",
             "VMTEST.EXE", "OBTEST.EXE", "EVTEST.EXE", "POOLTEST.EXE", "IOTEST.EXE", "PROCTEST.EXE", "PROCNEXT.EXE",
             "PROCFINAL.EXE", "MMTEST.EXE", "MMROTEST.EXE", "NATIVEVM.EXE",
-            "MMREUSE.EXE", "MMSTRESS.EXE", "ROMDIAG.EXE")
+            "MMREUSE.EXE", "MMSTRESS.EXE", "ROMDIAG.EXE",
+            "SH4CC.EXE", "SHLINK.EXE", "ASMSH.EXE")
 EXTENSIONS = {".EXE", ".DLL", ".CPL"}
-# Non-PE files staged beside the programs when present in dist (SH4CC's runtime
-# object, example source and argument files).
+# Required non-PE SH4CC runtime, example source and argument files.
 DATA_FILES = ("NTRT.OBJ", "TRY.C", "SH4CC.ARG", "SHLINK.ARG")
+# Deliberate CP400 fault fixtures are not deployable to EX-word.
+EXCLUDED = {"FAULTTEST.EXE", "FAULTSTRESS.DLL"}
 def shortname(name: str) -> str:
     """Match exword/shortname.h exactly. Fail rather than truncating paths."""
     if "/" in name or "\\" in name or name.count(".") != 1:
@@ -133,8 +135,13 @@ def products(dist: Path) -> dict[str, Path]:
         result[name] = source
 
     for source in sorted(dist.iterdir()):
-        if source.is_file() and source.suffix.upper() in EXTENSIONS:
+        if (source.is_file() and source.suffix.upper() in EXTENSIONS
+                and source.name.upper() not in EXCLUDED):
             add(shortname(source.name), source)
+    for name in DATA_FILES:
+        file = dist / name
+        if not file.is_file() or file.stat().st_size == 0:
+            raise FileNotFoundError(f"missing or empty SH4CC data file: {file}")
     for name in REQUIRED:
         if shortname(name) not in result:
             raise FileNotFoundError(f"missing required PE {name} in {dist}")
@@ -171,8 +178,7 @@ def package(dist: Path, folder: Path) -> int:
     for name, source in sorted(mapping.items()):
         shutil.copyfile(source, folder / name)
     for name in DATA_FILES:
-        if (dist / name).is_file():
-            shutil.copyfile(dist / name, folder / name)
+        shutil.copyfile(dist / name, folder / name)
     print(f"NTOSH {folder}: {len(mapping)} flat, unique 8.3 WinCE PE files")
     return len(mapping)
 
@@ -191,6 +197,9 @@ def check(dist: Path, folder: Path) -> None:
         assert len(name) <= 12 and actual.read_bytes() == original.read_bytes(), (
             f"stale or invalid {name}"
         )
+    for name in DATA_FILES:
+        assert (folder / name).read_bytes() == (dist / name).read_bytes(), (
+            f"missing or stale SH4CC file {name}")
     assert (folder / "ntos_sh.d01").is_file() or not (
         folder / "fileinfo.cji"
     ).exists(), "D01 missing from install folder"

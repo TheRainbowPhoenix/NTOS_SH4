@@ -1,4 +1,13 @@
-# NTOS
+# NTOS — EX-word reference branch
+
+This branch is the reference for EX-word builds. Download the latest successful
+[EX-word build](https://github.com/TheRainbowPhoenix/NTOS_SH4/actions/workflows/exword-d01.yml?query=branch%3Aexword):
+**NTOSH-EXWORD-JA** for Japanese or **NTOSH-EXWORD-CN** for Chinese.
+Each contains the native D01, locale metadata, flat SH4BE programs and DLLs,
+SH4CC.EXE, SHLINK.EXE, ASMSH.EXE, NTRT.OBJ and example/argument files.
+See [EX-word installation and limitations](docs/EXWORD_PORT.md).
+For the CP400 and Windows Edge builds use the [main branch](https://github.com/TheRainbowPhoenix/NTOS_SH4/tree/main).
+
 
 NT loader for SH4 big-endian PE executables on Hollyhock-3 (fx-CP400).
 
