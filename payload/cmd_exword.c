@@ -105,7 +105,7 @@ static int execute(void)
         log_line("HELP CLS DIR RUN KB EXIT");
         log_line("SH4CC TRY.C -o TRY.OBJ");
         log_line("SHLINK -f exe -o TRY.EXE NTRT.OBJ TRY.OBJ");
-        log_line("TRY.EXE  |  ASMSH source.src -o file.obj");
+        log_line("TRY.EXE  |  ASMSH source.src -object -o file.obj");
         break;
     case NT_CMD_CLS: count=scroll=0;break;
     case NT_CMD_KB: panel=!panel;break;
@@ -155,8 +155,8 @@ int main(const void **api,char **argv,char **envp)
         if(ch==0xb3u){panel=!panel;continue;}
         if(ch==0x90u){copy(line,sizeof line,previous);len=0;while(line[len])++len;continue;}
         if(ch==0x91u){line[0]=0;len=0;continue;}
-        if(ch==0x92u){if(scroll+1u<count)++scroll;continue;}
-        if(ch==0x93u){if(scroll)--scroll;continue;}
+        if(ch==0x92u || ch==0x95u){if(scroll+1u<count)++scroll;continue;}
+        if(ch==0x93u || ch==0x96u){if(scroll)--scroll;continue;}
         if(ch==0x94u || ch==13u) {
             int result=execute();
             if(result)return result==1?0:result;

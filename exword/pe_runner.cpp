@@ -300,6 +300,8 @@ static uint32_t exword_vk(uint32_t key)
         case KEY_EX_ZOOM: return ' ';
         case KEY_EX_JUMP: return '\t';
         case KEY_EX_HISTORY: return 0x90u;
+        case KEY_PAGEUP: return 0x95u;
+        case KEY_PAGEDOWN: return 0x96u;
         case KEY_COMMA: return ',';
         case KEY_LEFTP: return '(';
         case KEY_RIGHTP: return ')';

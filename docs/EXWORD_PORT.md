@@ -53,7 +53,7 @@ The payload files are *not embedded* in the D01's 128 KiB image.
 Select `CMD.EXE` from the native picker. It uses the physical QWERTY keyboard;
 SHIFT gives capitals and ALPHA+Q..P gives digits. AUDIO/LAYOUT or the touch
 SYMBOLS button toggles a small punctuation assist keyboard. EXE submits,
-DEL erases, HISTORY/UP recalls, LEFT/RIGHT scroll output, EXIT returns to the
+DEL erases, HISTORY/UP recalls, LEFT/RIGHT and PgUp/PgDn scroll output, EXIT returns to the
 picker. `DIR` lists the first content-folder page; use the picker for more.
 
     SH4CC TRY.C -o TRY.OBJ
