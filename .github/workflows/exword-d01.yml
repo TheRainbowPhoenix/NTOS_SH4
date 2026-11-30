@@ -5,6 +5,8 @@ on:
   pull_request:
     paths:
       - "exword/**"
+      - "sh4cc/**"
+      - "tests/exword_write_guard_test.c"
       - "Makefile"
       - "payload/**"
       - "tools/elf2ntx.py"
@@ -42,13 +44,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install Python/PE dependencies (same as NTOS.hh3 CI)
         shell: bash
-        run: apt-get update -qq && apt-get install -y -qq python3 python3-pefile
+        run: apt-get update -qq && apt-get install -y -qq gcc python3 python3-pefile
       - name: Build NTOS.hh3, EXEs, DLLs and phone applications
         shell: bash
         run: |
           set -euo pipefail
           make -j4
           make exword-probes
+          for file in SH4CC.EXE SHLINK.EXE ASMSH.EXE NTRT.OBJ TRY.C SH4CC.ARG SHLINK.ARG; do
+            test -s "dist/$file"
+          done
           for probe in VMTEST OBTEST EVTEST POOLTEST IOTEST PROCTEST PROCNEXT PROCFINAL MMTEST MMROTEST NATIVEVM MMREUSE MMSTRESS ROMDIAG DLGCHK GWESCHK PAGERTEST; do
             test -s "dist/${probe}.EXE"
           done
@@ -98,6 +103,8 @@ jobs:
           python3 tests/exword_packaging_test.py
           cc -std=c11 -Os -Wall -Wextra -Werror tests/exword_names_test.c -o /tmp/ntosh-exword-name-test
           /tmp/ntosh-exword-name-test
+          cc -std=c11 -Os -Wall -Wextra -Werror tests/exword_write_guard_test.c -o /tmp/ntosh-write-guard-test
+          /tmp/ntosh-write-guard-test
           c++ -std=c++17 -Os -Wall -Wextra -Werror tests/exword_vm_test.cpp -o /tmp/ntosh-exword-vm-test
           /tmp/ntosh-exword-vm-test
           c++ -std=c++17 -Os -Wall -Wextra -Werror tests/exword_rom_mmu_test.cpp -o /tmp/ntosh-rom-mmu-test

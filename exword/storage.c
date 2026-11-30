@@ -215,6 +215,47 @@ int ntos_exword_close_fd(int fd)
     return gint_world_switch(GINT_CALL(ntos_stream_close,(void *)&q));
 }
 
+/* File writing, through the same OS-world switch. exword_sys_create type 1 is a
+ * plain file; open mode 2 is write-only (gint-exword src/exword/bfile.c). */
+struct ntos_write_req {
+    const char *path;
+    const void *buffer;
+    int fd,create;
+    uint32_t count;
+};
+static int ntos_write_open(struct ntos_write_req *q)
+{
+    if(q->create)(void)exword_sys_create(q->path,1); /* fails if present */
+    return exword_sys_open(q->path,2);
+}
+static int ntos_write_data(struct ntos_write_req *q)
+{ return exword_sys_write(q->fd,q->buffer,(int)q->count); }
+static int ntos_write_remove(struct ntos_write_req *q)
+{ return exword_sys_delete(q->path); }
+int ntos_exword_open_write(const char *path,int create)
+{
+    if(!ntos_path_ok(path))return -1;
+    struct ntos_write_req q={0};
+    q.path=path;q.create=create;
+    return gint_world_switch(GINT_CALL(ntos_write_open,(void *)&q));
+}
+int ntos_exword_write_fd(int fd,const void *buffer,uint32_t count)
+{
+    if(fd<0 || !buffer || count>4096u)return -1;
+    struct ntos_write_req q={0};
+    q.fd=fd;q.buffer=buffer;q.count=count;
+    /* The firmware call may not return a byte count: any success is `count`. */
+    int rc=gint_world_switch(GINT_CALL(ntos_write_data,(void *)&q));
+    return rc<0?rc:(int)count;
+}
+int ntos_exword_remove(const char *path)
+{
+    if(!ntos_path_ok(path))return -1;
+    struct ntos_write_req q={0};
+    q.path=path;
+    return gint_world_switch(GINT_CALL(ntos_write_remove,(void *)&q));
+}
+
 /* Installer layouts vary by locale and disk: follow the *actual* names
  * returned by native directory enumeration, including case-sensitive cards.
  * No writing/guessing physical disk paths. */

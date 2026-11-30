@@ -1,5 +1,5 @@
 /* EX-word OS-world FS bridge. No firmware syscall from gint world.
- * Read-only guest files; both native disks are browseable. */
+ * Both native disks are browseable; writes are limited to the content folder. */
 #ifndef NTOS_EXWORD_STORAGE_H
 #define NTOS_EXWORD_STORAGE_H
 #include <stdint.h>
@@ -41,6 +41,11 @@ int ntos_exword_scan_page(const char *pattern,unsigned skip,
                          struct ntos_exword_listing *out,unsigned *more);
 int ntos_exword_file_size(const char *path, uint32_t *size);
 int ntos_exword_read_at(const char *path, uint32_t offset, void *out, uint32_t count);
+/* Writing, for guest EXEs that create files (see write_guard.h). Handles are
+ * seeked and closed with ntos_exword_seek_fd/close_fd like read handles. */
+int ntos_exword_open_write(const char *path, int create);
+int ntos_exword_write_fd(int fd, const void *buffer, uint32_t count);
+int ntos_exword_remove(const char *path);
 /* Read-only WinCE file primitives via OS-world transitions. */
 int ntos_exword_open_read(const char *path);
 int ntos_exword_read_fd(int fd, void *out, uint32_t count);

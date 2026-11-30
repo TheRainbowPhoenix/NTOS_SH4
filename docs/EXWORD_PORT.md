@@ -48,6 +48,16 @@ fxsdk-exword/gint-exword for the D01.
 
 The payload files are *not embedded* in the D01's 128 KiB image.
 
+## Writing files and SH4CC
+
+Guest EXEs may create, write and delete files (NtosApi 13 and 19; open flags
+`2` write, `6` write and create, as on HH3). Only plain files directly in the
+content folder, never `*.d01`, `*.htm` or `*.cji` (`exword/write_guard.h`).
+One file is open at a time, as before. This also lets COREDLL's `CreateFileW`,
+`WriteFile` and `DeleteFileW` work there. **Not yet tried on hardware.**
+
+[SH4CC](../sh4cc/README.md) uses this to compile, link and run C on the device.
+
 ## Advanced tests / VM
 
 An existing CP400-oriented VMTEST reads NtosApi metadata from an unmapped

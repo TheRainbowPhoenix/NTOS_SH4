@@ -9,6 +9,7 @@
 #include "pe_runner.hpp"
 #include "storage.h"
 #include "shortname.h"
+#include "write_guard.h"
 #include "p1_vm.hpp"
 #include "rom32a_mmu.hpp"
 #include "native_vm.hpp"
@@ -368,7 +369,8 @@ static void host_free(void *p){heap_free(p);}
 static void *host_malloc(uint32_t n){return heap_alloc(n);}
 /* Each EXE gets its own bounded descriptor table. The original WinCE
  * \fls0 path aliases the currently selected EX-word volume. Other native
- * paths can name \drv0 and \crd0 explicitly. Native disk writes are OFF.
+ * paths can name \drv0 and \crd0 explicitly. Writes are limited to plain
+ * files in the content folder (write_guard.h).
  */
 static unsigned g_guest_disk;
 static char g_guest_root[NTOS_EXWORD_PATH_MAX];
@@ -378,6 +380,7 @@ static char g_next_program[NTOS_EXWORD_PATH_MAX];
 static unsigned g_handoff_depth;
 static uint32_t g_guest_cookie_seed=1u;
 /* NTOS Ob issues stale-proof typed file handles; no raw fd escapes. */
+static bool g_guest_writing; /* the single open file was opened for writing */
 static bool guest_path(const char *input,char out[NTOS_EXWORD_PATH_MAX])
 {
     if(!input)return false;
@@ -480,11 +483,29 @@ static int guest_launch(const char *path)
     return candidate[j]==0?1:0;
 }
 
+/* HH3-compatible open flags: 1 read, 2 write, 2|4 write and create. */
+static int guest_open_write(const char *path,bool create)
+{
+    char native[NTOS_EXWORD_PATH_MAX];
+    if(!guest_path(path,native))return -2;
+    if(!ntos_exword_writable_path(g_guest_root,native))return -5;
+    int fd=ntos_exword_open_write(native,create?1:0);
+    if(fd<0)return fd;
+    uint32_t token=0u;
+    if(g_guest_process->attach_file(fd,&token)!=nt::SUCCESS) {
+        (void)ntos_exword_close_fd(fd);
+        return -4;
+    }
+    g_guest_writing=true;
+    return (int)token;
+}
 static int guest_open(const char *path,uint32_t flags)
 {
-    if(!g_guest_process || flags!=1u)return -5;
+    if(!g_guest_process || (flags!=1u && flags!=2u && flags!=6u))return -5;
     /* A second File_Open must never reach the firmware SDK. */
     if(g_guest_process->raw_file>=0)return -16;
+    if(flags!=1u)return guest_open_write(path,flags==6u);
+    g_guest_writing=false;
     char native[NTOS_EXWORD_PATH_MAX];
     if(!guest_path(path,native))return -2;
     int fd=ntos_exword_open_read(native);
@@ -518,8 +539,25 @@ static bool guest_buffer(void *p,uint32_t n)
 static int guest_read(int id,void *to,uint32_t bytes)
 {
     int fd=guest_fd(id);
-    if(fd<0 || !guest_buffer(to,bytes))return -2;
+    if(fd<0 || g_guest_writing || !guest_buffer(to,bytes))return -2;
     return ntos_exword_read_fd(fd,to,bytes);
+}
+static int guest_write(int id,const void *from,uint32_t bytes)
+{
+    int fd=guest_fd(id);
+    if(fd<0 || !g_guest_writing ||
+       !guest_buffer(const_cast<void *>(from),bytes))return -2;
+    return ntos_exword_write_fd(fd,from,bytes);
+}
+static int guest_remove(const char *path)
+{
+    if(!g_guest_process || g_guest_process->raw_file>=0)return -16;
+    char native[NTOS_EXWORD_PATH_MAX];
+    if(!guest_path(path,native))return -2;
+    if(!ntos_exword_writable_path(g_guest_root,native))return -5;
+    uint32_t size=0u;
+    if(ntos_exword_file_size(native,&size)<0)return -14; /* not there */
+    return ntos_exword_remove(native);
 }
 static int guest_close(int id)
 {
@@ -538,7 +576,8 @@ static int guest_size(int id)
 static int guest_seek(int id,int offset,uint32_t method)
 {
     int fd=guest_fd(id);
-    return fd>=0?ntos_exword_seek_fd(fd,offset,method):-1;
+    if(fd<0)return -1;
+    return ntos_exword_seek_fd(fd,offset,method);
 }
 static int guest_stat(const char *path)
 {
@@ -558,6 +597,7 @@ static void guest_close_all()
     if(g_guest_process && g_guest_process->raw_file>=0) {
         (void)ntos_exword_close_fd(g_guest_process->raw_file);
         g_guest_process->raw_file=-1;
+        g_guest_writing=false;
     }
 }
 
@@ -595,7 +635,9 @@ static void init_host_api()
     ntos_host_table[10]=(const void *)&host_input;
     ntos_host_table[11]=(const void *)&guest_open;
     ntos_host_table[12]=(const void *)&guest_read;
+    ntos_host_table[13]=(const void *)&guest_write;
     ntos_host_table[14]=(const void *)&guest_close;
+    ntos_host_table[19]=(const void *)&guest_remove;
     ntos_host_table[15]=(const void *)&host_event;
     ntos_host_table[16]=(const void *)&host_draw_text;
     ntos_host_table[17]=(const void *)&guest_size;

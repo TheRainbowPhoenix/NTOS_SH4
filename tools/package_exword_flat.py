@@ -17,6 +17,9 @@ REQUIRED = ("HELLO.EXE", "HELLOCORE.EXE", "COREDLL.DLL", "XAMLUI.DLL",
             "PROCFINAL.EXE", "MMTEST.EXE", "MMROTEST.EXE", "NATIVEVM.EXE",
             "MMREUSE.EXE", "MMSTRESS.EXE", "ROMDIAG.EXE")
 EXTENSIONS = {".EXE", ".DLL", ".CPL"}
+# Non-PE files staged beside the programs when present in dist (SH4CC's runtime
+# object, example source and argument files).
+DATA_FILES = ("NTRT.OBJ", "TRY.C", "SH4CC.ARG", "SHLINK.ARG")
 def shortname(name: str) -> str:
     """Match exword/shortname.h exactly. Fail rather than truncating paths."""
     if "/" in name or "\\" in name or name.count(".") != 1:
@@ -167,6 +170,9 @@ def package(dist: Path, folder: Path) -> int:
             source.unlink()
     for name, source in sorted(mapping.items()):
         shutil.copyfile(source, folder / name)
+    for name in DATA_FILES:
+        if (dist / name).is_file():
+            shutil.copyfile(dist / name, folder / name)
     print(f"NTOSH {folder}: {len(mapping)} flat, unique 8.3 WinCE PE files")
     return len(mapping)
 
