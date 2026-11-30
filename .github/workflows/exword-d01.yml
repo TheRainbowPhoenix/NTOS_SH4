@@ -1,0 +1,20 @@
+name: NTOSH EX-word native D01
+# GitHub registers workflow_dispatch from the default branch. The actual
+# EX-word build is maintained on exword; select that branch in Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      debug:
+        description: Upload D01 ELF/map debug files as well
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  select-exword:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Select the reference branch
+        run: |
+          echo "::error::Select the exword branch in Run workflow; main only builds CP400."
+          exit 1
