@@ -1,5 +1,5 @@
 name: Tests · no release artifacts
-# Confirm Clang-normalized VEC2 decoder, native editor and Settings UI tests.
+# Host and cross-build regressions; no device artifacts.
 
 on:
   push:

@@ -10,13 +10,15 @@ def check(root):
     required = (
         "NTOS.hh3", "COREDLL.DLL", "COMMCTRL.DLL", "STARTHOST.EXE", "CMD.EXE", "GDILAB.EXE", "CTRLDEMO.EXE", "CALC.EXE",
         "METROWIN.EXE", "CONTROL.EXE", "DEMO.CPL",
+        "SH4CC.EXE", "SHLINK.EXE", "ASMSH.EXE", "NTRT.OBJ", "TRY.C",
+        "SH4CC.ARG", "SHLINK.ARG",
     )
     system32 = root / "Windows" / "System32"
     deployed = system32.is_dir()
     def module(name):
         return (system32 if deployed and name.upper().endswith((".DLL", ".CPL")) else root) / name
     for name in required:
-        assert module(name).is_file(), f"missing {name}"
+        assert module(name).is_file() and module(name).stat().st_size > 0, f"missing or empty {name}"
     assert (root / "Windows/demo.cpl").is_file(), "Windows/demo.cpl not installed"
     assert module("DEMO.CPL").read_bytes() == (root / "Windows/demo.cpl").read_bytes(), (
         "the installed demo CPL differs from the linked module")
@@ -24,6 +26,7 @@ def check(root):
     apps = sorted((root / "Apps").glob("*/*.exe"))
     assert len(apps) == 24, f"expected 24 phone apps; found {len(apps)}"
     for name in ("STARTHOST.EXE", "CMD.EXE", "GDILAB.EXE", "CTRLDEMO.EXE", "CALC.EXE", "METROWIN.EXE", "CONTROL.EXE",
+                 "SH4CC.EXE", "SHLINK.EXE", "ASMSH.EXE",
                  "Apps/calc/calc.exe", "Apps/edge/edge.exe", "Apps/files/files.exe", "Apps/cortana/cortana.exe"):
         pe = pefile.PE(str(root / name))
         assert pe.FILE_HEADER.Machine == 0x01A8
