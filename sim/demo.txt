@@ -1,0 +1,55 @@
+shot 02-bootlog
+tap 162 446
+tap 80 341
+tap 112 341
+tap 298 500
+tap 96 394
+tap 240 341
+tap 112 341
+tap 298 500
+shot 03-shell-osk
+shot 06-keyboard
+tap 80 341
+tap 130 446
+tap 192 394
+tap 272 341
+tap 163 500
+tap 226 446
+tap 80 341
+tap 304 341
+tap 144 341
+tap 208 341
+tap 226 446
+tap 80 341
+tap 290 294
+tap 57 501
+tap 114 396
+tap 192 395
+tap 192 395
+tap 192 395
+tap 192 395
+shot 07-textedit
+tap 275 396
+tap 172 501
+tap 275 449
+shot 08-pasted
+tap 290 294
+tap 298 500
+tap 144 341
+tap 176 341
+tap 76 294
+tap 112 341
+tap 80 341
+tap 76 294
+shot 09-tab-completion
+tap 298 500
+shot 10-typed
+type cls
+type drivers
+type ps
+type mem
+shot 04-drivers-ps
+type cls
+type selftest
+shot 05-selftest
+type shutdown

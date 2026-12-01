@@ -1,0 +1,10 @@
+Optional. neptune.hh3 no longer needs it, but other gcc-linked apps might.
+--- a/src/loaders/elf/init.cpp
++++ b/src/loaders/elf/init.cpp
+@@
+     case PT_NOTE:
+     case PT_PHDR:
++    case PT_GNU_STACK: // linker annotation, nothing to load
+       break;
+     default:
+       throw std::runtime_error("Invalid program header type");

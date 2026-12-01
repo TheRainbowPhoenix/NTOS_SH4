@@ -1,0 +1,12 @@
+type ansitest
+shot a1-ansitest
+type cls
+type tvdemo
+shot t1-about
+tap 160 150
+tap 80 6
+shot t2-menu
+tap 90 30
+shot t3-calc
+tap 100 100
+shot t4-calc-touched

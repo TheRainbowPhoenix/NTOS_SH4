@@ -1,0 +1,25 @@
+type tvdemo
+tap 160 87
+tap 40 6
+shot u0-file-menu
+tap 60 42
+shot u1-ansi
+tap 100 100
+tap 80 6
+tap 70 38
+shot u2-ascii
+drag 160 66 120 150
+shot u3-dragged
+tap 80 6
+tap 80 50
+shot u4-colours
+tap 296 261
+shot u5-kbd-off
+tap 120 6
+shot u6-kbd-off-menu
+tap 100 26
+shot u7-kbd-on
+tap 150 261
+shot u8-exited
+type ver
+shot u9-after

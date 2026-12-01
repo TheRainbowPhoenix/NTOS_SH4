@@ -1,0 +1,75 @@
+name: Neptune device builds
+
+on:
+  push:
+    branches: [neptune]
+  pull_request:
+    branches: [neptune]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neptune-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install SH4 cross compiler and build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-sh4-linux-gnu binutils-sh4-linux-gnu build-essential python3
+          sh4-linux-gnu-gcc --version
+      - name: Run host file-gate tests
+        run: make test
+      - name: Build and verify all device packages from source
+        run: make dist
+      - name: Upload ClassPad HH3 (copy to storage root)
+        uses: actions/upload-artifact@v7
+        with:
+          name: Neptune-CP400-HH3
+          path: build/artifacts/cp400/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload EX-word existing NTOSH add-in (both ROM profiles)
+        uses: actions/upload-artifact@v7
+        with:
+          name: Neptune-EXword-NTOSH-A8500-D6600
+          path: build/artifacts/exword-ntosh/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload EX-word standalone D01 (both ROM profiles)
+        uses: actions/upload-artifact@v7
+        with:
+          name: Neptune-EXword-NEPTU-A8500-D6600
+          path: build/artifacts/exword-neptu/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload EX-word bare boot (A8500)
+        uses: actions/upload-artifact@v7
+        with:
+          name: Neptune-EXword-UPDADN2-A8500
+          path: build/artifacts/updadn2/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload QEMU build
+        uses: actions/upload-artifact@v7
+        with:
+          name: Neptune-QEMU
+          path: build/artifacts/qemu/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload complete dist
+        uses: actions/upload-artifact@v7
+        with:
+          name: Neptune-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30

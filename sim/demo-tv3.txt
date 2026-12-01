@@ -1,0 +1,11 @@
+type tvdemo
+shot v0-about
+tap 80 6
+shot v1-window-menu
+tap 120 38
+shot v2-ascii
+drag 160 54 120 150
+shot v3-dragged
+tap 80 6
+tap 120 26
+shot v4-calculator

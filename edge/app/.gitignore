@@ -1,8 +1,0 @@
-edge.dll
-edge.pdb
-*.pdb
-*.lib
-edge-*.png
-lcd-*.png
-chakra.dll
-tests/fs/fls0/

@@ -1,0 +1,38 @@
+; Neptune SYSTEM hive (text form). ntldr reads it to choose boot drivers;
+; the kernel loads it under \Registry\Machine\System.
+; Boards= is a list of tags (hal/boards.c) or * for all. Order is load order.
+[Control]
+CurrentVersion=0.2.2
+[Services\ramfs]
+ImagePath=\SystemRoot\System32\drivers\ramfs.sys
+Boards=*
+[Services\hostfs]
+ImagePath=\SystemRoot\System32\drivers\hostfs.sys
+Boards=host
+[Services\condrv]
+ImagePath=\SystemRoot\System32\drivers\condrv.sys
+Boards=*
+[Services\null]
+ImagePath=\SystemRoot\System32\drivers\null.sys
+Boards=*
+[Services\lcd]
+ImagePath=\SystemRoot\System32\drivers\lcd.sys
+Boards=cp400,exword,sim
+[Services\serial]
+ImagePath=\SystemRoot\System32\drivers\serial.sys
+Boards=qemu,sim
+[Services\keypad]
+ImagePath=\SystemRoot\System32\drivers\keypad.sys
+Boards=cp400,exword
+[Services\touch]
+ImagePath=\SystemRoot\System32\drivers\touch.sys
+Boards=cp400,exword,sim
+[Services\osk]
+ImagePath=\SystemRoot\System32\drivers\osk.sys
+Boards=cp400,exword,sim
+[Services\flash]
+ImagePath=\SystemRoot\System32\drivers\flash.sys
+Boards=cp400
+[Services\fugue]
+ImagePath=\SystemRoot\System32\drivers\fugue.sys
+Boards=cp400

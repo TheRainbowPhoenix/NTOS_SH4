@@ -379,7 +379,7 @@ def build_import_section(groups, sec_rva):
 
 
 def emit_ntx(elf, base, exports=None, dll_name=None, import_module=None,
-             image_is_dll=False, extra_imports=()):
+             image_is_dll=False, extra_imports=(), entry="main"):
     if elf.e_type != 2:
         raise SystemExit("error: input is not ET_EXEC (link with a linker "
                          "script / -Ttext so addresses are final)")
@@ -522,7 +522,7 @@ def emit_ntx(elf, base, exports=None, dll_name=None, import_module=None,
     defined = [s for s in elf.symbols
                if s.shndx != SHN_UNDEF and s.shndx < SHN_LORESERVE
                and s.type != STT_SECTION and s.name]
-    main_symbols = [s for s in defined if _unmangle(s.name) == "main"]
+    main_symbols = [s for s in defined if _unmangle(s.name) == _unmangle(entry)]
     if len(main_symbols) != 1:
         raise SystemExit("error: expected exactly one defined _main "
                          f"symbol, found {len(main_symbols)}")
@@ -863,6 +863,7 @@ def main():
                     metavar="PREFIX:MODULE",
                     help="route __imp_ names beginning with PREFIX to MODULE; "
                          "can be repeated for multiple import DLLs")
+    ap.add_argument("--entry", default="main", help="entry point symbol")
     ap.add_argument("--selftest", action="store_true")
     args = ap.parse_args()
 
@@ -930,7 +931,7 @@ def main():
     out, sites = emit_ntx(elf, base, exports=exports,
                           dll_name=args.dll_name,
                           import_module=args.import_module,
-                          image_is_dll=args.dll,
+                          image_is_dll=args.dll, entry=args.entry,
                           extra_imports=extra_imports)
     with open(args.output, "wb") as f:
         f.write(out)

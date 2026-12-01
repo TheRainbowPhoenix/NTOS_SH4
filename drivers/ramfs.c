@@ -1,0 +1,237 @@
+/* ramfs.sys: a writable in-memory file system, filled from the boot image.
+ * It stands in for real storage until flash/fugue can be read (M5). */
+#include <ddk.h>
+#include <loader.h>
+
+typedef struct node {
+    struct node *parent, *child, *next;
+    char name[48];
+    UCHAR *data;
+    ULONG size, capacity, dir, readonlyData, opens, deletePending, deny;
+} NODE;
+static NODE root = { .dir = 1 };
+#define TAG 0x52614673u
+
+static NODE *find(NODE *dir, const char *name)
+{
+    for (NODE *n = dir->child; n; n = n->next)
+        if (!rtl_stricmp(n->name, name)) return n;
+    return 0;
+}
+static NODE *add(NODE *dir, const char *name, ULONG isDir)
+{
+    NODE *n = ExAllocatePoolWithTag(sizeof(*n), TAG);
+    if (!n) return 0;
+    rtl_strcpy(n->name, name, sizeof(n->name));
+    n->parent = dir;
+    n->dir = isDir;
+    /* append, so listings keep creation order */
+    NODE **p = &dir->child;
+    while (*p) p = &(*p)->next;
+    *p = n;
+    return n;
+}
+static void destroy(NODE *n)
+{
+    NODE **p = &n->parent->child;
+    while (*p != n) p = &(*p)->next;
+    *p = n->next;
+    if (n->data && !n->readonlyData) ExFreePool(n->data);
+    ExFreePool(n);
+}
+/* Walks all but the last component. leaf is "" for the root. */
+static NTSTATUS walk(const char *path, NODE **dir, char *leaf, ULONG cap)
+{
+    NODE *d = &root;
+    leaf[0] = 0;
+    while (*path == '\\') path++;
+    while (*path) {
+        ULONG n = 0;
+        while (path[n] && path[n] != '\\' && n + 1 < cap) leaf[n] = path[n], n++;
+        leaf[n] = 0;
+        if (path[n] && path[n] != '\\') return STATUS_OBJECT_NAME_INVALID;
+        path += n;
+        while (*path == '\\') path++;
+        if (!*path) break;
+        d = find(d, leaf);
+        if (!d || !d->dir) return STATUS_OBJECT_PATH_NOT_FOUND;
+    }
+    *dir = d;
+    return STATUS_SUCCESS;
+}
+static NTSTATUS fs_create(PDEVICE_OBJECT dev, PIRP irp)
+{
+    UNREFERENCED(dev);
+    FILE_OBJECT *f = irp->FileObject;
+    NODE *dir, *n;
+    char leaf[48];
+    NTSTATUS st = walk(f->Name, &dir, leaf, sizeof(leaf));
+    if (!NT_SUCCESS(st)) return IoCompleteRequest(irp, st, 0);
+    n = leaf[0] ? find(dir, leaf) : dir;
+    ULONG d = irp->Disposition, wantDir = f->Options & FILE_DIRECTORY_FILE;
+    if (n) {
+        if (d == FILE_CREATE) return IoCompleteRequest(irp, STATUS_OBJECT_NAME_COLLISION, 0);
+        if (wantDir && !n->dir) return IoCompleteRequest(irp, STATUS_NOT_A_DIRECTORY, 0);
+        if (!n->dir && (d == FILE_SUPERSEDE || d == FILE_OVERWRITE_IF)) {
+            if (n->deny & ACL_DENY_WRITE) return IoCompleteRequest(irp, STATUS_ACCESS_DENIED, 0);
+            n->size = 0;
+        }
+    } else {
+        if (d == FILE_OPEN) return IoCompleteRequest(irp, STATUS_OBJECT_NAME_NOT_FOUND, 0);
+        n = add(dir, leaf, wantDir != 0);
+        if (!n) return IoCompleteRequest(irp, STATUS_NO_MEMORY, 0);
+    }
+    n->opens++;
+    f->FsContext = n;
+    return IoCompleteRequest(irp, STATUS_SUCCESS, 0);
+}
+static NTSTATUS fs_close(PDEVICE_OBJECT dev, PIRP irp)
+{
+    UNREFERENCED(dev);
+    NODE *n = irp->FileObject->FsContext;
+    if (!--n->opens && n->deletePending) destroy(n);
+    return IoCompleteRequest(irp, STATUS_SUCCESS, 0);
+}
+static NTSTATUS fs_read(PDEVICE_OBJECT dev, PIRP irp)
+{
+    UNREFERENCED(dev);
+    NODE *n = irp->FileObject->FsContext;
+    if (n->dir) return IoCompleteRequest(irp, STATUS_FILE_IS_A_DIRECTORY, 0);
+    if (n->deny & ACL_DENY_READ) return IoCompleteRequest(irp, STATUS_ACCESS_DENIED, 0);
+    if (irp->ByteOffset >= n->size) return IoCompleteRequest(irp, irp->Length ? STATUS_END_OF_FILE : STATUS_SUCCESS, 0);
+    ULONG count = n->size - irp->ByteOffset;
+    if (count > irp->Length) count = irp->Length;
+    memcpy(irp->Buffer, n->data + irp->ByteOffset, count);
+    return IoCompleteRequest(irp, STATUS_SUCCESS, count);
+}
+static NTSTATUS reserve(NODE *n, ULONG need)
+{
+    if (need <= n->capacity && !n->readonlyData) return STATUS_SUCCESS;
+    ULONG cap = (need + 511) & ~511u;
+    UCHAR *p = ExAllocatePoolWithTag(cap, TAG);
+    if (!p) return STATUS_NO_MEMORY;
+    if (n->size) memcpy(p, n->data, n->size);
+    if (n->data && !n->readonlyData) ExFreePool(n->data);
+    n->data = p;
+    n->capacity = cap;
+    n->readonlyData = 0;
+    return STATUS_SUCCESS;
+}
+static NTSTATUS fs_write(PDEVICE_OBJECT dev, PIRP irp)
+{
+    UNREFERENCED(dev);
+    NODE *n = irp->FileObject->FsContext;
+    if (n->dir) return IoCompleteRequest(irp, STATUS_FILE_IS_A_DIRECTORY, 0);
+    if (n->deny & ACL_DENY_WRITE) return IoCompleteRequest(irp, STATUS_ACCESS_DENIED, 0);
+    ULONG end = irp->ByteOffset + irp->Length;
+    if (end < irp->ByteOffset || end > (1u << 20)) return IoCompleteRequest(irp, STATUS_INSUFFICIENT_RESOURCES, 0);
+    NTSTATUS st = reserve(n, end > n->size ? end : n->size);
+    if (!NT_SUCCESS(st)) return IoCompleteRequest(irp, st, 0);
+    memcpy(n->data + irp->ByteOffset, irp->Buffer, irp->Length);
+    if (end > n->size) n->size = end;
+    return IoCompleteRequest(irp, STATUS_SUCCESS, irp->Length);
+}
+static NTSTATUS fs_query(PDEVICE_OBJECT dev, PIRP irp)
+{
+    UNREFERENCED(dev);
+    NODE *n = irp->FileObject->FsContext;
+    FILE_STANDARD_INFORMATION *i = irp->Buffer;
+    if (irp->Code == FileSecurityInformationNeptune) {
+        SECURITY_DESCRIPTOR_LITE *sd = irp->Buffer;
+        if (irp->Length < sizeof(*sd)) return IoCompleteRequest(irp, STATUS_BUFFER_TOO_SMALL, 0);
+        sd->OwnerId = 0;
+        sd->Mode = n->deny;
+        return IoCompleteRequest(irp, STATUS_SUCCESS, sizeof(*sd));
+    }
+    if (irp->Code != FileStandardInformation) return IoCompleteRequest(irp, STATUS_INVALID_INFO_CLASS, 0);
+    if (irp->Length < sizeof(*i)) return IoCompleteRequest(irp, STATUS_BUFFER_TOO_SMALL, 0);
+    i->AllocationSize = n->capacity ? n->capacity : n->size;
+    i->EndOfFile = n->size;
+    i->Attributes = n->dir ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;
+    return IoCompleteRequest(irp, STATUS_SUCCESS, sizeof(*i));
+}
+static NTSTATUS fs_set(PDEVICE_OBJECT dev, PIRP irp)
+{
+    UNREFERENCED(dev);
+    FILE_OBJECT *f = irp->FileObject;
+    NODE *n = f->FsContext;
+    if (irp->Code == FileSecurityInformationNeptune && irp->Length >= sizeof(SECURITY_DESCRIPTOR_LITE)) {
+        n->deny = ((const SECURITY_DESCRIPTOR_LITE *)irp->Buffer)->Mode & ACL_DENY_ALL;
+    } else if (irp->Code == FileDispositionInformation) {
+        if (n->deny & ACL_DENY_DELETE) return IoCompleteRequest(irp, STATUS_ACCESS_DENIED, 0);
+        if (n == &root) return IoCompleteRequest(irp, STATUS_ACCESS_DENIED, 0);
+        if (n->child) return IoCompleteRequest(irp, STATUS_DIRECTORY_NOT_EMPTY, 0);
+        n->deletePending = 1;
+    } else if (irp->Code == FilePositionInformation && irp->Length >= 4) {
+        f->CurrentByteOffset = *(ULONG *)irp->Buffer;
+    } else return IoCompleteRequest(irp, STATUS_INVALID_INFO_CLASS, 0);
+    return IoCompleteRequest(irp, STATUS_SUCCESS, 0);
+}
+static NTSTATUS fs_directory(PDEVICE_OBJECT dev, PIRP irp)
+{
+    UNREFERENCED(dev);
+    FILE_OBJECT *f = irp->FileObject;
+    NODE *n = f->FsContext;
+    FILE_DIRECTORY_INFORMATION *i = irp->Buffer;
+    if (!n->dir) return IoCompleteRequest(irp, STATUS_NOT_A_DIRECTORY, 0);
+    if (irp->Length < sizeof(*i)) return IoCompleteRequest(irp, STATUS_BUFFER_TOO_SMALL, 0);
+    if (irp->Disposition) f->DirIndex = 0;
+    NODE *c = n->child;
+    for (ULONG k = 0; c && k < f->DirIndex; k++) c = c->next;
+    if (!c) return IoCompleteRequest(irp, STATUS_NO_MORE_FILES, 0);
+    f->DirIndex++;
+    i->FileAttributes = c->dir ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;
+    i->EndOfFile = c->size;
+    ULONG len = 0;
+    while (c->name[len] && len < ARRAYSIZE(i->FileName) - 1) i->FileName[len] = (UCHAR)c->name[len], len++;
+    i->FileName[len] = 0;
+    i->FileNameLength = len * 2;
+    return IoCompleteRequest(irp, STATUS_SUCCESS, sizeof(*i));
+}
+static void populate(void)
+{
+    const void *base;
+    ULONG size;
+    IoGetBootImage(&base, &size);
+    const NIMG_HEADER *h = base;
+    if (!base || h->Magic != NIMG_MAGIC) return;
+    const NIMG_ENTRY *e = (const NIMG_ENTRY *)(h + 1);
+    for (ULONG i = 0; i < h->Count; i++) {
+        NODE *dir = &root;
+        const char *p = e[i].Path;
+        while (*p == '\\') p++;
+        for (;;) {
+            char part[48];
+            ULONG n = 0;
+            while (p[n] && p[n] != '\\' && n + 1 < sizeof(part)) part[n] = p[n], n++;
+            part[n] = 0;
+            NODE *c = find(dir, part);
+            if (!c) c = add(dir, part, p[n] == '\\');
+            if (!c) return;
+            if (!p[n]) {
+                /* files point into the image until first written */
+                c->data = (UCHAR *)base + e[i].Offset;
+                c->size = e[i].Size;
+                c->readonlyData = 1;
+                break;
+            }
+            dir = c;
+            p += n + 1;
+        }
+    }
+}
+DRIVER_ENTRY(ramfs)
+{
+    PDEVICE_OBJECT dev;
+    Driver->MajorFunction[IRP_MJ_CREATE] = fs_create;
+    Driver->MajorFunction[IRP_MJ_CLOSE] = fs_close;
+    Driver->MajorFunction[IRP_MJ_READ] = fs_read;
+    Driver->MajorFunction[IRP_MJ_WRITE] = fs_write;
+    Driver->MajorFunction[IRP_MJ_QUERY_INFORMATION] = fs_query;
+    Driver->MajorFunction[IRP_MJ_SET_INFORMATION] = fs_set;
+    Driver->MajorFunction[IRP_MJ_DIRECTORY_CONTROL] = fs_directory;
+    populate();
+    NTSTATUS st = IoCreateDevice(Driver, 0, "\\Device\\Ramdisk0", &dev);
+    if (NT_SUCCESS(st)) st = IoCreateSymbolicLink("\\??\\C:", "\\Device\\Ramdisk0");
+    return st;
+}
