@@ -11,7 +11,7 @@ from package_dist import XFILES
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     d01 = root / 'neptune.d01'
-    d01.write_bytes(b'CASIODICPLUGIN10neptn\0' + bytes(106) + b'code')
+    d01.write_bytes(b'CASIODICPLUGIN10neptu\0' + bytes(106) + b'code')
     payload = root / 'payload'
     payload.mkdir()
     for name in XFILES:
@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory() as tmp:
         ('jp', {'diction.htm', 'infodp5.htm', 'infogt5.htm'}),
         ('cn', {'diction.htm', 'infdpcn3.htm', 'infgtcn3.htm'}),
     ):
-        folder = root / region / 'NEPTN'
+        folder = root / region / 'NEPTU'
         package(folder, region, d01, payload, XFILES)
         assert {p.name for p in folder.iterdir()} == html | set(XFILES) | {'neptune.d01', 'fileinfo.cji'}
         assert (folder / 'fileinfo.cji').read_bytes() == b''
@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory() as tmp:
             assert b'@APP' not in data
         dp = 'infodp5.htm' if region == 'jp' else 'infdpcn3.htm'
         gt = 'infogt5.htm' if region == 'jp' else 'infgtcn3.htm'
-        assert b'id="NEPTN"' in (folder / dp).read_bytes()
+        assert b'id="NEPTU"' in (folder / dp).read_bytes()
         assert b'addin="ON,neptune.d01"' in (folder / gt).read_bytes()
         assert b'<title>Neptune</title>' in (folder / 'diction.htm').read_bytes()
         (folder / dp).unlink()
@@ -49,4 +49,4 @@ with tempfile.TemporaryDirectory() as tmp:
         else:
             raise AssertionError('invalid fileinfo.cji accepted')
         package(folder, region, d01, payload, XFILES)
-print('PASS: JP/CN NEPTN layout, CRLF metadata, module ID, flat payload and failure checks')
+print('PASS: JP/CN NEPTU layout, CRLF metadata, module ID, flat payload and failure checks')

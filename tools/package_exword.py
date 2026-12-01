@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage the flat NEPTN EX-word transfer directory for JP and CN.
+"""Stage the flat NEPTU EX-word transfer directory for JP and CN.
 
 Metadata format follows fxsdk-exword's PackageEXWORD.cmake and the
 exword-xd-a8500-TEST HTML templates. See config/exword/README.md.
@@ -7,7 +7,7 @@ exword-xd-a8500-TEST HTML templates. See config/exword/README.md.
 import shutil
 from pathlib import Path
 
-APPID = 'NEPTN'
+APPID = 'NEPTU'
 TITLE = 'Neptune'
 MODULE = 'neptune.d01'
 REGIONS = {
@@ -35,8 +35,8 @@ def check(folder, region, d01, payload, names):
         raise ValueError(f'wrong EX-word directory: {folder}')
     expected = metadata(region)
     expected[MODULE] = d01.read_bytes()
-    if expected[MODULE][:22] != b'CASIODICPLUGIN10neptn\0':
-        raise ValueError('NEPTN module ID/header mismatch')
+    if expected[MODULE][:22] != b'CASIODICPLUGIN10neptu\0':
+        raise ValueError('NEPTU module ID/header mismatch')
     for name in names:
         expected[name] = (payload / name).read_bytes()
     if {p.name for p in folder.iterdir()} != set(expected):

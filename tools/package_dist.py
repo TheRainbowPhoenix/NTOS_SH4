@@ -75,7 +75,7 @@ def package(build, dist, artifacts):
                 f'full image missing {name}')
         require('\\tests\\' + name + '.exe' not in small_names,
                 f'EX-word image unexpectedly contains {name}')
-    body = d01(build / 'neptune.d01', b'neptn')
+    body = d01(build / 'neptune.d01', b'neptu')
     require(body == d01(build / 'ntos_sh.d01', b'ntosh'),
             'D01 variants must differ only in module header')
     for name in ('stage1_a8500.bin', 'stage1_d6600.bin'):
@@ -106,7 +106,7 @@ def package(build, dist, artifacts):
     for name in XFILES:
         copy(dist / 'exword' / name, target / name)
     # The transfer tool installs a flat, five-character application directory.
-    # Firmware subsequently exposes its files in NEPTN/_CONTENT.
+    # Firmware subsequently exposes its files in NEPTU/_CONTENT.
     for region in package_exword.REGIONS:
         target = dist / 'exword' / region / package_exword.APPID
         package_exword.package(target, region, dist / 'neptune.d01',

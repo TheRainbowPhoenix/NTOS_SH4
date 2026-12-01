@@ -47,17 +47,17 @@ jobs:
           path: build/artifacts/exword-ntosh/
           if-no-files-found: error
           retention-days: 30
-      - name: Upload EX-word NEPTN installer (Japanese)
+      - name: Upload EX-word NEPTU installer (Japanese)
         uses: actions/upload-artifact@v7
         with:
-          name: Neptune-EXword-NEPTN-JP
+          name: Neptune-EXword-NEPTU-JP
           path: build/artifacts/exword-jp/
           if-no-files-found: error
           retention-days: 30
-      - name: Upload EX-word NEPTN installer (Chinese)
+      - name: Upload EX-word NEPTU installer (Chinese)
         uses: actions/upload-artifact@v7
         with:
-          name: Neptune-EXword-NEPTN-CN
+          name: Neptune-EXword-NEPTU-CN
           path: build/artifacts/exword-cn/
           if-no-files-found: error
           retention-days: 30
