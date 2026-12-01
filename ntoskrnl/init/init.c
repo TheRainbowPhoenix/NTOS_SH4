@@ -62,7 +62,7 @@ void KiSystemStartup(const LOADER_PARAMETER_BLOCK *block)
     free += PAGE_ALIGN_UP(BV_BUFFER_BYTES(HalBoard));
     if (copy.DebugBoot) {
         char line[64];
-        InbvDisplayString("Neptune OS 0.2.2\n");
+        InbvDisplayString("Neptune OS 0.2.3\n");
         rtl_snprintf(line, sizeof(line), "HAL: %s %ux%u", HalBoard->Name, HalBoard->Width, HalBoard->Height);
         step(line);
     }

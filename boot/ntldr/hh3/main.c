@@ -12,7 +12,7 @@
 /* tests/loader/ rebuilds this file against a fake OS for QEMU */
 #ifndef LOADER_BOARD
 #define LOADER_BOARD BOARD_CP400
-#define LOADER_HW HW_SH7305
+#define LOADER_HW (HW_SH7305 | HW_CP_PEN)
 #endif
 
 /* ---- the Casio file system behind HOST_OPS ---- */

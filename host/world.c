@@ -19,6 +19,8 @@
 #define INTC_IRQMSK    R8(0xA4140044)                  /* pins; write 1: mask */
 #define INTC_IRQMSKCLR R8(0xA4140064)
 #define PEN_CTRL  R16(0xA4050114)
+#define PIN_PJCR  R16(0xA4050110)
+#define PIN_PRCR  R16(0xA405011C)
 #define IIC_ICCR  R8(0xA4470004)
 #define IIC_ICIC  R8(0xA447000C)
 #define IIC_ICCL  R8(0xA4470010)
@@ -33,7 +35,7 @@ typedef struct {
     ULONG utlbAddress[64], utlbData[64];
     USHORT ipr[12], tcr0;
     UCHAR imr[13], tstr, irqmsk, iccr, icic, iccl, icch;
-    USHORT pen;
+    USHORT pen, pjcr, prcr;
     ULONG tcor0, tcnt0;
 } MACHINE;
 
@@ -73,8 +75,10 @@ static void capture(MACHINE *m)
     m->tcor0 = TMU_TCOR0;
     m->tcnt0 = TMU_TCNT0;
     m->irqmsk = INTC_IRQMSK;
-    if (!(hardware & HW_EXWORD_PEN)) return;
+    if (!(hardware & (HW_EXWORD_PEN | HW_CP_PEN))) return;
     m->pen = PEN_CTRL;
+    m->pjcr = PIN_PJCR;
+    m->prcr = PIN_PRCR;
     m->iccr = IIC_ICCR;
     m->icic = IIC_ICIC;
     m->iccl = IIC_ICCL;
@@ -111,13 +115,17 @@ static void apply(const MACHINE *m, int restoreTlb)
     TMU_TSTR = (UCHAR)((TMU_TSTR & ~1) | (m->tstr & 1));
     INTC_IRQMSK = 0xFF;
     INTC_IRQMSKCLR = (UCHAR)~m->irqmsk;
-    if (!(hardware & HW_EXWORD_PEN)) return;
+    if (!(hardware & (HW_EXWORD_PEN | HW_CP_PEN))) return;
     IIC_ICIC = 0;
     IIC_ICCR = 0;
     IIC_ICCL = m->iccl;
     IIC_ICCH = m->icch;
     IIC_ICCR = m->iccr;
-    PEN_CTRL = m->pen;
+    if (hardware & HW_EXWORD_PEN) PEN_CTRL = m->pen;
+    if (hardware & HW_CP_PEN) {
+        PIN_PJCR = m->pjcr;
+        PIN_PRCR = m->prcr;
+    }
     IIC_ICIC = m->icic;
 }
 /* From now on the machine is Neptune's: no host interrupt may arrive. */

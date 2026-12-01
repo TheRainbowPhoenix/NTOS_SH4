@@ -122,7 +122,7 @@ void d01_main(void)
 {
     const PROFILE *p = matches(&profiles[0]) ? &profiles[0] : matches(&profiles[1]) ? &profiles[1] : 0;
     for (int row = 0; row < 18; row++) say(row, "");
-    say(0, "Neptune OS 0.2.2 loader (these lines show how far it got)");
+    say(0, "Neptune OS 0.2.3 loader (these lines show how far it got)");
     if (!p) { refuse("this ROM is not a known XD-A8500 or XD-D6600"); return; }
     int upper = p->board == BOARD_EXWORD_D6600;
     say(1, upper ? "1 ROM: XD-D6600" : "1 ROM: XD-A8500");

@@ -2,7 +2,7 @@
 ; the kernel loads it under \Registry\Machine\System.
 ; Boards= is a list of tags (hal/boards.c) or * for all. Order is load order.
 [Control]
-CurrentVersion=0.2.2
+CurrentVersion=0.2.3
 [Services\ramfs]
 ImagePath=\SystemRoot\System32\drivers\ramfs.sys
 Boards=*

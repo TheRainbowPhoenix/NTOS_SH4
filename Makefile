@@ -34,7 +34,7 @@ HEADERS  = $(wildcard sdk/include/* ntoskrnl/inc/* ntoskrnl/mm/*.h boot/ntldr/*.
 # stage side of the host file bridge
 HOSTSRC  = host/gate.c host/world.c host/world.S host/stage.c
 
-all: $(B)/qemu.bin $(B)/UPDADN2.BIN $(B)/neptune.hh3 $(B)/neptune.d01 $(B)/ntos_sh.d01 $(B)/exword/NEPTUNE.IMG xfiles
+all: $(B)/qemu.bin $(B)/UPDADN2.BIN $(B)/neptune.hh3 $(B)/neptune.d01 $(B)/exword/NEPTUNE.IMG xfiles
 
 $(B)/sh/%.c.o: %.c $(HEADERS)
 	@mkdir -p $(@D)
@@ -149,7 +149,7 @@ IMAGEMAP = '\Windows\System32\ntoskrnl.exe=$(B)/pe/ntoskrnl.exe' \
    $(foreach t,$(NTOSTESTS) $(OWNTESTS),'\Tests\$(t).exe=$(B)/pe/tests/$(t).exe')
 # The EX-word keeps the whole image in a 1 MiB arena, so its image leaves out
 # drivers it never loads.
-XDRIVERS = hostfs ramfs condrv null lcd keypad serial osk
+XDRIVERS = hostfs ramfs condrv null lcd keypad serial touch osk
 XIMAGEMAP = '\Windows\System32\ntoskrnl.exe=$(B)/pe/ntoskrnl.exe' \
    '\Windows\System32\ntdll.dll=$(B)/pe/ntdll.dll' \
    '\Windows\System32\smss.exe=$(B)/pe/smss.exe' \
@@ -170,12 +170,14 @@ $(XFILES): $(B)/exword/%.exe: $(B)/pe/tests/%.exe
 $(B)/exword/NEPTUNE.IMG: $(PEFILES) $(TESTEXES) $(B)/pe/testdll.dll $(APPEXES) config/SYSTEM config/readme.txt tools/mkimage.py
 	@mkdir -p $(@D)
 	$(PYTHON) tools/mkimage.py $@ $(XIMAGEMAP)
+	$(PYTHON) tools/check_drivers.py $@ config/SYSTEM exword,a8500 exword,d6600
 $(B)/sh/image_exword.o: boot/ntldr/image.S $(B)/exword/NEPTUNE.IMG
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -Wa,-I,$(B)/exword -c $< -o $@
 
 $(B)/NEPTUNE.IMG: $(PEFILES) $(TESTEXES) $(B)/pe/testdll.dll $(APPEXES) config/SYSTEM config/readme.txt tools/mkimage.py
 	$(PYTHON) tools/mkimage.py $@ $(IMAGEMAP)
+	$(PYTHON) tools/check_drivers.py $@ config/SYSTEM cp400 qemu
 
 # ---- stage0s ----
 $(B)/sh/image.o: boot/ntldr/image.S $(B)/NEPTUNE.IMG
@@ -201,11 +203,11 @@ $(B)/stage1_%.bin: $(B)/stage1_%.elf
 $(B)/sh/d01_start.o: $(X)/d01_start.S $(B)/stage1_a8500.bin $(B)/stage1_d6600.bin
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -Wa,-I,$(B) -c $< -o $@
-$(B)/neptune.d01 $(B)/ntos_sh.d01 &: $(B)/sh/d01_start.o $(call obj,$(X)/d01.c lib/rtl.c lib/sh_math.S) $(X)/d01.ld tools/mkd01.py
+$(B)/neptune.d01: $(B)/sh/d01_start.o $(call obj,$(X)/d01.c lib/rtl.c lib/sh_math.S) $(X)/d01.ld tools/mkd01.py
 	$(LD) -EB -z noexecstack --no-warn-rwx-segments --gc-sections -T $(X)/d01.ld -o $(B)/neptune-d01.elf $(filter %.o,$^)
 	$(OBJCOPY) -O binary -j .text $(B)/neptune-d01.elf $(B)/d01.text
 	$(OBJCOPY) -O binary -j .data $(B)/neptune-d01.elf $(B)/d01.data
-	$(PYTHON) tools/mkd01.py $(B)/neptune.d01 neptu $(B)/d01.text $(B)/d01.data
+	$(PYTHON) tools/mkd01.py $@ neptu $(B)/d01.text $(B)/d01.data
 	@# same code under the NTOSH module name, to drop into an installed NTOS_SH4 add-in
 	$(PYTHON) tools/mkd01.py $(B)/ntos_sh.d01 ntosh $(B)/d01.text $(B)/d01.data
 # The hh3 and EX-word loader code itself, over fake hosts, bootable in QEMU
@@ -248,8 +250,3 @@ test: tests/hostfs_test.c host/gate.c sdk/include/hostfs.h
 	@mkdir -p $(B)
 	cc -Wall -Wextra -Werror -fsanitize=address,undefined -g -idirafter sdk/include -o $(B)/hostfs_test tests/hostfs_test.c host/gate.c
 	$(B)/hostfs_test
-
-# Build device distribution from source, never from prebuilt dist files.
-.PHONY: dist
-dist: all
-	$(PYTHON) tools/package_dist.py --build $(B) --dist dist --artifacts $(B)/artifacts

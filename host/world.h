@@ -5,6 +5,7 @@
 #include <loader.h>
 
 #define HW_SH7305 1u            /* has the fx-CP400 / EX-word INTC and TMU */
+#define HW_CP_PEN 4u            /* ClassPad: the touch controller's pins and I2C */
 #define HW_EXWORD_PEN 2u        /* the touch controller's port and I2C setup too */
 
 /* Runs main() on `stack` (top address) after recording the host state and

@@ -1,4 +1,4 @@
-# Neptune OS 0.2.2: what is proven and what is not
+# Neptune OS 0.2.3: what is proven and what is not
 
 ## Checked, in emulation only
 
@@ -11,6 +11,13 @@
 Also: `make test` (225 injected host failures, no handle left open); the host
 simulator for the touch demo, keyboard and fonts; `ansitest` built by SH4CC
 ran under QEMU. `tvdemo` built by SH4CC has not been run.
+
+## Fixed in 0.2.3
+
+* EX-word did not boot: the image lacked `touch.sys`, which SYSTEM asks for.
+  The build now checks every image against SYSTEM (`tools/check_drivers.py`).
+* ClassPad touch ignored: the I2C transfer never cleared WAIT and the pins were
+  not set up. Rewritten after gint; **not run on hardware or an emulator**.
 
 ## Fixed in 0.2.2
 

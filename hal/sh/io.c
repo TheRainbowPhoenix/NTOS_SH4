@@ -91,6 +91,9 @@ void HalKeyScan(USHORT words[6])
 #define ICDR  R8(IIC + 0x00)
 #define ICCR  R8(IIC + 0x04)
 #define ICSR  R8(IIC + 0x08)
+#define ICIC  R8(IIC + 0x0C)
+#define ICCL  R8(IIC + 0x10)
+#define ICCH  R8(IIC + 0x14)
 static int iic_wait(UCHAR mask)
 {
     for (int i = 0; i < 20000; i++) {
@@ -102,9 +105,6 @@ static int iic_wait(UCHAR mask)
 /* ---- EX-word touch: resistive panel controller on the same IIC0, addresses
  * 0x90/0x91; pen contact is bit 0 of port 0xA4050134, low. The sequence and
  * the calibration defaults follow gint-exword's src/touch/exword.c. ---- */
-#define ICIC     R8(IIC + 0x0C)
-#define ICCL     R8(IIC + 0x10)
-#define ICCH     R8(IIC + 0x14)
 #define PEN_PORT R8(0xA4050134)
 #define PEN_CTRL R16(0xA4050114)
 #define FRQCR    R32(0xA4150000)
@@ -256,38 +256,76 @@ static int ex_touch(int *x, int *y)
     lastGood = 2;
     return 1;
 }
+/* ---- fx-CP400 touch: report 0x84 from the controller at 0x40 on IIC0 ----
+ * The transfer follows gint's interrupt state machine (src/touch/i2c_inth.c),
+ * polled. The controller holds the clock after every byte until WAIT is
+ * cleared, and the two pins have to be set up first. */
+#define PJCR R16(0xA4050110)
+#define PRCR R16(0xA405011C)
+/* wait for a status flag; WAIT is left for the caller to clear */
+static int cp_wait(UCHAR flag) { return iic_wait(flag); }
+static int cp_next(UCHAR byte)                  /* send a byte at a WAIT */
+{
+    if (!cp_wait(0x02)) return 0;
+    ICDR = byte;
+    ICSR &= (UCHAR)~0x02;
+    return 1;
+}
+static int cp_report(UCHAR b[16])
+{
+    int got = 0;
+    R32(0xA4150038) &= ~(1u << 11);             /* MSTPCR2: clock IIC0 */
+    PJCR &= (USHORT)~0x0F00;                    /* PJ4, PJ5: the I2C lines */
+    PRCR = (USHORT)((PRCR & ~0x0C00) | 0x0C00); /* PR5: the pen line, input */
+    ICCR = 0;
+    ICCR = 0x80;
+    for (int i = 0; i < 20000 && (ICSR & 0x10); i++) ;      /* bus busy */
+    ICCL = 0x29;                                /* clock timing as the OS's */
+    ICCH = 0x22;
+    ICIC = 0x0D;
+    ICCR = 0x94;                                /* start */
+    if (!cp_wait(0x01)) goto stop;
+    ICIC = 0x0E;
+    ICDR = 0x40 << 1;                           /* address, write */
+    if (!cp_next(0x84)) goto stop;              /* register */
+    if (!cp_wait(0x02)) goto stop;
+    ICCR = 0x94;                                /* repeated start */
+    ICIC = 0x0F;
+    ICSR &= (UCHAR)~0x02;
+    if (!cp_wait(0x01)) goto stop;
+    ICIC = 0x0E;
+    ICDR = (0x40 << 1) | 1;                     /* address, read */
+    if (!cp_wait(0x02)) goto stop;
+    ICCR = 0x81;                                /* receive */
+    ICSR &= (UCHAR)~0x02;
+    for (int idle = 0; got < 16 && idle < 20000; idle++) {
+        UCHAR status = ICSR;
+        if (status & 0x0C) break;               /* lost arbitration, no ack */
+        if (status & 0x02) {                    /* WAIT comes first */
+            if (16 - got > 1 && (ICSR & 0x01)) b[got++] = ICDR, idle = 0;
+            if (16 - got == 1) ICCR = 0xC0;     /* last: no ack, then stop */
+            ICIC |= 0x01;
+            ICSR &= (UCHAR)~0x02;
+        } else if ((status & 0x01) && (ICIC & 0x01)) {
+            ICIC &= (UCHAR)~0x01;
+            b[got++] = ICDR;
+            idle = 0;
+        }
+    }
+stop:
+    if (got < 16) ICCR = 0x90;
+    for (int i = 0; i < 20000 && (ICSR & 0x10); i++) (void)ICDR;
+    ICIC = 0;
+    ICSR = 0;
+    ICCR = 0;
+    return got == 16;
+}
 int HalTouchRead(int *x, int *y)
 {
     if (HalBoard->Lcd == LCD_EXWORD) return ex_touch(x, y);
     if (HalBoard->Lcd != LCD_CP400 || (PRDR & 0x20)) return 0; /* no contact */
     UCHAR b[16];
-    int ok = 0;
-    R32(0xA4150038) &= ~(1u << 11);             /* MSTPCR2: clock IIC0 */
-    ICCR = 0;
-    R8(IIC + 0x0C) = 0x0E;
-    R8(IIC + 0x10) = 0x29;                      /* clock timing as set by the OS */
-    R8(IIC + 0x14) = 0x22;
-    ICCR = 0x80;
-    ICCR = 0x94;                                /* start, transmit */
-    if (!iic_wait(0x01)) goto stop;
-    ICDR = 0x40 << 1;
-    if (!iic_wait(0x02)) goto stop;
-    ICDR = 0x84;                                /* read touch report */
-    if (!iic_wait(0x02)) goto stop;
-    ICCR = 0x94;                                /* repeated start */
-    if (!iic_wait(0x01)) goto stop;
-    ICDR = (0x40 << 1) | 1;
-    if (!iic_wait(0x02)) goto stop;
-    ICCR = 0x81;                                /* receive */
-    for (int i = 0; i < 16; i++) {
-        if (!iic_wait(0x02)) goto stop;
-        if (i == 14) ICCR = 0xC0;               /* NACK the last byte, stop */
-        b[i] = ICDR;
-    }
-    ok = 1;
-stop:
-    ICCR = 0x90;
-    ICCR = 0;
+    int ok = cp_report(b);
     if (!ok) return 0;
     int rawx = (b[0] << 8 | b[1]) >> 4, rawy = (b[2] << 8 | b[3]) >> 4;
     int px = (rawx - 0x20B) * 256 / 0x9B6, py = (rawy - 0xF4) * 256 / 0x66F;
