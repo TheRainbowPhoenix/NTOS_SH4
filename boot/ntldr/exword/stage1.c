@@ -64,6 +64,9 @@ static const HOST_OPS ops = { h_open, h_close, h_size, h_seek, h_read, h_write, 
 static HOST_VOLUME volume;
 
 static const char *const folders[] = {
+    "\\\\drv0\\NEPTN\\_CONTENT", "\\\\drv0\\CASIO\\NEPTN\\_CONTENT",
+    "\\\\crd0\\NEPTN\\_CONTENT", "\\\\crd0\\CASIO\\NEPTN\\_CONTENT",
+    /* Older Neptune installs remain readable. */
     "\\\\drv0\\NEPTU\\_CONTENT", "\\\\drv0\\CASIO\\NEPTU\\_CONTENT",
     "\\\\crd0\\NEPTU\\_CONTENT", "\\\\crd0\\CASIO\\NEPTU\\_CONTENT",
     /* installed in place of the NTOS add-in */

@@ -6,6 +6,7 @@ import struct
 from pathlib import Path
 
 from check_hh3 import check
+import package_exword
 
 TESTS = (
     'mmtest mmrotest vmtest nativevm mmreuse mmstress obtest evtest pooltest '
@@ -74,7 +75,7 @@ def package(build, dist, artifacts):
                 f'full image missing {name}')
         require('\\tests\\' + name + '.exe' not in small_names,
                 f'EX-word image unexpectedly contains {name}')
-    body = d01(build / 'neptune.d01', b'neptu')
+    body = d01(build / 'neptune.d01', b'neptn')
     require(body == d01(build / 'ntos_sh.d01', b'ntosh'),
             'D01 variants must differ only in module header')
     for name in ('stage1_a8500.bin', 'stage1_d6600.bin'):
@@ -99,11 +100,21 @@ def package(build, dist, artifacts):
         shutil.rmtree(artifacts)
     copy(dist / 'neptune.hh3', artifacts / 'cp400/neptune.hh3')
     copy(dist / 'NEPTUNE.IMG', artifacts / 'cp400/Neptune/NEPTUNE.IMG')
-    for module, filename in [('ntosh', 'ntos_sh.d01'), ('neptu', 'neptune.d01')]:
-        target = artifacts / ('exword-' + module)
-        copy(dist / filename, target / filename)
-        for name in XFILES:
-            copy(dist / 'exword' / name, target / name)
+    # NTOSH is an update for an already-installed add-in, not an installer.
+    target = artifacts / 'exword-ntosh'
+    copy(dist / 'ntos_sh.d01', target / 'ntos_sh.d01')
+    for name in XFILES:
+        copy(dist / 'exword' / name, target / name)
+    # The transfer tool installs a flat, five-character application directory.
+    # Firmware subsequently exposes its files in NEPTN/_CONTENT.
+    for region in package_exword.REGIONS:
+        target = dist / 'exword' / region / package_exword.APPID
+        package_exword.package(target, region, dist / 'neptune.d01',
+                               dist / 'exword', XFILES)
+        upload = artifacts / ('exword-' + region) / package_exword.APPID
+        shutil.copytree(target, upload)
+        package_exword.check(upload, region, dist / 'neptune.d01',
+                             dist / 'exword', XFILES)
     for name in ('UPDADN2.BIN', 'NEPTUNE.IMG'):
         copy(dist / name, artifacts / 'updadn2' / name)
     copy(dist / 'qemu.bin', artifacts / 'qemu/qemu.bin')

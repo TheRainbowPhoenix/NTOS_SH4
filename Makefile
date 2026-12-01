@@ -207,7 +207,7 @@ $(B)/neptune.d01 $(B)/ntos_sh.d01 &: $(B)/sh/d01_start.o $(call obj,$(X)/d01.c l
 	$(LD) -EB -z noexecstack --no-warn-rwx-segments --gc-sections -T $(X)/d01.ld -o $(B)/neptune-d01.elf $(filter %.o,$^)
 	$(OBJCOPY) -O binary -j .text $(B)/neptune-d01.elf $(B)/d01.text
 	$(OBJCOPY) -O binary -j .data $(B)/neptune-d01.elf $(B)/d01.data
-	$(PYTHON) tools/mkd01.py $(B)/neptune.d01 neptu $(B)/d01.text $(B)/d01.data
+	$(PYTHON) tools/mkd01.py $(B)/neptune.d01 neptn $(B)/d01.text $(B)/d01.data
 	@# same code under the NTOSH module name, to drop into an installed NTOS_SH4 add-in
 	$(PYTHON) tools/mkd01.py $(B)/ntos_sh.d01 ntosh $(B)/d01.text $(B)/d01.data
 # The hh3 and EX-word loader code itself, over fake hosts, bootable in QEMU

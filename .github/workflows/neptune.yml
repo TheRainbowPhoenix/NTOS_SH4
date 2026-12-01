@@ -28,7 +28,9 @@ jobs:
           sudo apt-get install -y --no-install-recommends gcc-sh4-linux-gnu binutils-sh4-linux-gnu build-essential python3
           sh4-linux-gnu-gcc --version
       - name: Run host file-gate tests
-        run: make test
+        run: |
+          make test
+          python3 tests/exword_packaging_test.py
       - name: Build and verify all device packages from source
         run: make dist
       - name: Upload ClassPad HH3 (copy to storage root)
@@ -45,11 +47,18 @@ jobs:
           path: build/artifacts/exword-ntosh/
           if-no-files-found: error
           retention-days: 30
-      - name: Upload EX-word standalone D01 (both ROM profiles)
+      - name: Upload EX-word NEPTN installer (Japanese)
         uses: actions/upload-artifact@v7
         with:
-          name: Neptune-EXword-NEPTU-A8500-D6600
-          path: build/artifacts/exword-neptu/
+          name: Neptune-EXword-NEPTN-JP
+          path: build/artifacts/exword-jp/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload EX-word NEPTN installer (Chinese)
+        uses: actions/upload-artifact@v7
+        with:
+          name: Neptune-EXword-NEPTN-CN
+          path: build/artifacts/exword-cn/
           if-no-files-found: error
           retention-days: 30
       - name: Upload EX-word bare boot (A8500)

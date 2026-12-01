@@ -89,7 +89,7 @@ Every function in the requested list is exported. Limits:
 * System calls do not check user pointers.
 * DSP registers are not saved across thread switches.
 * `DATE` and `TIME` cannot set the clock.
-* EX-word directory listings show size 0 (opening a file reports the real size); installer metadata is not generated.
+* EX-word directory listings show size 0 (opening a file reports the real size); JP/CN installer metadata is generated, but installation on hardware remains unverified.
 * NTOS's DLL tests (`STRESSEXEC`, `PAGERTEST`, `CHAINTEST`) are not ported.
 * The NTOS tests run through `tests/ntos/shim.c`.
 * No watchdog handling. After a bugcheck on a device, reset it.
