@@ -45,7 +45,7 @@ static UCHAR bounce[1024];
     #n "_start:\n.incbin \"" #n ".exe\"\n" #n "_end:\n.previous\n"); \
     extern const UCHAR n##_start[], n##_end[];
 TESTS(EMBED)
-#define ADD(n) FakeAdd("\\\\drv0\\NEPTN\\_CONTENT\\" #n ".exe", n##_start, (ULONG)(n##_end - n##_start));
+#define ADD(n) FakeAdd("\\\\drv0\\NEPTU\\_CONTENT\\" #n ".exe", n##_start, (ULONG)(n##_end - n##_start));
 static void say(int row, const char *text)
 {
     (void)row;
@@ -57,8 +57,8 @@ void stage_main(void)
 {
     static const char hello[] = "Hello from the fake EX-word file system.\n";
     *(volatile USHORT *)0xFFE80008 = 0x30;
-    FakeAdd("\\\\drv0\\NEPTN\\_CONTENT\\NEPTUNE.IMG", boot_image, (ULONG)(boot_image_end - boot_image));
-    FakeAdd("\\\\drv0\\NEPTN\\_CONTENT\\HOST.TXT", hello, sizeof(hello) - 1);
+    FakeAdd("\\\\drv0\\NEPTU\\_CONTENT\\NEPTUNE.IMG", boot_image, (ULONG)(boot_image_end - boot_image));
+    FakeAdd("\\\\drv0\\NEPTU\\_CONTENT\\HOST.TXT", hello, sizeof(hello) - 1);
     TESTS(ADD)
     EXWORD_ARGS a = { BOARD_QEMU_SH4EB, 0x8C700000u, 0x8C800000u, path, bounce, name, say };
     const char *why = stage1_main(&a);

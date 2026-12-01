@@ -89,7 +89,7 @@ Every function in the requested list is exported. Limits:
 * System calls do not check user pointers.
 * DSP registers are not saved across thread switches.
 * `DATE` and `TIME` cannot set the clock.
-* EX-word directory listings show size 0 (opening a file reports the real size); JP/CN installer metadata is generated, but installation on hardware remains unverified.
+* EX-word directory listings show size 0 (opening a file reports the real size); installer metadata is not generated.
 * NTOS's DLL tests (`STRESSEXEC`, `PAGERTEST`, `CHAINTEST`) are not ported.
 * The NTOS tests run through `tests/ntos/shim.c`.
 * No watchdog handling. After a bugcheck on a device, reset it.
@@ -104,3 +104,11 @@ Every function in the requested list is exported. Limits:
 5. Only then writes: `copy` to a new name on `H:`.
 
 Send back the first screen that differs, and any trap line the emulator prints.
+
+## 0.2.4
+- CP400 touch: the 16th byte is read only after the stop has gone out (0.2.3
+  started a 17th transfer, which panics clemu). Not re-run in an emulator.
+- EX-word: synco after panel parameter writes; SH7305 takeover clears STBCR and
+  restarts TMU0/KEYSC (both restored on return). None of these is a proven
+  cause of the D6600 black screen.
+- `make DIAG=1`: EX-word boot stage numbers on the panel (dist/exword-diag).

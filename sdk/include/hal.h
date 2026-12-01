@@ -42,6 +42,11 @@ void HalIdle(void);                  /* enable interrupts, wait for a tick */
 void HalHalt(ULONG action);          /* does not return */
 void HalDebugPutc(char c);
 int HalDebugGetc(void);              /* -1 if nothing */
+#ifdef NEPTUNE_DIAG
+void HalMark(int stage);             /* EX-word: boot stage on the panel */
+#else
+#define HalMark(stage) ((void)0)
+#endif
 void HalVideoPresent(const USHORT *fb, int y0, int y1);
 typedef struct { USHORT Year, Month, Day, Hour, Minute, Second, Milliseconds; } HAL_TIME;
 int HalReadRtc(HAL_TIME *Time);      /* 0: no clock, or it holds nonsense */

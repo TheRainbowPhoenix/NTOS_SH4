@@ -19,6 +19,9 @@
 #define INTC_IRQMSK    R8(0xA4140044)                  /* pins; write 1: mask */
 #define INTC_IRQMSKCLR R8(0xA4140064)
 #define PEN_CTRL  R16(0xA4050114)
+#define CPG_STBCR R32(0xA4150020)                      /* what SLEEP means */
+#define CPG_MSTP0 R32(0xA4150030)                      /* 1: module stopped */
+#define MSTP0_NEEDED ((1u << 15) | (1u << 6))          /* TMU0, KEYSC */
 #define PIN_PJCR  R16(0xA4050110)
 #define PIN_PRCR  R16(0xA405011C)
 #define IIC_ICCR  R8(0xA4470004)
@@ -36,6 +39,7 @@ typedef struct {
     USHORT ipr[12], tcr0;
     UCHAR imr[13], tstr, irqmsk, iccr, icic, iccl, icch;
     USHORT pen, pjcr, prcr;
+    ULONG stbcr, mstp0;
     ULONG tcor0, tcnt0;
 } MACHINE;
 
@@ -75,6 +79,8 @@ static void capture(MACHINE *m)
     m->tcor0 = TMU_TCOR0;
     m->tcnt0 = TMU_TCNT0;
     m->irqmsk = INTC_IRQMSK;
+    m->stbcr = CPG_STBCR;
+    m->mstp0 = CPG_MSTP0;
     if (!(hardware & (HW_EXWORD_PEN | HW_CP_PEN))) return;
     m->pen = PEN_CTRL;
     m->pjcr = PIN_PJCR;
@@ -104,6 +110,8 @@ static void apply(const MACHINE *m, int restoreTlb)
     MMUCR = m->mmucr & ~4u;
     sync_mmu();
     if (!(hardware & HW_SH7305)) return;
+    CPG_MSTP0 = m->mstp0;
+    CPG_STBCR = m->stbcr;
     for (int i = 0; i < 13; i++) {
         INTC_IMR(i) = m->imr[i];
         INTC_IMCR(i) = (UCHAR)~m->imr[i];
@@ -136,6 +144,9 @@ static void own_machine(void)
         for (int i = 0; i < 12; i++) INTC_IPR(i) = 0;
         for (int i = 0; i < 13; i++) INTC_IMR(i) = 0xFF;
         INTC_IRQMSK = 0xFF;
+        /* the host may leave the timer stopped, or SLEEP meaning standby */
+        CPG_MSTP0 &= ~MSTP0_NEEDED;
+        CPG_STBCR = 0;
     }
     MMUCR = 4;                                  /* the host's TLB goes */
     sync_mmu();

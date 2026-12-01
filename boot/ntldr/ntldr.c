@@ -138,6 +138,7 @@ void NtldrBoot(const BOOT_REQUEST *request)
     ULONG imageSize = request->ImageSize, boardId = request->BoardId;
     HalBoard = HalQueryBoard(boardId);
     if (!HalBoard) for (;;) ;
+    HalMark(7);                                 /* the machine is ours */
     image = bootImage;
     ULONG_PTR osBase = request->OsBase ? request->OsBase : HalBoard->OsBase;
     ULONG_PTR osTop = request->OsTop ? request->OsTop : HalBoard->OsTop;
@@ -145,8 +146,10 @@ void NtldrBoot(const BOOT_REQUEST *request)
     /* the loader's frame buffer borrows the top of the OS region */
     ULONG screen = PAGE_ALIGN_UP(BV_BUFFER_BYTES(HalBoard));
     BvInitialize((USHORT *)(osTop - screen));
+    HalMark(8);                                 /* first frame done */
     if (((const NIMG_HEADER *)image)->Magic != NIMG_MAGIC) stop("no boot image", "");
     debugBoot = BmSelect(poll_key, 1, 5);
+    HalMark(9);                                 /* boot menu done */
     next = osBase;
     top = osTop - screen;
     block.Host = request->Host;
@@ -169,6 +172,7 @@ void NtldrBoot(const BOOT_REQUEST *request)
     block.FreeTop = osTop;       /* kernel makes its own frame buffer */
     if (debugBoot) say("Starting the kernel...\n");
     HalDisableInterrupts();
+    HalMark(10);                                /* entering the kernel */
     ((void (*)(const LOADER_PARAMETER_BLOCK *))block.Modules[0].Entry)(&block);
     stop("kernel returned", "");
 }

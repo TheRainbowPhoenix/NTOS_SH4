@@ -39,7 +39,11 @@ static void lcd_command(USHORT cmd)
     PRDR |= rs;
     __asm__ volatile("synco");
 }
-static void lcd_data(USHORT v) { LCD_DATA = v; }
+static void lcd_data(USHORT v)                  /* a window parameter */
+{
+    LCD_DATA = v;
+    __asm__ volatile("synco");
+}
 
 static void window(USHORT x0, USHORT x1, USHORT y0, USHORT y1)
 {
@@ -62,6 +66,19 @@ static int cp400_column(void)
     }
     return column;
 }
+#ifdef NEPTUNE_DIAG
+#include "mark.h"
+static int lastMark;
+void HalMark(int n)
+{
+    if (!HalBoard || HalBoard->Lcd != LCD_EXWORD) return;
+    lastMark = n;
+    mark_stage(n);
+}
+static void mark_again(void) { if (lastMark) mark_draw(lastMark); }
+#else
+static void mark_again(void) {}
+#endif
 void HalVideoPresent(const USHORT *fb, int y0, int y1)
 {
     int w = HalBoard->Width;
@@ -75,6 +92,7 @@ void HalVideoPresent(const USHORT *fb, int y0, int y1)
         window(0, (USHORT)(w - 1), 40, (USHORT)(40 + HalBoard->Height - 1));
         for (int i = 0; i < w * HalBoard->Height; i++) LCD_DATA = fb[i];
         lcd_command(0x29);
+        mark_again();
     }
 }
 
@@ -308,13 +326,16 @@ static int cp_report(UCHAR b[16])
             ICSR &= (UCHAR)~0x02;
         } else if ((status & 0x01) && (ICIC & 0x01)) {
             ICIC &= (UCHAR)~0x01;
+            if (got == 15)      /* let the stop go out first, or reading the
+                                 * last byte can start another one */
+                for (int i = 0; i < 2000 && (ICSR & 0x10); i++) ;
             b[got++] = ICDR;
             idle = 0;
         }
     }
 stop:
     if (got < 16) ICCR = 0x90;
-    for (int i = 0; i < 20000 && (ICSR & 0x10); i++) (void)ICDR;
+    for (int i = 0; i < 20000 && (ICSR & 0x10); i++) ;
     ICIC = 0;
     ICSR = 0;
     ICCR = 0;

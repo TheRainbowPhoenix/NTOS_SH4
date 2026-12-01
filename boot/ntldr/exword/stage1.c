@@ -12,6 +12,13 @@
 #define LOADER_HW (HW_SH7305 | HW_EXWORD_PEN)
 #endif
 
+#ifdef NEPTUNE_DIAG
+#include "../../../hal/sh/mark.h"
+#define MARK(n) do { if (LOADER_HW) mark_stage(n); } while (0)
+#else
+#define MARK(n) ((void)0)
+#endif
+
 int fw_create(const char *path, int type);
 int fw_delete(const char *path);
 int fw_open(const char *path, int mode);                /* 1 read, 2 write */
@@ -64,9 +71,6 @@ static const HOST_OPS ops = { h_open, h_close, h_size, h_seek, h_read, h_write, 
 static HOST_VOLUME volume;
 
 static const char *const folders[] = {
-    "\\\\drv0\\NEPTN\\_CONTENT", "\\\\drv0\\CASIO\\NEPTN\\_CONTENT",
-    "\\\\crd0\\NEPTN\\_CONTENT", "\\\\crd0\\CASIO\\NEPTN\\_CONTENT",
-    /* Older Neptune installs remain readable. */
     "\\\\drv0\\NEPTU\\_CONTENT", "\\\\drv0\\CASIO\\NEPTU\\_CONTENT",
     "\\\\crd0\\NEPTU\\_CONTENT", "\\\\crd0\\CASIO\\NEPTU\\_CONTENT",
     /* installed in place of the NTOS add-in */
@@ -122,6 +126,7 @@ const char *stage1_main(const EXWORD_ARGS *a)
         a->Say(4, line);
     }
 
+    MARK(5);                                    /* image read */
     volume.ops = &ops;
     volume.root = folder;
     volume.flat = 1;
@@ -136,6 +141,7 @@ const char *stage1_main(const EXWORD_ARGS *a)
         a->Say(5, line);
         a->Say(6, "6 taking over the machine (if this stays, report it)");
     }
+    MARK(6);                                    /* about to take over */
     HostBoot(&r, &volume, HOST_EXWORD, "EX-word firmware", LOADER_HW);
     keys_released(held);
     return 0;

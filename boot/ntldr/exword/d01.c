@@ -3,6 +3,12 @@
 #include <hostfs.h>
 #include "exword.h"
 #include "../../../hal/sh/shdefs.h"
+#ifdef NEPTUNE_DIAG
+#include "../../../hal/sh/mark.h"
+#define MARK(n) mark_stage(n)
+#else
+#define MARK(n) ((void)0)
+#endif
 #include "../../../hal/bootvid/font8x16.h"
 
 extern const UCHAR stage1_a8500[], stage1_a8500_end[], stage1_d6600[], stage1_d6600_end[];
@@ -70,14 +76,19 @@ static void command(USHORT cmd)
 {
     volatile UCHAR *rs = (volatile UCHAR *)0xA405013Cu;
     *rs &= (UCHAR)~0x10;
+    __asm__ volatile("synco");
     R16(0xB4000000u) = cmd;
+    __asm__ volatile("synco");
     *rs |= 0x10;
 }
 static void at(USHORT code, int from, int to)
 {
     command(code);
-    R16(0xB4000000u) = (USHORT)(from >> 8); R16(0xB4000000u) = (USHORT)(from & 255);
-    R16(0xB4000000u) = (USHORT)(to >> 8);   R16(0xB4000000u) = (USHORT)(to & 255);
+    USHORT v[4] = { (USHORT)(from >> 8), (USHORT)(from & 255), (USHORT)(to >> 8), (USHORT)(to & 255) };
+    for (int i = 0; i < 4; i++) {
+        R16(0xB4000000u) = v[i];
+        __asm__ volatile("synco");
+    }
 }
 static void say(int row, const char *text)
 {
@@ -120,9 +131,11 @@ static void refuse(const char *why)
 
 void d01_main(void)
 {
+    MARK(1);                                    /* the add-in is running */
     const PROFILE *p = matches(&profiles[0]) ? &profiles[0] : matches(&profiles[1]) ? &profiles[1] : 0;
     for (int row = 0; row < 18; row++) say(row, "");
-    say(0, "Neptune OS 0.2.3 loader (these lines show how far it got)");
+    say(0, "Neptune OS 0.2.4 loader (these lines show how far it got)");
+    MARK(2);                                    /* ROM looked at, text drawn */
     if (!p) { refuse("this ROM is not a known XD-A8500 or XD-D6600"); return; }
     int upper = p->board == BOARD_EXWORD_D6600;
     say(1, upper ? "1 ROM: XD-D6600" : "1 ROM: XD-A8500");
@@ -130,6 +143,7 @@ void d01_main(void)
     const UCHAR *from = upper ? stage1_d6600 : stage1_a8500;
     const UCHAR *to = upper ? stage1_d6600_end : stage1_a8500_end;
     say(2, "2 memory checked");
+    MARK(3);
     purge(p->start, p->end);
     memcpy((void *)p->start, from, (size_t)(to - from));
     for (ULONG a = p->start; a < p->start + (ULONG)(to - from); a += 32)
@@ -145,6 +159,7 @@ void d01_main(void)
     args.Name = name;
     args.Say = say;
     say(3, "3 stage1 copied; reading NEPTUNE.IMG");
+    MARK(4);
     const char *why = ((STAGE1)p->start)(&args);
     purge(p->start, p->end);
     if (upper) {                                /* leave it clear, as found */

@@ -14,6 +14,10 @@ INC      = -Isdk/include -Intoskrnl/inc
 CFLAGS   = -mb -m4a-nofpu -ffreestanding -fno-builtin -O2 -fno-pic -fno-pie \
            -fno-stack-protector -fno-asynchronous-unwind-tables -fshort-wchar \
            -Wall -Wextra -Wno-unused-parameter $(INC)
+# make DIAG=1: EX-word boot stages are shown as numbers on the panel
+ifeq ($(DIAG),1)
+CFLAGS  += -DNEPTUNE_DIAG
+endif
 LINKPE   = $(LD) -EB --emit-relocs -z noexecstack --no-warn-rwx-segments -T config/linker.ld
 ULINKPE  = $(LD) -EB --emit-relocs -z noexecstack --no-warn-rwx-segments -z max-page-size=4096 -T config/user.ld
 PE       = $(PYTHON) tools/elf2ntx.py
@@ -34,7 +38,7 @@ HEADERS  = $(wildcard sdk/include/* ntoskrnl/inc/* ntoskrnl/mm/*.h boot/ntldr/*.
 # stage side of the host file bridge
 HOSTSRC  = host/gate.c host/world.c host/world.S host/stage.c
 
-all: $(B)/qemu.bin $(B)/UPDADN2.BIN $(B)/neptune.hh3 $(B)/neptune.d01 $(B)/ntos_sh.d01 $(B)/exword/NEPTUNE.IMG xfiles
+all: $(B)/qemu.bin $(B)/UPDADN2.BIN $(B)/neptune.hh3 $(B)/neptune.d01 $(B)/exword/NEPTUNE.IMG xfiles
 
 $(B)/sh/%.c.o: %.c $(HEADERS)
 	@mkdir -p $(@D)
@@ -203,11 +207,11 @@ $(B)/stage1_%.bin: $(B)/stage1_%.elf
 $(B)/sh/d01_start.o: $(X)/d01_start.S $(B)/stage1_a8500.bin $(B)/stage1_d6600.bin
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -Wa,-I,$(B) -c $< -o $@
-$(B)/neptune.d01 $(B)/ntos_sh.d01 &: $(B)/sh/d01_start.o $(call obj,$(X)/d01.c lib/rtl.c lib/sh_math.S) $(X)/d01.ld tools/mkd01.py
+$(B)/neptune.d01: $(B)/sh/d01_start.o $(call obj,$(X)/d01.c lib/rtl.c lib/sh_math.S) $(X)/d01.ld tools/mkd01.py
 	$(LD) -EB -z noexecstack --no-warn-rwx-segments --gc-sections -T $(X)/d01.ld -o $(B)/neptune-d01.elf $(filter %.o,$^)
 	$(OBJCOPY) -O binary -j .text $(B)/neptune-d01.elf $(B)/d01.text
 	$(OBJCOPY) -O binary -j .data $(B)/neptune-d01.elf $(B)/d01.data
-	$(PYTHON) tools/mkd01.py $(B)/neptune.d01 neptn $(B)/d01.text $(B)/d01.data
+	$(PYTHON) tools/mkd01.py $@ neptu $(B)/d01.text $(B)/d01.data
 	@# same code under the NTOSH module name, to drop into an installed NTOS_SH4 add-in
 	$(PYTHON) tools/mkd01.py $(B)/ntos_sh.d01 ntosh $(B)/d01.text $(B)/d01.data
 # The hh3 and EX-word loader code itself, over fake hosts, bootable in QEMU
@@ -250,8 +254,3 @@ test: tests/hostfs_test.c host/gate.c sdk/include/hostfs.h
 	@mkdir -p $(B)
 	cc -Wall -Wextra -Werror -fsanitize=address,undefined -g -idirafter sdk/include -o $(B)/hostfs_test tests/hostfs_test.c host/gate.c
 	$(B)/hostfs_test
-
-# Build device distribution from source, never from prebuilt dist files.
-.PHONY: dist
-dist: all
-	$(PYTHON) tools/package_dist.py --build $(B) --dist dist --artifacts $(B)/artifacts
