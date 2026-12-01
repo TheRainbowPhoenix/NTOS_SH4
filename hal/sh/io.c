@@ -289,13 +289,23 @@ static int cp_next(UCHAR byte)                  /* send a byte at a WAIT */
     ICSR &= (UCHAR)~0x02;
     return 1;
 }
-static int cp_report(UCHAR b[16])
+/* The host may leave any of these as it likes between two runs, and the pen
+ * line cannot be trusted until PR5 is an input: set up before looking at it. */
+static void cp_pins(void)
 {
-    int got = 0;
     R32(0xA4150038) &= ~(1u << 11);             /* MSTPCR2: clock IIC0 */
     PJCR &= (USHORT)~0x0F00;                    /* PJ4, PJ5: the I2C lines */
     PRCR = (USHORT)((PRCR & ~0x0C00) | 0x0C00); /* PR5: the pen line, input */
-    ICCR = 0;
+}
+static int cp_report(UCHAR b[16])
+{
+    int got = 0;
+    ICCR = 0;                                   /* whatever was going on, drop it */
+    ICDR = 0;
+    ICCL = 0;
+    ICCH = 0;
+    ICSR = 0;
+    ICIC = 0;
     ICCR = 0x80;
     for (int i = 0; i < 20000 && (ICSR & 0x10); i++) ;      /* bus busy */
     ICCL = 0x29;                                /* clock timing as the OS's */
@@ -344,7 +354,9 @@ stop:
 int HalTouchRead(int *x, int *y)
 {
     if (HalBoard->Lcd == LCD_EXWORD) return ex_touch(x, y);
-    if (HalBoard->Lcd != LCD_CP400 || (PRDR & 0x20)) return 0; /* no contact */
+    if (HalBoard->Lcd != LCD_CP400) return 0;
+    cp_pins();
+    if (PRDR & 0x20) return 0;                  /* no contact */
     UCHAR b[16];
     int ok = cp_report(b);
     if (!ok) return 0;
@@ -353,6 +365,23 @@ int HalTouchRead(int *x, int *y)
     *x = px < 0 ? 0 : px > 319 ? 319 : px;
     *y = py < 0 ? 0 : py > 527 ? 527 : py;
     return 1;
+}
+
+/* Before the panel changes hands: wait until nothing touches it, reading the
+ * reports meanwhile so that the controller is not left holding one. The other
+ * side then starts from "pen up" with an idle bus. Bounded: a pen line stuck
+ * low must not hang a shutdown. ClassPad only. */
+void HalTouchRelease(void)
+{
+    if (!HalBoard || HalBoard->Lcd != LCD_CP400) return;
+    cp_pins();
+    UCHAR b[16];
+    int quiet = 0;
+    for (int reads = 0, turns = 0; quiet < 3000 && reads < 3000 && turns < 200000; turns++) {
+        if (PRDR & 0x20) quiet++;
+        else quiet = 0, reads++, cp_report(b);
+        for (volatile int i = 0; i < 100; i++) ;
+    }
 }
 
 /* The SH7305 RTC: R64CNT, then second, minute, hour, weekday, day, month as

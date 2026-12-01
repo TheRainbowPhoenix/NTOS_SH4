@@ -4,6 +4,7 @@
  * that is all that has to be put back. */
 #include "world.h"
 #include <ntstatus.h>
+#include <hal.h>
 
 #define R8(a)  (*(volatile UCHAR *)(a))
 #define R16(a) (*(volatile USHORT *)(a))
@@ -22,6 +23,8 @@
 #define CPG_STBCR R32(0xA4150020)                      /* what SLEEP means */
 #define CPG_MSTP0 R32(0xA4150030)                      /* 1: module stopped */
 #define MSTP0_NEEDED ((1u << 15) | (1u << 6))          /* TMU0, KEYSC */
+#define CPG_MSTP2 R32(0xA4150038)
+#define MSTP2_IIC0 (1u << 11)
 #define PIN_PJCR  R16(0xA4050110)
 #define PIN_PRCR  R16(0xA405011C)
 #define IIC_ICCR  R8(0xA4470004)
@@ -39,7 +42,7 @@ typedef struct {
     USHORT ipr[12], tcr0;
     UCHAR imr[13], tstr, irqmsk, iccr, icic, iccl, icch;
     USHORT pen, pjcr, prcr;
-    ULONG stbcr, mstp0;
+    ULONG stbcr, mstp0, mstp2;
     ULONG tcor0, tcnt0;
 } MACHINE;
 
@@ -85,10 +88,13 @@ static void capture(MACHINE *m)
     m->pen = PEN_CTRL;
     m->pjcr = PIN_PJCR;
     m->prcr = PIN_PRCR;
+    m->mstp2 = CPG_MSTP2;                       /* a stopped module reads as junk */
+    CPG_MSTP2 = m->mstp2 & ~MSTP2_IIC0;
     m->iccr = IIC_ICCR;
     m->icic = IIC_ICIC;
     m->iccl = IIC_ICCL;
     m->icch = IIC_ICCH;
+    CPG_MSTP2 = m->mstp2;
 }
 /* Interrupts must be masked. SR is loaded last by the caller. */
 static void apply(const MACHINE *m, int restoreTlb)
@@ -124,6 +130,7 @@ static void apply(const MACHINE *m, int restoreTlb)
     INTC_IRQMSK = 0xFF;
     INTC_IRQMSKCLR = (UCHAR)~m->irqmsk;
     if (!(hardware & (HW_EXWORD_PEN | HW_CP_PEN))) return;
+    CPG_MSTP2 &= ~MSTP2_IIC0;
     IIC_ICIC = 0;
     IIC_ICCR = 0;
     IIC_ICCL = m->iccl;
@@ -135,6 +142,7 @@ static void apply(const MACHINE *m, int restoreTlb)
         PIN_PRCR = m->prcr;
     }
     IIC_ICIC = m->icic;
+    CPG_MSTP2 = (CPG_MSTP2 & ~MSTP2_IIC0) | (m->mstp2 & MSTP2_IIC0);
 }
 /* From now on the machine is Neptune's: no host interrupt may arrive. */
 static void own_machine(void)
@@ -164,6 +172,7 @@ static void (*mainFunction)(void *);
 static void start(void *argument)
 {
     own_machine();
+    if (hardware & HW_CP_PEN) HalTouchRelease();    /* the tap that started us */
     mainFunction(argument);
 }
 void HostEnter(void (*main)(void *), void *argument, void *stack, ULONG hw)
@@ -179,6 +188,9 @@ void HostEnter(void (*main)(void *), void *argument, void *stack, ULONG hw)
 void HostLeave(void)
 {
     set_sr(get_sr() | 0xF0);
+    /* "ok" on the touch keyboard acts as soon as it is touched: the finger is
+     * usually still there. Do not give the host a panel in mid-touch. */
+    if (hardware & HW_CP_PEN) HalTouchRelease();
     HostWorldLeave();
     for (;;) ;
 }

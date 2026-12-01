@@ -42,6 +42,7 @@ void HalIdle(void);                  /* enable interrupts, wait for a tick */
 void HalHalt(ULONG action);          /* does not return */
 void HalDebugPutc(char c);
 int HalDebugGetc(void);              /* -1 if nothing */
+void HalTouchRelease(void);          /* wait for pen up, report consumed */
 #ifdef NEPTUNE_DIAG
 void HalMark(int stage);             /* EX-word: boot stage on the panel */
 #else

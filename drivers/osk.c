@@ -10,6 +10,7 @@
 #include <ddk.h>
 #include <neptuneio.h>
 #include "uifont.h"
+#include "keyfont.h"
 
 #define DESIGN_W 320
 #define DESIGN_H 528
@@ -115,6 +116,17 @@ static void label_draw(int x, int y, const char *s, int scale, USHORT color)
         x += uifont[index].advance * scale;
     }
 }
+/* one character, in the key-cap font at its own size */
+static void key_draw(int x, int y, char ch, USHORT color)
+{
+    USHORT *fb = InbvFrameBuffer();
+    int width = HalGetBoard()->Width, height = HalGetBoard()->Height;
+    const unsigned short *glyph = keyfont[(UCHAR)ch - 32];
+    for (int r = 0; r < KEYFONT_HEIGHT; r++)
+        for (int c = 0; c < KEYFONT_WIDTH; c++)
+            if ((glyph[r] & (1u << c)) && x + c >= 0 && x + c < width && y + r >= 0 && y + r < height)
+                fb[(y + r) * width + x + c] = color;
+}
 static void draw_cap(const CAP *c)
 {
     char one[2] = { (char)(symbols ? c->symbol : c->normal), 0 };
@@ -127,8 +139,10 @@ static void draw_cap(const CAP *c)
         (c->normal == SELECT && selecting)) face = ACTIVE;
     int x = sx(c->x) + 1, y = sy(c->y) + 1, w = sx(c->w) - 2, h = sy(c->h) - 2;
     InbvFillRect(x, y, w, h, face);
-    int scale = label[1] ? 1 : 2;              /* single characters are doubled */
-    label_draw(x + (w - label_width(label) * scale) / 2, y + (h - 9 * scale) / 2, label, scale, INK);
+    if (!label[1])                          /* a letter, digit or symbol */
+        key_draw(x + (w - KEYFONT_WIDTH) / 2, y + (h - KEYFONT_HEIGHT) / 2, label[0], INK);
+    else
+        label_draw(x + (w - label_width(label)) / 2, y + (h - 9) / 2, label, 1, INK);
 }
 static void draw(void)
 {

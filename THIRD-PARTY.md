@@ -13,13 +13,14 @@
 
 No ReactOS, NeptuneOS or FreeDOS code is included. NT API names are used for
 compatibility of shape.
+| `drivers/keyfont.h` (keyboard key caps) and `third_party/Px437_IBM_XGA-AI_12x20.ttf` | "IBM XGA-AI 12x20" from [The Ultimate Oldschool PC Font Pack](https://int10h.org/oldschool-pc-fonts/) v2.2 by VileR, converted by `tools/mkkeyfont.py` | CC BY-SA 4.0, `third_party/INT10H-LICENSE.TXT`: keep this attribution; the converted header stays under the same licence |
 
 ## Fonts supplied by the project owner
 
 | What | From | Terms |
 |---|---|---|
 | `hal/bootvid/confont.h` (console, 8x12 / 8x10 / 8x8) | `VGAOEM.FON`, `oem10.fon`, `oem08.fon`, converted by `tools/mkconfont.py` | Microsoft/Bitstream designs. User-supplied, **not freely redistributable**. Replace before publishing a build or this header. |
-| `drivers/uifont.h` (touch keyboard labels) | the regular face in `neptune_ui_data.inc` (neptune_pixel_ui v4), converted by `tools/mkuifont.py` | Screenshot-derived glyphs with fallbacks adapted from lou's FontStruction MS Sans Serif faces (via [98.css](https://github.com/jdan/98.css)), CC BY-SA 3.0: keep this attribution. See also the pack's own notes. |
+| `drivers/uifont.h` (touch keyboard word labels) | the regular face in `neptune_ui_data.inc` (neptune_pixel_ui v4), converted by `tools/mkuifont.py` | Screenshot-derived glyphs with fallbacks adapted from lou's FontStruction MS Sans Serif faces (via [98.css](https://github.com/jdan/98.css)), CC BY-SA 3.0: keep this attribution. See also the pack's own notes. |
 
 `font8x16.h` (Spleen) is still used for the EX-word `.d01` loader's own messages.
 
