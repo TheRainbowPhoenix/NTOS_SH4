@@ -32,7 +32,27 @@ jobs:
           make test
           python3 tests/exword_packaging_test.py
       - name: Build and verify all device packages from source
-        run: make dist
+        run: |
+          make dist
+          # Fail in the build step, not at upload, if packaging was skipped.
+          test -s build/artifacts/cp400/neptune.hh3
+          test -s build/artifacts/cp400/Neptune/NEPTUNE.IMG
+          test -s build/artifacts/exword-ntosh/ntos_sh.d01
+          test -s build/artifacts/exword-ntosh/NEPTUNE.IMG
+          for region in jp cn; do
+            folder="build/artifacts/exword-$region/NEPTU"
+            test -s "$folder/neptune.d01"
+            test -s "$folder/NEPTUNE.IMG"
+            test -f "$folder/fileinfo.cji"
+            test -s "$folder/diction.htm"
+          done
+          test -s build/artifacts/exword-jp/NEPTU/infodp5.htm
+          test -s build/artifacts/exword-jp/NEPTU/infogt5.htm
+          test -s build/artifacts/exword-cn/NEPTU/infdpcn3.htm
+          test -s build/artifacts/exword-cn/NEPTU/infgtcn3.htm
+          test -s build/artifacts/updadn2/UPDADN2.BIN
+          test -s build/artifacts/updadn2/NEPTUNE.IMG
+          test -s build/artifacts/qemu/qemu.bin
       - name: Upload ClassPad HH3 (copy to storage root)
         uses: actions/upload-artifact@v7
         with:
