@@ -25,7 +25,7 @@ jobs:
           for file in SH4CC.EXE SHLINK.EXE ASMSH.EXE NTRT.OBJ; do
             test -s "sh4cc/ntos/$file"
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: SH4CC-NTOS
           path: sh4cc/ntos/
@@ -40,7 +40,7 @@ jobs:
           cmake --build sh4cc/build/pc --parallel
           ctest --test-dir sh4cc/build/pc --output-on-failure
           cmake --install sh4cc/build/pc --prefix "$PWD/sh4cc/dist"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: SH4CC-PC-linux-x86_64
           path: sh4cc/dist/
@@ -81,7 +81,7 @@ jobs:
           ctest --test-dir sh4cc/build/pc --output-on-failure
           cmake --install sh4cc/build/pc --prefix "$PWD/sh4cc/dist"
           python sh4cc/tests/check_pe.py "${{ matrix.pe_machine }}" sh4cc/dist/bin/*.exe
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: SH4CC-PC-windows-${{ matrix.arch }}
           path: sh4cc/dist/
