@@ -16,7 +16,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build and test SH4CC
         run: |
           make -C sh4cc test
@@ -33,7 +33,7 @@ jobs:
   pc-linux:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Configure, build and test standalone host tools
         run: |
           cmake -S sh4cc -B sh4cc/build/pc -DCMAKE_BUILD_TYPE=Release
@@ -64,7 +64,7 @@ jobs:
       run:
         shell: msys2 {0}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: msys2/setup-msys2@v2
         with:
           msystem: ${{ matrix.msystem }}
