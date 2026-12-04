@@ -31,10 +31,13 @@ jobs:
         run: |
           make test
           python3 tests/exword_packaging_test.py
-      - name: Build and verify all device packages from source
+      - name: Cross-compile all device binaries from source
+        run: make all
+      - name: Assemble and verify all device packages
         run: |
-          make dist
-          # Fail in the build step, not at upload, if packaging was skipped.
+          # Do not call make dist: imported upstream Makefiles may omit that target.
+          python3 tools/package_dist.py --build build --dist dist --artifacts build/artifacts
+          # Fail in the packaging step, not at upload, if an output is missing.
           test -s build/artifacts/cp400/neptune.hh3
           test -s build/artifacts/cp400/Neptune/NEPTUNE.IMG
           test -s build/artifacts/exword-ntosh/ntos_sh.d01
