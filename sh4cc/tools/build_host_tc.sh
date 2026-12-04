@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p ../host-bin
-flags=(-O2 -fsigned-char -fwrapv)
+flags=(-O2 -fsigned-char -fwrapv -Werror=implicit-function-declaration)
 case "$1" in
   linux) flags+=(-m32); ext= ;;
   windows) flags+=(-static); ext=.exe ;;
