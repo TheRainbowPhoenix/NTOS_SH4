@@ -264,3 +264,16 @@ double poly(double x, int n, double c[])
         r = r * x + c[i];
     return r;
 }
+
+double pow10(int p)
+{
+    double r = 1.0, b = 10.0;
+    int neg = p < 0;
+    if (neg) p = -p;
+    while (p) {
+        if (p & 1) r = r * b;
+        b = b * b;
+        p >>= 1;
+    }
+    return neg ? 1.0 / r : r;
+}

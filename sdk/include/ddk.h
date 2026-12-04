@@ -78,6 +78,7 @@ void KeSetEvent(PKEVENT Event);
 NTSTATUS KeWaitForSingleObject(PVOID Object, ULONG TimeoutTicks); /* ~0u: forever */
 void KeRegisterTickCallback(void (*Callback)(void));
 ULONG KeQueryTickCount(void);
+ULONG PsGetCurrentThreadId(void);              /* a unique value per thread */
 
 PVOID ExAllocatePoolWithTag(ULONG Size, ULONG Tag);
 void ExFreePool(PVOID p);
@@ -88,6 +89,9 @@ void InbvDisplayString(const char *Text);
 void InbvClear(void);
 void InbvShowCursor(int On);
 void InbvSetInverse(int On);
+void InbvSetGraphics(int On);              /* 1: a graphics driver (win32k) owns the screen */
+void InbvSetBackBuffer(void *Memory, int Rows);   /* 100-cell rows kept for scroll-back */
+int InbvScrollBack(int Rows);            /* >0 older, <0 newer, 0 live; returns the offset */
 USHORT *InbvFrameBuffer(void);
 void InbvDrawText(int x, int y, const char *Text, USHORT Fg, USHORT Bg);
 void InbvFillRect(int x, int y, int w, int h, USHORT Color);

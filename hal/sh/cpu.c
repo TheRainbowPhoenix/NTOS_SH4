@@ -8,6 +8,13 @@
 typedef struct { ULONG gbr, macl, mach, pr, ssr, spc, r[16]; } KTRAP_FRAME;
 
 extern char KiVectorBase[];
+extern ULONG KiBugRegs[22];
+extern int KiBugHasRegs;
+static void record(const KTRAP_FRAME *f)
+{
+    memcpy(KiBugRegs, f, sizeof(KTRAP_FRAME));
+    KiBugHasRegs = 1;
+}
 void KiThreadTrampoline(void);
 ULONG KiServiceArguments(ULONG number);
 
@@ -117,6 +124,7 @@ static void access_fault(KTRAP_FRAME *f, ULONG event, ULONG address)
         InbvDisplayString(line);
         PsTerminateProcess(p, STATUS_ACCESS_VIOLATION); /* does not return */
     }
+    record(f);
     KeBugCheck(0x50, event, pc, address);
 }
 void KiTrapDispatch(KTRAP_FRAME *f, ULONG vector)
@@ -128,6 +136,7 @@ void KiTrapDispatch(KTRAP_FRAME *f, ULONG vector)
             KiClockInterrupt();
             return;
         }
+        record(f);
         KeBugCheck(0x12, event, f->spc, 0);
     }
     ULONG event = EXPEVT;
@@ -136,6 +145,7 @@ void KiTrapDispatch(KTRAP_FRAME *f, ULONG vector)
             system_call(f);
             return;
         }
+        record(f);
         KeBugCheck(0x1E, TRA >> 2, f->spc, 0);
     }
     ULONG address = TEA;
@@ -151,5 +161,6 @@ void KiTrapDispatch(KTRAP_FRAME *f, ULONG vector)
         access_fault(f, event, address);
         return;
     }
+    record(f);
     KeBugCheck(0x1E, event, f->spc, address);
 }

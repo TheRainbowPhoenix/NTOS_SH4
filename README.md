@@ -1,4 +1,4 @@
-# Neptune OS 0.2.7
+# Neptune OS 0.2.8
 
 A small NT-shaped operating system prototype for SH4A calculators and
 dictionaries: one `NTKRNL.BIN`, loadable `.sys` drivers, `ntdll.dll`,
@@ -130,6 +130,14 @@ delete, line start and end. Tab completes commands and file names.
 Neptune never holds a host file open. Every request is open, transfer, close
 (`host/gate.c`). A close that fails stops all further host I/O. Add-ins,
 `.hh3` files and `NEPTUNE.IMG` cannot be written through `H:`.
+
+## Windows 3.1-style GUI (0.2.8)
+
+`win32k.sys` (GDI engine, window manager, message queues) plus `user32`/`gdi32` client libraries give programs a
+`WinMain`/`windows.h` interface with captioned, framed windows, a menu bar, push buttons, check boxes, timers and
+`MessageBox`. Run `\TC\EXAMPLES\WIN\WINHELLO.EXE` on the CP400/QEMU image; `make shots` writes simulator
+screenshots to `build/shots-win/`. It is a base: EDIT/LISTBOX/SCROLLBAR/COMBOBOX are stubs and only the simulator
+was ever looked at. `docs/GUI.md` has the layers and the stub list.
 
 ## Layout
 

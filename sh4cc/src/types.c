@@ -49,6 +49,7 @@ void clear_symbol(struct Sym *s, int kind, struct Type *type)
     s->defined = 0;
     s->index = 0;
     s->sig = 0;
+    s->byref = 0;
 }
 struct Sym *new_global_symbol(char *name, int kind, struct Type *type)
 {

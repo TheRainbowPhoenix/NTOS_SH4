@@ -48,8 +48,23 @@ NTSTATUS IoCreateSymbolicLink(const char *link, const char *target)
     ObDereferenceObject(l);
     return st;
 }
+#define LOADED_MAX 24
+static struct { char name[16]; ULONG_PTR entry; } loaded[LOADED_MAX];
+static ULONG loadedCount;
+/* for the STOP screen: the n-th driver started, its name and entry point */
+int IoEnumerateDrivers(ULONG n, const char **name, ULONG_PTR *entry)
+{
+    if (n >= loadedCount) return 0;
+    *name = loaded[n].name;
+    *entry = loaded[n].entry;
+    return 1;
+}
 NTSTATUS IoLoadDriver(const char *name, ULONG_PTR entry)
 {
+    if (loadedCount < LOADED_MAX) {
+        rtl_strcpy(loaded[loadedCount].name, name, sizeof(loaded[0].name));
+        loaded[loadedCount++].entry = entry;
+    }
     DRIVER_OBJECT *drv = ExAllocatePoolWithTag(sizeof(*drv), POOL_TAG('D','r','v','r'));
     if (!drv) return STATUS_NO_MEMORY;
     rtl_strcpy(drv->Name, name, sizeof(drv->Name));

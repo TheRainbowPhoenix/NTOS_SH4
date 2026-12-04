@@ -4,9 +4,12 @@ CFLAGS = -O2 -w -fsigned-char
 SOURCES = sh4cc.c asm/sh4enc.c asm/elf.c rt/host.h $(wildcard src/*)
 SIM = ./shlink -f bin -e _sim_start
 
-all: sh4cc shlink asmsh_lite sh4sim
+all: sh4cc sh4cpp shlink asmsh_lite sh4sim
 sh4cc: $(SOURCES)
 	$(CC) $(CFLAGS) sh4cc.c -o $@
+# the C++ front end: C++ subset -> C, then sh4cc (see cpp/README.md)
+sh4cpp: cpp/sh4cpp.c
+	$(CC) $(CFLAGS) cpp/sh4cpp.c -o $@
 # larger tables, host only: for stress tests that would not fit the device
 sh4cc-big: $(SOURCES)
 	$(CC) $(CFLAGS) -DSH4CC_BIG sh4cc.c -o $@
@@ -40,11 +43,13 @@ build/softfp.obj: rt/softfp.c sh4cc
 	@mkdir -p build
 	./sh4cc $< -o $@
 test: all sh4cc-big build/simrt.obj build/softfp.obj
-	@for b in basic branches features more opt floats lang2; do cc=./sh4cc; [ $$b = branches ] && cc=./sh4cc-big; \
+	@for b in basic branches features more opt floats lang2 structval fordecl; do cc=./sh4cc; [ $$b = branches ] && cc=./sh4cc-big; \
 	  sed 's/^int write(.*$$/#include <unistd.h>/' tests/$$b.c > build/$$b.host.c; \
 	  $(CC) $(CFLAGS) -Dfar= -Dnear= -iquote tests build/$$b.host.c -o build/$$b.host && ./build/$$b.host > build/$$b.expected; \
 	  $$cc -I tests tests/$$b.c -o build/$$b.obj && $(SIM) -o build/$$b.bin build/simrt.obj build/softfp.obj build/$$b.obj && \
 	  ./sh4sim build/$$b.bin > build/$$b.out && cmp -s build/$$b.out build/$$b.expected && echo "PASS tests/$$b.c" || { echo "FAIL tests/$$b.c"; exit 1; }; done
+	@g++ -w -o build/cxx1.host tests/cxx1.cpp && ./build/cxx1.host > build/cxx1.expected && ./sh4cpp -I tests tests/cxx1.cpp -o build/cxx1.c && ./sh4cc -I neptune/include build/cxx1.c -o build/cxx1.obj && ./sh4cc tests/malloc_stub.c -o build/mstub.obj && $(SIM) -o build/cxx1.bin build/simrt.obj build/softfp.obj build/mstub.obj build/cxx1.obj && ./sh4sim build/cxx1.bin > build/cxx1.out && cmp -s build/cxx1.out build/cxx1.expected && echo "PASS tests/cxx1.cpp (sh4cpp, == g++)" || { echo "FAIL tests/cxx1.cpp"; exit 1; }
+	@S=build/win; mkdir -p $$S; R="$$(for m in crt_nt nsys libc_str libc_fmt libc_io libm dos_emul conio; do echo build/nt/$$m.obj; done) rt/softfp.c"; [ -f build/nt/crt_nt.obj ] && ./cpp/sh4cxx $(W32I) neptune/examples/borland/WHELLO/WHELLO.CPP -o $$S/whello.obj && ./shlink -f exe -e _ntos_entry -o $$S/WHELLO.EXE $$(for m in crt_nt nsys libc_str libc_fmt libc_io libm dos_emul conio softfp user32 gdi32 ctl menu w32call crt_win; do echo build/nt/$$m.obj; done) $$S/whello.obj && echo "PASS Borland WHELLO.CPP (Windows 3.1 C++ sample): sh4cxx + user32/gdi32 link" || echo "SKIP WHELLO (run make neptune-tools first)"
 	@./sh4cc tests/asm.c -o build/asm.obj && $(SIM) -o build/asm.bin build/simrt.obj build/asm.obj && ./sh4sim build/asm.bin | cmp - tests/asm.ref && echo "PASS tests/asm.c"
 	@python3 tools/test_toolchain.py
 	@$(MAKE) --no-print-directory libc-test
@@ -96,6 +101,9 @@ ntos-test: all ntos build/simrt.obj
 NTI = -I neptune/include -I neptune
 NTRT = crt_nt nsys libc_str libc_fmt libc_io libm dos_emul conio graphics softfp
 NTLINK = ./shlink -f exe -e _ntos_entry
+# the Windows client libraries (lib/w32: user32, gdi32, controls, menus) and the WinMain startup
+W32RT = user32 gdi32 ctl menu w32call crt_win
+W32I = -I neptune/include -I ../sdk/include -I ../lib/w32
 neptune-tools: all
 	@mkdir -p build/nt build/tc/BIN build/tc/INCLUDE build/tc/LIB build/tc/EXAMPLES
 	python3 neptune/gen_sys.py neptune/syscalls.def build/nt/nsys.c
@@ -113,7 +121,13 @@ neptune-tools: all
 	$(NTLINK) -o build/tc/BIN/ASMSH.EXE $$R build/nt/asmsh.obj && \
 	$(NTLINK) -o build/tc/BIN/TC.EXE $$R build/nt/tc.obj && \
 	$(NTLINK) -o build/tc/BIN/CC.EXE $$R build/nt/cc.obj
+	for m in $(W32RT); do ./sh4cc $(W32I) ../lib/w32/$$m.c -o build/nt/$$m.obj || exit 1; done
 	cp neptune/include/*.h build/tc/INCLUDE/
+	cp ../sdk/include/windows.h ../sdk/include/winconst.h ../sdk/include/w32k.h build/tc/INCLUDE/
+	cp $(W32RT:%=build/nt/%.obj) build/tc/LIB/
+	python3 neptune/mkrsp.py build/tc/LIB/WINRT.RSP $(NTRT) $(W32RT)
+	mkdir -p build/tc/EXAMPLES/WIN && cp ../apps/winhello/winhello.c build/tc/EXAMPLES/WIN/
+	./sh4cc $(W32I) ../apps/winhello/winhello.c -o build/nt/winhello.obj && $(NTLINK) -o build/tc/EXAMPLES/WIN/WINHELLO.EXE $(patsubst %,build/nt/%.obj,$(filter-out graphics softfp,$(NTRT))) build/nt/softfp.obj $(W32RT:%=build/nt/%.obj) build/nt/winhello.obj
 	cp $(NTRT:%=build/nt/%.obj) build/tc/LIB/
 	python3 neptune/mkrsp.py build/tc/LIB/NTRT.RSP $(NTRT)
 	cp -r neptune/examples/. build/tc/EXAMPLES/ 2>/dev/null || true

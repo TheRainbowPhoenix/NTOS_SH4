@@ -545,13 +545,17 @@ struct Node *parse_statement(void)
         return n;
     }
     if (accept("for")) {
+        struct Node *dh = 0, *dt = 0;
+        struct Sym *dmark = locals;
         n = new_node(SFOR, 0, 0);
         expect("(");
         if (starts_type())
-            compile_error("declarations inside for(...) are not supported");
-        if (!token_is(";"))
-            n->lhs = new_node(SEXPR, parse_expression(), 0);
-        expect(";");
+            parse_local_declaration(&dh, &dt);   /* consumes the ';' */
+        else {
+            if (!token_is(";"))
+                n->lhs = new_node(SEXPR, parse_expression(), 0);
+            expect(";");
+        }
         if (!token_is(";"))
             n->rhs = truth(parse_expression());
         expect(";");
@@ -559,6 +563,13 @@ struct Node *parse_statement(void)
             n->third = new_node(SEXPR, parse_expression(), 0);
         expect(")");
         n->body = parse_statement();
+        if (dh) {
+            struct Node *blk = new_node(SBLOCK, 0, 0);
+            append_statement(&dh, &dt, n);
+            blk->lhs = dh;
+            locals = dmark;
+            return blk;
+        }
         return n;
     }
     if (accept("do")) {
@@ -573,7 +584,17 @@ struct Node *parse_statement(void)
         n = new_node(SRET, 0, 0);
         if (!token_is(";")) {
             n->lhs = parse_expression();
-            if (current_function && is_float(current_function->type) != is_float(n->lhs->type))
+            if (current_function && current_function->type->kind == TSTRUCT) {
+                struct Sym *r = find_in_list(locals, "__ret");
+                struct Node *dst, *ptr;
+                if (!r || n->lhs->type->kind != TSTRUCT)
+                    compile_error("return: struct expected");
+                ptr = new_variable(r);
+                dst = new_deref(ptr);
+                dst->type = current_function->type;
+                n->lhs = new_node(NCOMMA, new_copy(dst, n->lhs, current_function->type), new_variable(r));
+                n->lhs->type = r->type;
+            } else if (current_function && is_float(current_function->type) != is_float(n->lhs->type))
                 n->lhs = convert_value(n->lhs, current_function->type);
         }
         expect(";");
@@ -704,6 +725,13 @@ int parse_function(struct Type *result, char *name, int is_static)
     local_pool = 0;
     sig_length = 0;
     goto_count = 0;
+    if (result->kind == TSTRUCT) {      /* a struct result is written through a hidden first parameter */
+        v = new_symbol("__ret", SLOCAL, pointer_to(result));
+        v->next = locals;
+        locals = v;
+        params = last = v;
+        sig[sig_length++] = 'i';
+    }
     while (!accept(")")) {
         if (accept("...")) {
             sig[sig_length++] = '.';
@@ -718,6 +746,8 @@ int parse_function(struct Type *result, char *name, int is_static)
         if (type->kind == TARR)
             type = pointer_to(type->base);
         v = new_symbol(param_name, SLOCAL, type);
+        if (type->kind == TSTRUCT)
+            v->byref = 1;
         v->next = locals;
         locals = v;
         if (last)

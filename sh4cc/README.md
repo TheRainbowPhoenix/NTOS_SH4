@@ -205,3 +205,16 @@ Not supported: C++, `long long`, bit-fields, struct by value (arguments or retur
 `float` and `double` are the same 32-bit type, so `double` code differs from Borland's 64-bit results.
 
 The Neptune libc is tested on the simulator against the PC's libc (`make libc-test`, part of `make test`).
+
+## 0.2.8: C++, struct by value, Windows programs
+
+* **Struct by value** (arguments, returns, assignment) and **declarations in `for(...)`**; Borland TCALC now compiles
+  and links (`neptune/examples/borland/TCALC`).
+* **sh4cpp / sh4cxx**: the C++ front end, see `cpp/README.md`. It now also reads typedef names from `<...>` headers
+  (so `HWND` and `LPRECT` are types), ignores calling-convention words (`PASCAL`, `FAR`, `CALLBACK`, `_export`),
+  hoists nested classes, and accepts `::name`. `__FLAT__` and `__NEPTUNE__` are predefined. Borland's Windows 3.1
+  `WHELLO.CPP` compiles and links (`neptune/examples/borland/WHELLO`).
+* **Windows programs**: `make neptune-tools` also builds `user32`, `gdi32`, `ctl`, `menu`, `w32call`, `crt_win` into
+  `\TC\LIB` and ships `windows.h`, `winconst.h`, `w32k.h` in `\TC\INCLUDE`; `WINRT.RSP` links a `WinMain` program.
+* **Structure**: front ends (`lexer/decl/expr/types`, `cpp/sh4cpp.c`) -> IR (`irgen.c`) -> SH4 back end
+  (`regalloc/select/encode/output`). `java/README.md` is a draft for a Java front end on the same footing.

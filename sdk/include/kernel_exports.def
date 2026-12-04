@@ -17,6 +17,8 @@ InbvDisplayString
 InbvClear
 InbvShowCursor
 InbvSetInverse
+InbvScrollBack
+InbvSetBackBuffer
 InbvFrameBuffer
 InbvDrawText
 InbvFillRect
@@ -45,3 +47,5 @@ strcmp
 rtl_stricmp
 rtl_strcpy
 rtl_snprintf
+InbvSetGraphics
+PsGetCurrentThreadId

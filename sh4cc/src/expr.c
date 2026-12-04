@@ -298,16 +298,45 @@ int signature_at(char *sig, int k)
         ;
     return sig[i];
 }
+/* a frame slot for a struct that a call passes or returns by value */
+struct Node *new_temp(struct Type *type)
+{
+    struct Sym *s;
+    if (!current_function)
+        compile_error("struct value outside a function");
+    s = new_symbol("__t", SLOCAL, type);
+    s->next_local = current_function->locals;
+    current_function->locals = s;
+    return new_variable(s);
+}
 /* the opening parenthesis is already consumed; arguments are chained through next */
 struct Node *parse_call(struct Sym *function, struct Node *pointer, struct Type *result)
 {
     struct Node *call = new_node(NCALL, 0, pointer);
     struct Node *last = 0;
     struct Node *arg;
+    struct Node *temp = 0;
+    struct Node *value;
     call->sym = function;
     call->type = result;
+    if (result->kind == TSTRUCT) {      /* the result goes to a temporary whose address is the hidden first argument */
+        temp = new_temp(result);
+        arg = new_node(NCAST, new_node(NADDR, temp, 0), 0);
+        arg->lhs->type = pointer_to(result);
+        arg->type = arg->lhs->type;
+        call->lhs = last = arg;
+        call->value = 1;
+    }
     while (!accept(")")) {
-        arg = new_node(NCAST, parse_assignment(), 0);
+        value = parse_assignment();
+        if (value->type->kind == TSTRUCT) {     /* by value: a copy in a temporary, passed by address */
+            struct Node *t = new_temp(value->type);
+            struct Node *addr = new_node(NADDR, t, 0);
+            addr->type = pointer_to(value->type);
+            value = new_node(NCOMMA, new_copy(t, value, value->type), addr);
+            value->type = addr->type;
+        }
+        arg = new_node(NCAST, value, 0);
         if (function && function->sig && signature_at(function->sig, call->value) &&
             signature_at(function->sig, call->value) != '.') {
             if (signature_at(function->sig, call->value) == 'f')
@@ -323,6 +352,11 @@ struct Node *parse_call(struct Sym *function, struct Node *pointer, struct Type 
         last = arg;
         call->value++;
         accept(",");
+    }
+    if (temp) {
+        struct Node *both = new_node(NCOMMA, call, temp);
+        both->type = result;
+        return both;
     }
     return call;
 }

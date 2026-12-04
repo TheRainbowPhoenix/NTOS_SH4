@@ -139,6 +139,7 @@ struct Sym {
     int is_static;
     int defined;
     int index;
+    int byref; /* parameters: a struct passed by value arrives as a pointer to the caller's copy */
     char *sig; /* functions: one letter per parameter, f = float, i = anything else, . = variable arguments */
 };
 struct Node {

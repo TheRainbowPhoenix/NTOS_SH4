@@ -1,0 +1,21 @@
+#!/bin/sh
+# sh4cxx: C++ driver = sh4cpp (C++ subset -> C) followed by sh4cc.
+# usage: sh4cxx [-Idir ...] input.cpp -o output.obj
+here=$(dirname "$0")/..
+src= ; out= ; opts=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out=$2; shift ;;
+    -I) opts="$opts -I $2"; shift ;;
+    -I*) opts="$opts $1" ;;
+    *) src=$1 ;;
+  esac
+  shift
+done
+[ -n "$src" ] || { echo "usage: sh4cxx [-Idir] input.cpp -o output.obj" >&2; exit 2; }
+[ -n "$out" ] || out=$(basename "$src" | sed 's/\.[^.]*$//').obj
+tmp=${TMPDIR:-/tmp}/sh4cxx.$$.c
+"$here/sh4cpp" $opts "$src" -o "$tmp" || exit 1
+"$here/sh4cc" -I "$here/neptune/include" $opts "$tmp" -o "$out"; rc=$?
+rm -f "$tmp"
+exit $rc

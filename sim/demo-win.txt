@@ -1,0 +1,13 @@
+type winhello
+shot w1-start
+tap 112 201
+tap 112 201
+shot w2-clicked
+tap 80 228
+shot w3-checked
+tap 86 109
+shot w4-menu
+tap 90 130
+shot w4b-after
+tap 203 201
+shot w5-msgbox

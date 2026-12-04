@@ -19,7 +19,16 @@ $(B)/sim/%-app.o: lib/conio/conio.c lib/conio/sys_ntdll.c lib/conio/sys.h sdk/co
 	  $(HOSTCC) $(SIMFLAGS) -Isdk/conio -c $$f -o $(@D)/$*/$$(basename $$f .c).o || exit 1; done
 	ld -r -o $@ $(@D)/$*/*.o
 	objcopy --redefine-sym NtProcessStartup=$*_main --keep-global-symbol $*_main $@
-SIMAPPS = $(B)/sim/tvdemo-app.o $(B)/sim/ansitest-app.o
+# a Windows-style program with the client libraries (user32/gdi32/controls/menus) in one object
+W32LIB = lib/w32/user32.c lib/w32/gdi32.c lib/w32/ctl.c lib/w32/menu.c lib/w32/w32call.c
+$(B)/sim/%-win.o: $(W32LIB) sim/winstart.c lib/w32/w32.h sdk/include/windows.h sdk/include/w32k.h
+	@mkdir -p $(@D)/$*w
+	for f in apps/$*/$*.c $(W32LIB) sim/winstart.c; do \
+	  $(HOSTCC) $(SIMFLAGS) -Ilib/w32 -c $$f -o $(@D)/$*w/$$(basename $$f .c).o || exit 1; done
+	ld -r -o $@ $(@D)/$*w/*.o
+	objcopy --redefine-sym NtProcessStartup=$*_main --keep-global-symbol $*_main $@
+SIMAPPS = $(B)/sim/tvdemo-app.o $(B)/sim/ansitest-app.o $(B)/sim/winhello-win.o
+$(B)/sim/winhello-win.o: apps/winhello/winhello.c
 $(B)/sim/tvdemo-app.o: apps/tvdemo/tvdemo.c
 $(B)/sim/ansitest-app.o: apps/ansitest/ansitest.c
 $(B)/neptune-sim: $(SIMSRC) $(B)/sim/smss.o $(B)/sim/cmd.o $(SIMAPPS) $(HEADERS) sim/sim.h
@@ -32,7 +41,7 @@ $(B)/sim/NEPTUNE.IMG: config/SYSTEM config/readme.txt tools/mkimage.py
 	@echo placeholder > $(B)/sim/placeholder
 	$(PYTHON) tools/mkimage.py --le $@ '\Windows\System32\smss.exe=$(B)/sim/placeholder' \
 	  '\Windows\System32\cmd.exe=$(B)/sim/placeholder' \
-	  '\Windows\System32\tvdemo.exe=$(B)/sim/placeholder' '\Windows\System32\ansitest.exe=$(B)/sim/placeholder' '\Windows\System32\config\SYSTEM=config/SYSTEM' \
+	  '\Windows\System32\tvdemo.exe=$(B)/sim/placeholder' '\Windows\System32\ansitest.exe=$(B)/sim/placeholder' '\Windows\System32\winhello.exe=$(B)/sim/placeholder' '\Windows\System32\config\SYSTEM=config/SYSTEM' \
 	  '\readme.txt=config/readme.txt'
 
 sim: $(B)/neptune-sim $(B)/sim/NEPTUNE.IMG
@@ -40,3 +49,6 @@ shots: sim
 	@mkdir -p $(B)/shots
 	$(B)/neptune-sim $(B)/sim/NEPTUNE.IMG sim/demo.txt $(B)/shots > $(B)/shots/console.log
 	$(PYTHON) tools/ppm2png.py $(B)/shots/*.ppm
+	@mkdir -p $(B)/shots-win
+	$(B)/neptune-sim $(B)/sim/NEPTUNE.IMG sim/demo-win.txt $(B)/shots-win > $(B)/shots-win/console.log
+	$(PYTHON) tools/ppm2png.py $(B)/shots-win/*.ppm

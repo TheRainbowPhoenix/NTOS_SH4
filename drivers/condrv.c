@@ -156,6 +156,13 @@ static int edit(EDITOR *e, int tabReturns)
     redraw(e);
     for (;;) {
         ULONG c = IoReadInput(), from, to;
+        if (c == NKEY_PGUP || c == NKEY_PGDN) {     /* scroll-back: Page Up / Page Down on keyboards that have them */
+            INBV_INFO i;
+            InbvGetInfo(&i);
+            InbvScrollBack(c == NKEY_PGUP ? (int)i.Rows - 1 : -((int)i.Rows - 1));
+            continue;
+        }
+        InbvScrollBack(0);
         if (c == '\r' || c == '\n') break;
         if (c == '\t') {
             if (!tabReturns) continue;
@@ -336,6 +343,10 @@ DRIVER_ENTRY(condrv)
 {
     static const char *links[] = { "\\??\\CON", "\\??\\CONIN$", "\\??\\CONOUT$" };
     PDEVICE_OBJECT dev;
+    {   /* scroll-back: 100 rows of 100 cells (20 KB), fewer if memory is short */
+        PVOID memory = ExAllocatePoolWithTag(100 * 200, 0x42676F43);
+        if (memory) InbvSetBackBuffer(memory, 100);
+    }
     Driver->MajorFunction[IRP_MJ_READ] = con_read;
     Driver->MajorFunction[IRP_MJ_WRITE] = con_write;
     Driver->MajorFunction[IRP_MJ_DEVICE_CONTROL] = con_control;

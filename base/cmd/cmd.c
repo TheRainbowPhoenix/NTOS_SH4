@@ -87,7 +87,7 @@ static void cmd_ver(void)
 {
     SYSTEM_BASIC_INFORMATION i;
     query(SystemBasicInformation, &i, sizeof(i));
-    print("Neptune OS [Version 0.2.7]\n%s\n", i.BoardName);
+    print("Neptune OS [Version 0.2.8]\n%s\n", i.BoardName);
 }
 static void cmd_dir(const char *arg)
 {
@@ -629,6 +629,21 @@ static void cmd_help(void)
 static void execute(char *line)
 {
     char *arg = line;
+    {   /* a program given by path: \TC\BIN\CC.EXE, C:\X.EXE, .\x, ..\x (used to be dropped silently) */
+        ULONG t = 0;
+        while (line[t] && line[t] != ' ') t++;
+        if (t > 2 && (line[0] == '\\' || line[1] == ':' || line[0] == '.')) {
+            char name[96];
+            if (t >= sizeof(name)) t = sizeof(name) - 1;
+            memcpy(name, line, t);
+            name[t] = 0;
+            if (!program(name, line)) {
+                print("'%s' is not recognized as a command\nor program.\n", name);
+                errorLevel = 9009;
+            }
+            return;
+        }
+    }
     while (*arg && *arg != ' ' && *arg != '\\' && !(*arg == '.' && arg != line && rtl_stricmp(arg, ".exe"))) arg++;
     char verb[16];
     ULONG n = (ULONG)(arg - line);
@@ -800,7 +815,7 @@ void NtProcessStartup(PEB_LITE *Peb)
             NtTerminateProcess(NtCurrentProcess(), (NTSTATUS)errorLevel);
         }
     }
-    out("\nNeptune OS [Version 0.2.7]\n(c) Phoebe. All rights reserved.\n\n");
+    out("\nNeptune OS [Version 0.2.8]\n(c) Phoebe. All rights reserved.\n\n");
     CONSOLE_INFO info;
     if (NT_SUCCESS(console(IOCTL_CONSOLE_GET_INFO, 0, 0, &info, sizeof(info)))) startColor = info.Attribute;
     for (;;) {

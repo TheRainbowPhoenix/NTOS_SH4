@@ -55,6 +55,7 @@ void delay(int milliseconds);
 /* rectangles of cells: low byte CP437 character, high byte attribute */
 int gettext(int left, int top, int right, int bottom, void *destination);
 int puttext(int left, int top, int right, int bottom, void *source);
+int movetext(int left, int top, int right, int bottom, int destleft, int desttop);
 
 struct text_info {
     unsigned char winleft, wintop, winright, winbottom, attribute, normattr, currmode,

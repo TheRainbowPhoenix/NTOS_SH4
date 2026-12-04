@@ -614,7 +614,10 @@ void gen_function(struct Sym *f)
     frame = 0;
     for (k = 0; k < 2; k++)
         for (v = k ? f->locals : f->params; v; v = v->next_local) {
-            if (!v->address_taken && !is_aggregate(v->type)) {
+            if (v->byref) {                         /* struct by value: the caller's copy, addressed through this register */
+                v->vreg = new_vreg() + 1;
+                is_variable[v->vreg - 1] = 1;
+            } else if (!v->address_taken && !is_aggregate(v->type)) {
                 v->vreg = new_vreg() + 1;
                 is_variable[v->vreg - 1] = 1;
             } else {
@@ -636,6 +639,8 @@ void gen_function(struct Sym *f)
     for (v = f->params; v; v = v->next_local) {
         if (!v->vreg)
             gen_store(v->type, -1, v->offset, pv[i]);
+        else if (v->byref)
+            ;
         else if (v->type->kind == TCHAR || v->type->kind == TSHORT)
             assign_to(pv[i], ir_extend(v->type, pv[i]));
         i++;

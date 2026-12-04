@@ -22,7 +22,7 @@ LINKPE   = $(LD) -EB --emit-relocs -z noexecstack --no-warn-rwx-segments -T conf
 ULINKPE  = $(LD) -EB --emit-relocs -z noexecstack --no-warn-rwx-segments -z max-page-size=4096 -T config/user.ld
 PE       = $(PYTHON) tools/elf2ntx.py
 
-DRIVERS  = hostfs ramfs condrv null lcd serial keypad touch osk flash fugue accel
+DRIVERS  = hostfs ramfs condrv null lcd serial keypad touch osk flash fugue accel win32k
 KSRC     = ntoskrnl/init/init.c ntoskrnl/ke/sched.c ntoskrnl/ke/syscall.c ntoskrnl/ke/bugcheck.c \
            ntoskrnl/mm/pfn.c ntoskrnl/mm/virtual.c ntoskrnl/mm/pager.c ntoskrnl/ex/pool.c ntoskrnl/ex/event.c \
            ntoskrnl/ob/ob.c ntoskrnl/io/io.c ntoskrnl/ldr/ldr.c ntoskrnl/ps/ps.c ntoskrnl/cm/cm.c \
@@ -153,7 +153,7 @@ IMAGEMAP = '\Windows\System32\ntoskrnl.exe=$(B)/pe/ntoskrnl.exe' \
    $(foreach t,$(NTOSTESTS) $(OWNTESTS),'\Tests\$(t).exe=$(B)/pe/tests/$(t).exe')
 # The EX-word keeps the whole image in a 1 MiB arena, so its image leaves out
 # drivers it never loads.
-XDRIVERS = hostfs ramfs condrv null lcd keypad serial touch osk
+XDRIVERS = hostfs ramfs condrv null lcd keypad serial touch osk win32k
 XIMAGEMAP = '\Windows\System32\ntoskrnl.exe=$(B)/pe/ntoskrnl.exe' \
    '\Windows\System32\ntdll.dll=$(B)/pe/ntdll.dll' \
    '\Windows\System32\smss.exe=$(B)/pe/smss.exe' \
@@ -184,7 +184,7 @@ $(B)/sh/image_exword.o: boot/ntldr/image.S $(B)/exword/NEPTUNE.IMG
 # (the EX-word image stays lean).  TOOLCHAIN=0 leaves it out.
 TOOLCHAIN ?= 1
 TCDIR = sh4cc/build/tc
-$(B)/tc.stamp: $(wildcard sh4cc/*.c sh4cc/src/*.c sh4cc/src/*.h sh4cc/rt/* sh4cc/asm/*.c sh4cc/neptune/*.c sh4cc/neptune/*.py sh4cc/neptune/tc/* sh4cc/neptune/include/* sh4cc/neptune/examples/* sh4cc/neptune/examples/borland/*) sh4cc/Makefile
+$(B)/tc.stamp: $(wildcard sh4cc/*.c sh4cc/src/*.c sh4cc/src/*.h sh4cc/rt/* sh4cc/asm/*.c sh4cc/neptune/*.c sh4cc/neptune/*.py sh4cc/neptune/tc/* sh4cc/neptune/include/* sh4cc/neptune/examples/* sh4cc/neptune/examples/borland/* lib/w32/* apps/winhello/* sdk/include/windows.h sdk/include/winconst.h sdk/include/w32k.h) sh4cc/Makefile
 	$(MAKE) -C sh4cc neptune-tools
 	@mkdir -p $(@D) && touch $@
 $(B)/NEPTUNE.IMG: $(PEFILES) $(TESTEXES) $(B)/pe/testdll.dll $(APPEXES) config/SYSTEM config/readme.txt tools/mkimage.py $(if $(filter 1,$(TOOLCHAIN)),$(B)/tc.stamp)

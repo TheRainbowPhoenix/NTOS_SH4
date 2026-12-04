@@ -104,6 +104,7 @@ KTHREAD *KiCreateThread(EPROCESS *p, void (*start)(void *, void *), void *a, voi
 void KiReapThreads(void);
 void KiTerminateThread(KTHREAD *t, NTSTATUS status);
 NTSTATUS KiSystemService(ULONG number, const ULONG_PTR *args);
+int IoEnumerateDrivers(ULONG n, const char **name, ULONG_PTR *entry);
 __attribute__((noreturn)) void KeBugCheck(ULONG code, ULONG_PTR p1, ULONG_PTR p2, ULONG_PTR p3);
 
 /* ---- Ex, Io, Ps, Cm, Ldr ---- */

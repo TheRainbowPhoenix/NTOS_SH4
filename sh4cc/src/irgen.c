@@ -169,7 +169,7 @@ int ir_extend(struct Type *t, int v)
 }
 int is_register_var(struct Node *n)
 {
-    return n->op == NVAR && n->sym->kind == SLOCAL && n->sym->vreg;
+    return n->op == NVAR && n->sym->kind == SLOCAL && n->sym->vreg && !n->sym->byref;
 }
 int ir_address(int kind, int offset, struct Sym *s)
 {
@@ -187,7 +187,15 @@ int gen_address(struct Node *n)
 {
     int b;
     int off;
+    if (n->op == NCOMMA) {
+        gen_value(n->lhs);
+        return gen_address(n->rhs);
+    }
     if (n->op == NVAR) {
+        if (n->sym->kind == SLOCAL && n->sym->byref) {
+            address_offset = 0;
+            return n->sym->vreg - 1;
+        }
         if (n->sym->kind == SLOCAL) {
             address_offset = n->sym->offset;
             return -1;
@@ -724,7 +732,7 @@ void gen_stmt(struct Node *n)
         case SRET:
             v = -1;
             if (n->lhs)
-                v = ir_extend(current_function->type, gen_value(n->lhs));
+                v = ir_extend(current_function->type, gen_value(n->lhs));      /* a struct result: its address */
             ir_add(IRET, -1, v, -1);
             break;
         case SBREAK:

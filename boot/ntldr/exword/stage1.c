@@ -120,6 +120,15 @@ static int read_image(const char *folder, char *path, UCHAR *bounce, UCHAR *buff
     return size > 0 && done == size ? size : -1;
 }
 
+/* how large NEPTUNE.IMG may be: 384 KiB in a 1 MiB arena (A8500), 1 MiB once the arena is 3 MiB (D6600) */
+static ULONG image_room(const EXWORD_ARGS *a)
+{
+    ULONG arena = a->ArenaEnd - a->ArenaStart;
+    if (arena >= 0x300000u) return 0x100000u;
+    if (arena >= 0x200000u) return 0xA0000u;
+    return 0x60000u;
+}
+
 const char *stage1_main(const EXWORD_ARGS *a)
 {
     HalBoard = HalQueryBoard(a->Board);
@@ -130,7 +139,7 @@ const char *stage1_main(const EXWORD_ARGS *a)
     int size = 0;
     for (ULONG i = 0; !size && i < FOLDERS; i++) {
         folder_name(folder, i);
-        size = read_image(folder, a->Path, a->Bounce, image, 0x60000);
+        size = read_image(folder, a->Path, a->Bounce, image, image_room(a));
     }
     if (size <= 0) {
         if (a->Say && !size) {                  /* say where it looked */

@@ -7,6 +7,7 @@ void smss_main(PEB_LITE *);
 void cmd_main(PEB_LITE *);
 void tvdemo_main(PEB_LITE *);
 void ansitest_main(PEB_LITE *);
+void winhello_main(PEB_LITE *);
 void NtTerminateThreadSim(void) { NtTerminateThread(NtCurrentThread(), 0); }
 
 int LdrIsNtdllAddress(ULONG_PTR a) { (void)a; return 0; }
@@ -28,6 +29,7 @@ NTSTATUS LdrLoadImage(const char *path, EPROCESS *owner, void **base, ULONG *pag
     else if (!rtl_stricmp(name, "cmd.exe")) *entry = (ULONG_PTR)cmd_main;
     else if (!rtl_stricmp(name, "tvdemo.exe")) *entry = (ULONG_PTR)tvdemo_main;
     else if (!rtl_stricmp(name, "ansitest.exe")) *entry = (ULONG_PTR)ansitest_main;
+    else if (!rtl_stricmp(name, "winhello.exe")) *entry = (ULONG_PTR)winhello_main;
     else return STATUS_INVALID_IMAGE_FORMAT;
     return STATUS_SUCCESS;
 }

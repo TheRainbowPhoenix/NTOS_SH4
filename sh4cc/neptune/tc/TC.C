@@ -393,12 +393,40 @@ static int menu_width(int m)
     return w + 4;
 }
 
+static int menu_first, menu_last;     /* the menus on screen: menu_first..menu_last */
+/* positions for the visible part of the bar; "<" and ">" mark that more menus are hidden */
+static void layout_menu(void)
+{
+    int m, x;
+    if (menu_open >= 0 && menu_open < menu_first)
+        menu_first = menu_open;
+    for (;;) {
+        x = menu_first > 0 ? 3 : 1;
+        for (m = 0; m < NM; m++)
+            menu_x[m] = -100;
+        menu_last = menu_first - 1;
+        for (m = menu_first; m < NM; m++) {
+            int w = strlen(menu_names[m]) + 2;
+            int room = m == NM - 1 ? W : W - 2;       /* keep the last column for ">" unless this is the last menu */
+            if (x + w - 1 > room && m > menu_first)
+                break;
+            menu_x[m] = x;
+            menu_last = m;
+            x += w;
+        }
+        if (menu_open > menu_last && menu_first < menu_open)
+            menu_first++;
+        else
+            break;
+    }
+}
 static void draw_menu_bar(void)
 {
-    int m, x = 1;
+    int m;
+    layout_menu();
     fill(0, 0, W, 1, ' ', A_MENU);
-    for (m = 0; m < NM; m++) {
-        menu_x[m] = x;
+    for (m = menu_first; m <= menu_last; m++) {
+        int x = menu_x[m];
         if (m == menu_open) {
             fill(x - 1, 0, strlen(menu_names[m]) + 2, 1, ' ', A_MENUSEL);
             str(x, 0, menu_names[m], A_MENUSEL);
@@ -406,8 +434,11 @@ static void draw_menu_bar(void)
             put(x, 0, menu_names[m][0], A_MENUKEY);
             str(x + 1, 0, menu_names[m] + 1, A_MENU);
         }
-        x += strlen(menu_names[m]) + 2;
     }
+    if (menu_first > 0)
+        put(0, 0, '<', A_MENUKEY);
+    if (menu_last < NM - 1)
+        put(W - 1, 0, '>', A_MENUKEY);
 }
 static void draw_dropdown(void)
 {
@@ -1450,7 +1481,9 @@ static void handle_pointer(int x, int y)
             return;
     }
     if (y == 0) {
-        for (m = NM - 1; m >= 0; m--)
+        if (x == 0 && menu_first > 0) { menu_first--; return; }
+        if (x == W - 1 && menu_last < NM - 1) { menu_first++; return; }
+        for (m = menu_last; m >= menu_first; m--)
             if (x >= menu_x[m] - 1) {
                 menu_open = m;
                 menu_item = 0;

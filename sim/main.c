@@ -6,10 +6,10 @@
 #include "sim.h"
 
 #define DECLARE(n) NTSTATUS n##_DriverEntry(PDRIVER_OBJECT);
-DECLARE(ramfs) DECLARE(condrv) DECLARE(null) DECLARE(lcd) DECLARE(serial) DECLARE(touch) DECLARE(osk)
+DECLARE(ramfs) DECLARE(condrv) DECLARE(null) DECLARE(lcd) DECLARE(serial) DECLARE(touch) DECLARE(osk) DECLARE(win32k)
 #define ENTRY(n) { #n ".sys", n##_DriverEntry }
 static const struct { const char *name; NTSTATUS (*entry)(PDRIVER_OBJECT); } drivers[] = {
-    ENTRY(ramfs), ENTRY(condrv), ENTRY(null), ENTRY(lcd), ENTRY(serial), ENTRY(touch), ENTRY(osk),
+    ENTRY(ramfs), ENTRY(condrv), ENTRY(null), ENTRY(lcd), ENTRY(serial), ENTRY(touch), ENTRY(osk), ENTRY(win32k),
 };
 void KiSystemStartup(const LOADER_PARAMETER_BLOCK *);
 

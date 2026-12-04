@@ -19,6 +19,7 @@ static const USHORT palette[16] = {
 /* ANSI colour numbers are in RGB bit order, VGA's in BGR */
 static const UCHAR ansiColor[8] = { 0, 4, 2, 6, 1, 5, 3, 7 };
 
+static int graphics;       /* win32k owns the screen: the console keeps its cells but does not paint */
 static USHORT *fb;
 static int width, height, reserve, cx, cy, savedX, savedY;
 static int fontHeight = 12;
@@ -52,6 +53,7 @@ static const unsigned char *glyph_rows(UCHAR c)
 static void glyph(int x, int y, UCHAR c, USHORT fg, USHORT bg)
 {
     const unsigned char *g = glyph_rows(c);
+    if (graphics) return;
     if (x < 0 || y < 0 || x + 8 > width || y + fontHeight > height) return;
     USHORT *at = fb + y * width + x;
     for (int j = 0; j < fontHeight; j++, at += width)
@@ -68,8 +70,58 @@ static void paint(int x, int y)
     USHORT c = cells[y * cols() + x];
     glyph(x * 8, y * fontHeight, (UCHAR)c, palette[(c >> 8) & 15], palette[c >> 12]);
 }
+/* ---- scroll-back: rows that scrolled off the top, kept in a ring ---- */
+/* the ring is given by the kernel (the boot stages keep no history): rows of up to 100 cells */
+static USHORT (*back)[100];
+static int BACK_ROWS;
+static int backCount, backHead, backCols, viewBack;     /* viewBack: rows the view is above the live screen */
+static void paint_cell_value(int x, int y, USHORT c)
+{
+    glyph(x * 8, y * fontHeight, (UCHAR)c, palette[(c >> 8) & 15], palette[c >> 12]);
+}
+static void paint_all(void);
+static void paint_view(void)
+{
+    int w = cols(), n = rows();
+    if (graphics) return;
+    for (int y = 0; y < n; y++) {
+        int v = backCount - viewBack + y;       /* index in history ++ live screen */
+        for (int x = 0; x < w; x++) {
+            USHORT c = v < backCount ? back[(backHead - backCount + v + BACK_ROWS * 2) % BACK_ROWS][x] : cells[(v - backCount) * w + x];
+            paint_cell_value(x, y, c);
+        }
+    }
+    cursorOn = 0;
+    InbvFlush(0, rows() * fontHeight);
+}
+/* delta rows toward older text (negative: newer); 0 goes back to the live screen. Returns the offset now. */
+void InbvSetBackBuffer(void *memory, int rows)
+{
+    back = memory;
+    BACK_ROWS = memory ? rows : 0;
+    backCount = backHead = viewBack = 0;
+}
+int InbvScrollBack(int delta)
+{
+    if (!BACK_ROWS) return 0;
+    if (!delta || cols() != backCols) {
+        if (viewBack) { viewBack = 0; paint_all(); }
+        if (cols() != backCols) backCols = cols(), backCount = 0, backHead = 0;
+        return 0;
+    }
+    int old = viewBack;
+    viewBack += delta;
+    if (viewBack < 0) viewBack = 0;
+    if (viewBack > backCount) viewBack = backCount;
+    if (viewBack != old) {
+        InbvShowCursor(0);
+        if (viewBack) paint_view(); else paint_all();
+    }
+    return viewBack;
+}
 static void paint_all(void)
 {
+    if (graphics) return;
     cursorOn = 0;
     for (int y = 0; y < rows(); y++)
         for (int x = 0; x < cols(); x++) paint(x, y);
@@ -87,6 +139,7 @@ static void fill_cells(int from, int to, UCHAR a)
  * that changed, or -1: a flush can cost a whole frame, so callers batch it. */
 static int draw_cursor(int on)
 {
+    if (graphics) return -1;
     if (cursorHidden) on = 0;
     if (on == cursorOn || (on && (cx >= cols() || cy >= rows()))) return -1;
     cursorOn = on;
@@ -105,6 +158,12 @@ void InbvShowCursor(int on)
 }
 void InbvSetInverse(int on) { inverse = on; }
 
+void InbvSetGraphics(int on)
+{
+    graphics = on;
+    cursorOn = 0;
+    if (!on) paint_all();
+}
 void InbvClear(void)
 {
     cursorOn = 0;
@@ -234,6 +293,12 @@ void InbvSetCursor(int x, int y, int visible)
 static void scroll(void)
 {
     int w = cols(), n = rows();
+    if (backCols != w) backCols = w, backCount = 0, backHead = 0;
+    if (BACK_ROWS) {
+    memcpy(back[backHead], cells, (size_t)w * 2);       /* the row that is about to go */
+    backHead = (backHead + 1) % BACK_ROWS;
+    if (backCount < BACK_ROWS) backCount++;
+    }
     memmove(cells, cells + w, (size_t)(n - 1) * w * 2);
     fill_cells((n - 1) * w, n * w, attribute);
     memmove(fb, fb + fontHeight * width, (size_t)(n - 1) * fontHeight * width * 2);
@@ -330,6 +395,7 @@ static void put_cell(UCHAR c)
 }
 void InbvDisplayString(const char *s)
 {
+    if (viewBack) InbvScrollBack(0);            /* new text brings the live screen back */
     InbvShowCursor(0);
     int top = rows(), bottom = 0, scrolled = 0;
     for (; *s; s++) {

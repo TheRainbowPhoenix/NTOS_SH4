@@ -414,3 +414,15 @@ int bioskey(int cmd)
         return getch() << 8;
     return c;
 }
+
+/* copies a rectangle of cells to another place (the buffers may overlap) */
+int movetext(int left, int top, int right, int bottom, int destleft, int desttop)
+{
+    static unsigned short cells[100 * 60];
+    int w = right - left + 1, h = bottom - top + 1;
+    if (w <= 0 || h <= 0 || w * h > (int)(sizeof(cells) / sizeof(cells[0])))
+        return 0;
+    if (!gettext(left, top, right, bottom, cells))
+        return 0;
+    return puttext(destleft, desttop, destleft + w - 1, desttop + h - 1, cells);
+}

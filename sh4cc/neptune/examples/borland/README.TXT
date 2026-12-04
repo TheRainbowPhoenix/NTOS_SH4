@@ -10,4 +10,11 @@ old Borland C as it is.  Build any of them with   cc -r name   (or open it in TC
   GETOPT, MATHERR       compile: they are modules without main (getopt() with DOS int 21h/37h, matherr())
   PLOTEMP1  left out on purpose: the tutorial file has a missing ';' that Borland's own compiler rejects too
 
-Not shipped: TCALC (needs struct return by value, which SH4CC does not do), the C++ samples (SH4CC is C).
+TCALC\   the Turbo C++ calculator (6 modules, struct returned by value).  Compiled and linked on the PC with this
+          toolchain; it uses the conio window functions of \TC\LIB.  Not yet run from the on-device TC.
+WHELLO\   Borland C++ 4.5 Windows 3.1 sample (C++: classes, virtual functions, static members, nested struct with
+          constructor, new/delete), as shipped.  The C++ front end (sh4cpp) runs on the PC only for now:
+              sh4cxx -I sdk/include WHELLO.CPP -o WHELLO.OBJ   then link with \TC\LIB\WINRT.RSP objects
+          The linked program needs win32k.sys (CP400 and QEMU images).  Compiles and links; not yet seen running.
+
+C++ that needs exceptions, templates or the class library is not supported by sh4cpp (see cpp/README.md).

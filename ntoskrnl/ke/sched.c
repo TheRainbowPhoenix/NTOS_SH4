@@ -151,6 +151,7 @@ NTSTATUS KeWaitForSingleObject(PVOID object, ULONG timeout)
 
 /* ---- clock ---- */
 ULONG KeQueryTickCount(void) { return ticks; }
+ULONG PsGetCurrentThreadId(void) { return (ULONG)(ULONG_PTR)KiCurrentThread; }
 void KeRegisterTickCallback(void (*cb)(void))
 {
     if (callbackCount < ARRAYSIZE(tickCallbacks)) tickCallbacks[callbackCount++] = cb;

@@ -1244,4 +1244,6 @@ void init_lexer(void)
     reloc_spool.suffix = ".tr";
     reloc_spool.fd = -1;
     define_macro("__SH4CC__", "1");
+    define_macro("__FLAT__", "1");        /* flat memory model: Borland headers and samples test for it */
+    define_macro("__NEPTUNE__", "1");
 }
