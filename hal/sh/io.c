@@ -363,7 +363,7 @@ int HalTouchRead(int *x, int *y)
     int rawx = (b[0] << 8 | b[1]) >> 4, rawy = (b[2] << 8 | b[3]) >> 4;
     int px = (rawx - 0x20B) * 256 / 0x9B6, py = (rawy - 0xF4) * 256 / 0x66F;
     *x = px < 0 ? 0 : px > 319 ? 319 : px;
-    *y = py < 0 ? 0 : py > 527 ? 527 : py;
+    *y = py < 0 ? 0 : py > 575 ? 575 : py;    /* 528..575: the icon strip under the screen */
     return 1;
 }
 

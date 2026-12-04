@@ -54,7 +54,7 @@ enum {
     NK_LEFT = 256, NK_RIGHT, NK_UP, NK_DOWN, NK_HOME, NK_END, NK_DELETE,
     NK_SELECT_ON, NK_SELECT_OFF, NK_SELECT_ALL, NK_COPY, NK_PASTE, NK_PGUP, NK_PGDN,
     NK_F1, NK_F2, NK_F3, NK_F4, NK_F5, NK_F6, NK_F7, NK_F8, NK_F9, NK_F10,
-    NK_RESIZE,                          /* ask con_getinfo again */
+    NK_RESIZE, NK_SETTINGS, NK_MENU, NK_MAIN, NK_FULL, NK_SWAP, NK_ROTATE,                          /* ask con_getinfo again */
     NK_ALT = 512
 };
 void con_getinfo(struct con_info *info);

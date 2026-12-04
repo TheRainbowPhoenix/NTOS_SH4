@@ -15,6 +15,8 @@ enum {
     NKEY_PGUP, NKEY_PGDN,
     NKEY_F1, NKEY_F2, NKEY_F3, NKEY_F4, NKEY_F5, NKEY_F6, NKEY_F7, NKEY_F8, NKEY_F9, NKEY_F10,
     NKEY_RESIZE,                       /* the text grid changed size */
+    /* ClassPad icon strip below the screen (tap = press and release on the icon) */
+    NKEY_SETTINGS, NKEY_MENU, NKEY_MAIN, NKEY_FULL /* "Resize" icon */, NKEY_SWAP, NKEY_ROTATE,
     NKEY_ALT = 0x200                   /* NKEY_ALT | 'f': Alt+F */
 };
 

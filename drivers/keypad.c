@@ -6,7 +6,7 @@
 #include <ddk.h>
 #include <neptuneio.h>
 
-typedef struct { UCHAR row, col; char normal, shifted; } KEY;
+typedef struct { UCHAR row, col; USHORT normal, shifted; } KEY;   /* USHORT: the D-pad codes are 0x1xx */
 /* ClassPad: "code" ab means row b, column a-1 */
 #define CP(code, n, s) { (code) % 10, (code) / 10 - 1, n, s }
 static const KEY cp400[] = {
@@ -99,7 +99,7 @@ static void poll(void)
         int shift = down(now, CP_SHIFT_ROW, CP_SHIFT_COL);
         for (ULONG i = 0; i < ARRAYSIZE(cp400); i++)
             if (pressed(now, cp400[i].row, cp400[i].col))
-                IoPostInput((UCHAR)(shift ? cp400[i].shifted : cp400[i].normal));
+                IoPostInput(shift ? cp400[i].shifted : cp400[i].normal);
         if (pressed(now, CP_KEYBOARD_ROW, CP_KEYBOARD_COL)) {
             IoSetKeyboardVisible(!IoQueryKeyboardVisible());
             IoPostInput(NKEY_RESIZE);

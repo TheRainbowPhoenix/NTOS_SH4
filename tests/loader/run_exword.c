@@ -57,7 +57,7 @@ void stage_main(void)
 {
     static const char hello[] = "Hello from the fake EX-word file system.\n";
     *(volatile USHORT *)0xFFE80008 = 0x30;
-    FakeAdd("\\\\drv0\\NEPTU\\_CONTENT\\NEPTUNE.IMG", boot_image, (ULONG)(boot_image_end - boot_image));
+    FakeAdd("\\\\drv0\\NEPTU\\_CONTENT\\neptune.img", boot_image, (ULONG)(boot_image_end - boot_image));
     FakeAdd("\\\\drv0\\NEPTU\\_CONTENT\\HOST.TXT", hello, sizeof(hello) - 1);
     TESTS(ADD)
     EXWORD_ARGS a = { BOARD_QEMU_SH4EB, 0x8C700000u, 0x8C800000u, path, bounce, name, say };

@@ -99,8 +99,13 @@ static void keys_released(USHORT w[6])
  * The firmware only ever sees the add-in's own scratch memory. */
 static int read_image(const char *folder, char *path, UCHAR *bounce, UCHAR *buffer, ULONG room)
 {
-    rtl_snprintf(path, HOSTFS_PATH_CAP, "%s\\NEPTUNE.IMG", folder);
-    int fd = fw_open(path, 1);
+    /* the firmware's file system may be case sensitive and uploads often lower-case names */
+    static const char *const names[] = { "NEPTUNE.IMG", "neptune.img", "Neptune.img", "Neptune.IMG", "neptune.IMG", "NEPTUNE.img" };
+    int fd = -1;
+    for (int n = 0; fd < 0 && n < 6; n++) {
+        rtl_snprintf(path, HOSTFS_PATH_CAP, "%s\\%s", folder, names[n]);
+        fd = fw_open(path, 1);
+    }
     if (fd < 0) return 0;
     int size = fw_filesize(fd), done = 0;
     if (size > 0 && (ULONG)size <= room)

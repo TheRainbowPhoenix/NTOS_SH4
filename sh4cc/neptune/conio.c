@@ -1,5 +1,6 @@
 /* conio over the console driver's text-mode controls. Portable between gcc
  * and SH4CC; the system layer below it is sys_ntdll.c or sys_gate.c. */
+#include <stdio.h>
 #include <conio.h>
 #include "consys.h"
 
@@ -330,39 +331,18 @@ static int number(unsigned int value, int base, int negative, int width, int zer
 /* called by cprintf with all of its arguments in one array */
 int con_format(const con_arg *arguments)
 {
-    const char *f = (const char *)arguments[0];
-    int next = 1;
-    int count = 0;
+    /* the C library does the formatting (flags, width, precision, floats); we only draw */
+    static char text[512];
+    int n = vsnprintf(text, sizeof(text), (const char *)arguments[0], (char *)(arguments + 1));
+    int i;
     start();
-    while (*f) {
-        int width = 0;
-        int zero = 0;
-        char c = *f++;
-        if (c != '%') {
-            emit((unsigned char)c);
-            count++;
-            continue;
-        }
-        if (*f == '0') { zero = 1; f++; }
-        while (*f >= '0' && *f <= '9') width = width * 10 + (*f++ - '0');
-        c = *f ? *f++ : 0;
-        if (c == 'd') {
-            int v = (int)arguments[next++];
-            count += number(v < 0 ? (unsigned int)(0 - v) : (unsigned int)v, 10, v < 0, width, zero);
-        } else if (c == 'u') count += number((unsigned int)arguments[next++], 10, 0, width, zero);
-        else if (c == 'x' || c == 'X') count += number((unsigned int)arguments[next++], 16, 0, width, zero);
-        else if (c == 'c') { emit((int)arguments[next++] & 255); count++; }
-        else if (c == 's') {
-            const char *s = (const char *)arguments[next++];
-            int n = 0;
-            while (s[n]) n++;
-            while (width > n) { emit(' '); width--; count++; }
-            while (*s) { emit((unsigned char)*s++); count++; }
-        } else { emit(c); count++; }
-    }
+    if (n > (int)sizeof(text) - 1)
+        n = sizeof(text) - 1;
+    for (i = 0; i < n; i++)
+        emit((unsigned char)text[i]);
     commit();
     place_cursor();
-    return count;
+    return n;
 }
 
 /* ---- Borland extras ---- */

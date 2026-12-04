@@ -8,10 +8,16 @@ static struct { int used, file; ULONG at; } fds[4];
 static struct { int used, at; char dir[160]; } finder;
 static ULONG opens, closes, bad;
 
+/* the EX-word file system is case-sensitive, so is the fake one */
+static int same(const char *a, const char *b)
+{
+    while (*a && *a == *b) a++, b++;
+    return *a == *b;
+}
 static int lookup(const char *path)
 {
     for (int i = 0; i < FILES; i++)
-        if (files[i].used && !rtl_stricmp(files[i].path, path)) return i;
+        if (files[i].used && same(files[i].path, path)) return i;
     return -1;
 }
 static int slot(const char *path)

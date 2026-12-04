@@ -162,7 +162,7 @@ static void draw(void)
 }
 static int moves(unsigned code)
 {
-    return code == NKEY_LEFT || code == NKEY_RIGHT || code == NKEY_HOME || code == NKEY_END;
+    return code == NKEY_LEFT || code == NKEY_RIGHT || code == NKEY_HOME || code == NKEY_END || code == NKEY_UP || code == NKEY_DOWN || code == NKEY_PGUP || code == NKEY_PGDN;
 }
 static void press(const CAP *c)
 {
@@ -210,12 +210,33 @@ static void point(unsigned type, int x, int y)
     pointX = x;
     pointY = y;
 }
+/* The seven icons under the screen (Settings Menu Main Resize Swap Rotate Esc). A tap fires when the pen
+   comes up over the icon it went down on. Left edges in sensor pixels, 320 wide. */
+static int stripIcon(int x)
+{
+    static const short edge[8] = { 0, 46, 91, 137, 183, 229, 274, 321 };
+    for (int i = 0; i < 7; i++) if (x >= edge[i] && x < edge[i + 1]) return i;
+    return -1;
+}
+static int stripDown = -1, stripLast = -1;
 static void poll(void)
 {
     int x, y;
     if (!HalTouchRead(&x, &y)) {
         held = 0;
+        if (stripDown >= 0) {
+            static const USHORT code[7] = { NKEY_SETTINGS, NKEY_MENU, NKEY_MAIN, NKEY_FULL, NKEY_SWAP, NKEY_ROTATE, 27 };
+            if (stripLast == stripDown) IoPostInput(code[stripDown]);
+            stripDown = -1;
+            return;
+        }
         if (pointing) point(CON_EVENT_MOUSE_UP, pointX, pointY), pointing = 0;
+        return;
+    }
+    if (stripDown >= 0 || (!pointing && !held && y >= HalGetBoard()->Height)) {
+        int icon = stripIcon(x);
+        if (stripDown < 0) stripDown = icon;
+        stripLast = y >= HalGetBoard()->Height ? icon : -1;
         return;
     }
     if (pointing) {

@@ -21,7 +21,15 @@
 #define MSG_MAX 40
 #define MSG_LEN 76
 #define NAME_MAX 80
-#define CLIP_MAX 512
+#define CLIP_MAX 4096
+#define NM 7             /* menus */
+#define A_KW 0x1F
+#define A_STR 0x1A
+#define A_NUM 0x1B
+#define A_COM 0x13
+#define A_PRE 0x1D
+#define A_SEL 0x70
+#define LATTR_MAX 400
 
 /* colors, Turbo C 2.0 style */
 #define A_MENU 0x70      /* black on light gray */
@@ -52,6 +60,10 @@ static char work[NAME_MAX];     /* folder used for the diagnostics files */
 static char clip[CLIP_MAX];
 static int cliplen;
 static char search[40];
+static int cliplines;     /* the clip holds whole lines */
+static int sel_on;        /* selecting (the OSK Select key) */
+static int sel_from = -1; /* the other end of the selection */
+static int syntax_on = 1;
 
 static char msg[MSG_MAX][MSG_LEN];
 static int msg_count;
@@ -76,6 +88,42 @@ static void str(int x, int y, char *s, int attr)
     while (*s) {
         put(x++, y, *s, attr);
         s++;
+    }
+}
+static void strn(int x, int y, char *s, int maxw, int attr)
+{
+    while (*s && maxw-- > 0) {
+        put(x++, y, *s, attr);
+        s++;
+    }
+}
+/* word-wraps s to width columns and appends the pieces to wrapped[]; first is the indent of later pieces */
+#define WRAP_MAX 10
+static char wrapped[WRAP_MAX][80];
+static int wrapped_n;
+static void wrap_add(char *s, int width, int indent)
+{
+    int first = 1;
+    if (width > 78) width = 78;
+    if (width < 8) width = 8;
+    while (*s && wrapped_n < WRAP_MAX) {
+        int w = first ? width : width - indent;
+        int total = strlen(s);
+        int cut = total <= w ? total : w;
+        int k, o = 0;
+        if (cut < total) {
+            k = cut;
+            while (k > w / 2 && s[k] != ' ') k--;
+            if (s[k] == ' ' && k > w / 2) cut = k;
+        }
+        if (!first)
+            while (o < indent) wrapped[wrapped_n][o++] = ' ';
+        for (k = 0; k < cut; k++) wrapped[wrapped_n][o++] = s[k];
+        wrapped[wrapped_n][o] = 0;
+        wrapped_n++;
+        s += cut;
+        while (*s == ' ') s++;
+        first = 0;
     }
 }
 static void fill(int x, int y, int w, int h, int ch, int attr)
@@ -264,16 +312,20 @@ static void with_ext(char *dst, char *ext)
 }
 static void add_message(char *s, int line)
 {
-    int n = 0;
-    if (msg_count >= MSG_MAX)
-        return;
-    while (s[n] && n < MSG_LEN - 1) {
-        msg[msg_count][n] = s[n];
-        n++;
+    int i, width = W - 4;
+    if (width > MSG_LEN - 1) width = MSG_LEN - 1;
+    wrapped_n = 0;
+    wrap_add(s, width, 2);
+    for (i = 0; i < wrapped_n && msg_count < MSG_MAX; i++) {
+        strcpy(msg[msg_count], wrapped[i]);
+        msg_line[msg_count] = i == 0 ? line : 0;
+        msg_count++;
     }
-    msg[msg_count][n] = 0;
-    msg_line[msg_count] = line;
-    msg_count++;
+}
+static int msg_height(void)
+{
+    int r = (H - 6) / 3;
+    return r < 3 ? 3 : r > 7 ? 7 : r;
 }
 static void clear_messages(void)
 {
@@ -282,21 +334,24 @@ static void clear_messages(void)
 }
 
 /* ---- drawing ---- */
-static char *menu_names[6] = { "File", "Edit", "Search", "Run", "Compile", "Help" };
-static int menu_x[6];
+static char *menu_names[NM] = { "File", "Edit", "Search", "Run", "Compile", "Options", "Help" };
+static int menu_x[NM];
 /* item text, command */
 enum { C_NONE, C_NEW, C_OPEN, C_SAVE, C_SAVEAS, C_QUIT, C_DELLINE, C_COPYLINE, C_PASTE, C_FIND, C_AGAIN,
-       C_GOTO, C_RUN, C_COMPILE, C_MAKE, C_LINK, C_MESSAGES, C_ABOUT, C_KEYS };
+       C_GOTO, C_RUN, C_COMPILE, C_MAKE, C_LINK, C_MESSAGES, C_ABOUT, C_KEYS, C_SELALL, C_COPYSEL, C_CUT,
+       C_PASTESEL, C_SYNTAX, C_CLOSEMSG };
 static char *file_items[6] = { "New", "Open...      F3", "Save         F2", "Save as...", "Quit        Alt-X", 0 };
 static int file_cmd[6] = { C_NEW, C_OPEN, C_SAVE, C_SAVEAS, C_QUIT, 0 };
-static char *edit_items[4] = { "Delete line  ^Y", "Copy line", "Paste line", 0 };
-static int edit_cmd[4] = { C_DELLINE, C_COPYLINE, C_PASTE, 0 };
+static char *edit_items[8] = { "Delete line  ^Y", "Copy line", "Paste line", "Select all", "Copy", "Cut", "Paste", 0 };
+static int edit_cmd[8] = { C_DELLINE, C_COPYLINE, C_PASTE, C_SELALL, C_COPYSEL, C_CUT, C_PASTESEL, 0 };
 static char *search_items[4] = { "Find...      F7", "Search again", "Go to line...", 0 };
 static int search_cmd[4] = { C_FIND, C_AGAIN, C_GOTO, 0 };
 static char *run_items[2] = { "Run           F8", 0 };
 static int run_cmd[2] = { C_RUN, 0 };
 static char *compile_items[5] = { "Compile to OBJ", "Make EXE       F9", "Link", "Messages       F6", 0 };
 static int compile_cmd[5] = { C_COMPILE, C_MAKE, C_LINK, C_MESSAGES, 0 };
+static char *option_items[4] = { "Syntax colour", "Messages       F6", "Close messages", 0 };
+static int option_cmd[4] = { C_SYNTAX, C_MESSAGES, C_CLOSEMSG, 0 };
 static char *help_items[3] = { "About", "Keys", 0 };
 static int help_cmd[3] = { C_ABOUT, C_KEYS, 0 };
 
@@ -307,6 +362,7 @@ static char **items_of(int m)
     if (m == 2) return search_items;
     if (m == 3) return run_items;
     if (m == 4) return compile_items;
+    if (m == 5) return option_items;
     return help_items;
 }
 static int *cmds_of(int m)
@@ -316,6 +372,7 @@ static int *cmds_of(int m)
     if (m == 2) return search_cmd;
     if (m == 3) return run_cmd;
     if (m == 4) return compile_cmd;
+    if (m == 5) return option_cmd;
     return help_cmd;
 }
 static int count_items(int m)
@@ -340,7 +397,7 @@ static void draw_menu_bar(void)
 {
     int m, x = 1;
     fill(0, 0, W, 1, ' ', A_MENU);
-    for (m = 0; m < 6; m++) {
+    for (m = 0; m < NM; m++) {
         menu_x[m] = x;
         if (m == menu_open) {
             fill(x - 1, 0, strlen(menu_names[m]) + 2, 1, ' ', A_MENUSEL);
@@ -356,7 +413,7 @@ static void draw_dropdown(void)
 {
     char **it;
     int i, n, w, x;
-    if (menu_open < 0)
+    if (menu_open < 0 || menu_item < 0)
         return;
     it = items_of(menu_open);
     n = count_items(menu_open);
@@ -368,7 +425,7 @@ static void draw_dropdown(void)
     for (i = 0; i < n; i++) {
         int a = i == menu_item ? A_MENUSEL : A_BOX;
         fill(x + 1, 2 + i, w - 2, 1, ' ', a);
-        str(x + 2, 2 + i, it[i], a);
+        strn(x + 2, 2 + i, it[i], w - 3, a);
     }
 }
 static void draw_status(char *extra)
@@ -381,11 +438,135 @@ static void draw_status(char *extra)
     else
         str(1, H - 1, "F2 Save F8 Run F9 Make F10 Menu", A_STATUS);
 }
+static char *keywords[] = { "auto", "break", "case", "char", "const", "continue", "default", "do", "double", "else",
+    "enum", "extern", "float", "for", "goto", "if", "int", "long", "register", "return", "short", "signed",
+    "sizeof", "static", "struct", "switch", "typedef", "union", "unsigned", "void", "volatile", "while", 0 };
+static unsigned char lattr[LATTR_MAX];
+static int is_idc(int c)
+{
+    return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+}
+static int is_kw(char *p, int n)
+{
+    int i;
+    for (i = 0; keywords[i]; i++)
+        if ((int)strlen(keywords[i]) == n && strncmp(keywords[i], p, n) == 0)
+            return 1;
+    return 0;
+}
+static void setat(int k, int a)
+{
+    if (k >= 0 && k < LATTR_MAX)
+        lattr[k] = a;
+}
+/* colours text[s..e) into lattr; in_c says the line starts inside a comment; returns that state at its end */
+static int colour_line(int s, int e, int in_c)
+{
+    int i = s, k, q, pre = 0, first = 1, start;
+    for (k = 0; k < LATTR_MAX && k < e - s; k++)
+        lattr[k] = A_TEXT;
+    while (i < e) {
+        int c = text[i];
+        k = i - s;
+        if (in_c) {
+            setat(k, A_COM);
+            if (c == '*' && i + 1 < e && text[i + 1] == '/') {
+                setat(k + 1, A_COM);
+                i++;
+                in_c = 0;
+            }
+            i++;
+            continue;
+        }
+        if (c == '/' && i + 1 < e && text[i + 1] == '*') {
+            setat(k, A_COM);
+            setat(k + 1, A_COM);
+            i += 2;
+            in_c = 1;
+            first = 0;
+            continue;
+        }
+        if (c == '/' && i + 1 < e && text[i + 1] == '/') {
+            while (i < e) {
+                setat(i - s, A_COM);
+                i++;
+            }
+            break;
+        }
+        if (c == '"' || c == '\'') {
+            q = c;
+            setat(k, A_STR);
+            i++;
+            while (i < e) {
+                setat(i - s, A_STR);
+                if (text[i] == '\\' && i + 1 < e) {
+                    setat(i + 1 - s, A_STR);
+                    i += 2;
+                    continue;
+                }
+                if (text[i] == q) {
+                    i++;
+                    break;
+                }
+                i++;
+            }
+            first = 0;
+            continue;
+        }
+        if (c == '#' && first)
+            pre = 1;
+        if (c != ' ' && c != '\t')
+            first = 0;
+        if (pre) {
+            setat(k, A_PRE);
+            i++;
+            continue;
+        }
+        if (c >= '0' && c <= '9') {
+            while (i < e && (is_idc(text[i]) || text[i] == '.')) {
+                setat(i - s, A_NUM);
+                i++;
+            }
+            continue;
+        }
+        if (is_idc(c)) {
+            start = i;
+            while (i < e && is_idc(text[i]))
+                i++;
+            if (is_kw(text + start, i - start))
+                for (q = start; q < i; q++)
+                    setat(q - s, A_KW);
+            continue;
+        }
+        i++;
+    }
+    return in_c;
+}
+/* are we inside a block comment at the start of the line at offset upto? */
+static int comment_state(int upto)
+{
+    int s = 0, e, in_c = 0;
+    while (s < upto && s <= len) {
+        e = line_end(s);
+        in_c = colour_line(s, e, in_c);
+        s = e + 1;
+    }
+    return in_c;
+}
+static void selection(int *a, int *b)
+{
+    if (sel_from < 0 || sel_from == cur) {
+        *a = *b = -1;
+        return;
+    }
+    *a = sel_from < cur ? sel_from : cur;
+    *b = sel_from < cur ? cur : sel_from;
+}
 static void draw_editor(void)
 {
     int rows = edit_rows();
     int cols = edit_cols();
-    int y, x, s, e, c, i;
+    int y, x, s, e, c, i, in_c = 0, sa, sb, a;
     char title[NAME_MAX + 8];
     char pos[24];
     int h = rows + 2;
@@ -397,21 +578,29 @@ static void draw_editor(void)
     str(W / 2 - (int)strlen(title) / 2, 1, title, A_FRAME);
     put(W / 2 + (int)strlen(title) - (int)strlen(title) / 2, 1, ' ', A_FRAME);
     s = top;
+    selection(&sa, &sb);
+    if (syntax_on)
+        in_c = comment_state(top);
     for (y = 0; y < rows; y++) {
         e = line_end(s);
         c = 0;
+        if (syntax_on)
+            in_c = colour_line(s, e, in_c);
         for (i = s; i < e && c < left + cols; i++) {
             int ch = text[i];
+            a = syntax_on && i - s < LATTR_MAX ? lattr[i - s] : A_TEXT;
+            if (i >= sa && i < sb)
+                a = A_SEL;
             if (ch == '\t') {
                 int next = (c + 8) & ~7;
                 while (c < next) {
                     if (c >= left)
-                        put(1 + c - left, 2 + y, ' ', A_TEXT);
+                        put(1 + c - left, 2 + y, ' ', a);
                     c++;
                 }
             } else {
                 if (c >= left)
-                    put(1 + c - left, 2 + y, ch, A_TEXT);
+                    put(1 + c - left, 2 + y, ch, a);
                 c++;
             }
         }
@@ -449,7 +638,7 @@ static void draw_messages(void)
     for (i = 0; i < rows && first + i < msg_count; i++) {
         int a = first + i == msg_sel && msg_focus ? A_MSGSEL : A_MSG;
         fill(1, y0 + 1 + i, W - 2, 1, ' ', a);
-        str(1, y0 + 1 + i, msg[first + i], a);
+        strn(1, y0 + 1 + i, msg[first + i], W - 2, a);
     }
 }
 static int cursor_screen_x, cursor_screen_y;
@@ -546,12 +735,21 @@ static void message_box(char *title, char *line1, char *line2)
     int w = W - 6 > 56 ? 56 : W - 6;
     int x = (W - w) / 2;
     int y = H / 3;
+    int i;
     struct con_event ev;
-    box(x, y, w, 6, A_BOX, title);
-    str(x + 2, y + 2, line1, A_BOX);
+    redraw();
+    wrapped_n = 0;
+    wrap_add(line1, w - 4, 0);
     if (line2)
-        str(x + 2, y + 3, line2, A_BOX);
-    str(x + w / 2 - 6, y + 4, "[ Press a key ]", A_MENUSEL);
+        wrap_add(line2, w - 4, 0);
+    if (y + wrapped_n + 4 > H - 1)
+        y = H - 1 - wrapped_n - 4;
+    if (y < 1)
+        y = 1;
+    box(x, y, w, wrapped_n + 4, A_BOX, title);
+    for (i = 0; i < wrapped_n; i++)
+        strn(x + 2, y + 1 + i, wrapped[i], w - 4, A_BOX);
+    strn(x + w / 2 - 6, y + wrapped_n + 2, "[ Press a key ]", w - 2, A_MENUSEL);
     flush();
     wait_event(&ev);
 }
@@ -560,10 +758,15 @@ static int ask_yes_no(char *title, char *question)
     int w = W - 6 > 50 ? 50 : W - 6;
     int x = (W - w) / 2;
     int y = H / 3;
+    int i;
     struct con_event ev;
-    box(x, y, w, 5, A_BOX, title);
-    str(x + 2, y + 2, question, A_BOX);
-    str(x + 2, y + 3, "Y = yes   N = no   Esc = cancel", A_BOX);
+    redraw();
+    wrapped_n = 0;
+    wrap_add(question, w - 4, 0);
+    box(x, y, w, wrapped_n + 4, A_BOX, title);
+    for (i = 0; i < wrapped_n; i++)
+        strn(x + 2, y + 1 + i, wrapped[i], w - 4, A_BOX);
+    strn(x + 2, y + wrapped_n + 2, "Y yes  N no  Esc cancel", w - 4, A_BOX);
     flush();
     for (;;) {
         wait_event(&ev);
@@ -586,62 +789,111 @@ static int has_wild(char *s)
             return 1;
     return 0;
 }
-/* lists the files matching a pattern and returns the chosen name in out (1) or 0 */
-static int pick_file(char *pattern, char *out)
+/* a small file browser: folders first, ".." to go up; returns the full name of the chosen file in out (1) or 0 */
+#define BR_MAX 160
+static char br_name[BR_MAX][14];
+static char br_dir[BR_MAX];
+static int browse_files(char *out)
 {
-    static char names[64][16];
-    int count = 0;
-    int sel = 0;
-    int i;
+    char dir[NAME_MAX];
+    int count, sel = 0, i, pass, rows, first, w, x, y, n;
     struct ffblk f;
     struct con_event ev;
-    int done = findfirst(pattern, &f, 0);
-    while (!done && count < 64) {
-        strncpy(names[count], f.ff_name, 15);
-        names[count][15] = 0;
-        count++;
-        done = findnext(&f);
-    }
-    if (!count) {
-        message_box("Open", "No files match.", 0);
-        return 0;
-    }
+    if (!getcwd(dir, NAME_MAX))
+        strcpy(dir, "\\");
     for (;;) {
-        int rows = H - 8 > 16 ? 16 : H - 8;
-        int w = 24;
-        int x = (W - w) / 2;
-        int y = 3;
-        int first = sel >= rows ? sel - rows + 1 : 0;
-        box(x, y, w, rows + 2, A_BOX, "Files");
-        for (i = 0; i < rows && first + i < count; i++) {
-            int a = first + i == sel ? A_MENUSEL : A_BOX;
-            fill(x + 1, y + 1 + i, w - 2, 1, ' ', a);
-            str(x + 2, y + 1 + i, names[first + i], a);
+        count = 0;
+        n = strlen(dir);
+        if (n > 3 || (n == 3 && dir[1] != ':') || (n == 2 && dir[1] != ':')) {
+            strcpy(br_name[count], "..");
+            br_dir[count++] = 1;
         }
-        flush();
-        wait_event(&ev);
-        if (ev.type == CON_DOWN) {
-            if (ev.x >= x + 1 && ev.x < x + w - 1 && ev.y >= y + 1 && ev.y < y + 1 + rows &&
-                first + ev.y - y - 1 < count) {
-                sel = first + ev.y - y - 1;
-                strcpy(out, names[sel]);
-                return 1;
+        for (pass = 0; pass < 2; pass++) {
+            int done = findfirst("*", &f, FA_DIREC);
+            while (!done && count < BR_MAX) {
+                int is_dir = (f.ff_attrib & FA_DIREC) != 0;
+                if (is_dir == (pass == 0) && strcmp(f.ff_name, ".") != 0 && strcmp(f.ff_name, "..") != 0) {
+                    strncpy(br_name[count], f.ff_name, 13);
+                    br_name[count][13] = 0;
+                    br_dir[count++] = is_dir;
+                }
+                done = findnext(&f);
             }
-            return 0;
         }
-        if (ev.key == NK_UP && sel > 0)
-            sel--;
-        else if (ev.key == NK_DOWN && sel < count - 1)
-            sel++;
-        else if (ev.key == NK_PGUP)
-            sel = sel > rows ? sel - rows : 0;
-        else if (ev.key == NK_PGDN)
-            sel = sel + rows < count ? sel + rows : count - 1;
-        else if (ev.key == 13 || ev.key == 10) {
-            strcpy(out, names[sel]);
-            return 1;
-        } else if (ev.key == 27)
-            return 0;
+        if (sel >= count)
+            sel = 0;
+        for (;;) {
+            rows = H - 7 > 16 ? 16 : H - 7;
+            if (rows < 3)
+                rows = 3;
+            w = W - 4 > 36 ? 36 : W - 4;
+            x = (W - w) / 2;
+            y = 2;
+            first = sel >= rows ? sel - rows + 1 : 0;
+            redraw();
+            box(x, y, w, rows + 2, A_BOX, "Open file");
+            fill(x + 1, y + rows + 1, w - 2, 1, 205, A_BOX);
+            strn(x + 2, y + rows + 1, n > w - 6 ? dir + n - (w - 6) : dir, w - 4, A_BOX);
+            for (i = 0; i < rows && first + i < count; i++) {
+                char label[20];
+                int a = first + i == sel ? A_MENUSEL : A_BOX;
+                if (br_dir[first + i])
+                    sprintf(label, "[%s]", br_name[first + i]);
+                else
+                    strcpy(label, br_name[first + i]);
+                fill(x + 1, y + 1 + i, w - 2, 1, ' ', a);
+                strn(x + 2, y + 1 + i, label, w - 4, a);
+            }
+            if (!count)
+                strn(x + 2, y + 1, "(empty)", w - 4, A_BOX);
+            flush();
+            wait_event(&ev);
+            if (ev.type == CON_DOWN) {
+                if (ev.x >= x + 1 && ev.x < x + w - 1 && ev.y >= y + 1 && ev.y < y + 1 + rows &&
+                    first + ev.y - y - 1 < count) {
+                    sel = first + ev.y - y - 1;
+                    ev.key = 13;
+                } else
+                    return 0;
+            }
+            if (ev.key == NK_UP && sel > 0)
+                sel--;
+            else if (ev.key == NK_DOWN && sel < count - 1)
+                sel++;
+            else if (ev.key == NK_PGUP)
+                sel = sel > rows ? sel - rows : 0;
+            else if (ev.key == NK_PGDN)
+                sel = sel + rows < count ? sel + rows : count - 1;
+            else if (ev.key == NK_HOME)
+                sel = 0;
+            else if (ev.key == NK_END)
+                sel = count ? count - 1 : 0;
+            else if (ev.key == 8 || ev.key == NK_LEFT) {
+                chdir("..");
+                getcwd(dir, NAME_MAX);
+                sel = 0;
+                break;
+            } else if ((ev.key == 13 || ev.key == 10 || ev.key == NK_RIGHT) && count) {
+                if (br_dir[sel]) {
+                    chdir(br_name[sel]);
+                    getcwd(dir, NAME_MAX);
+                    sel = 0;
+                    break;
+                }
+                if (ev.key == NK_RIGHT)
+                    continue;
+                strcpy(out, dir);
+                if (dir[strlen(dir) - 1] != '\\')
+                    strcat(out, "\\");
+                strcat(out, br_name[sel]);
+                return 1;
+            } else if (ev.key == 27 || ev.key == NK_MENU || ev.key == NK_MAIN)
+                return 0;
+            else if (ev.key == NK_RESIZE) {
+                refresh_size();
+                return 0;
+            }
+        }
     }
 }
 static int load_file(char *name)
@@ -732,15 +984,8 @@ static void open_file(void)
     char name[NAME_MAX];
     if (!confirm_discard())
         return;
-    strcpy(name, "*.C");
-    if (!input_box("Open file (wildcards list)", name, NAME_MAX))
+    if (!browse_files(name))
         return;
-    if (has_wild(name)) {
-        char chosen[NAME_MAX];
-        if (!pick_file(name, chosen))
-            return;
-        strcpy(name, chosen);
-    }
     if (!load_file(name))
         message_box("Open", "Cannot read the file.", name);
     else {
@@ -812,6 +1057,7 @@ static void delete_line(void)
         n = CLIP_MAX - 1;
     memcpy(clip, text + s, n);
     cliplen = n;
+    cliplines = 1;
     if (e >= len && s > 0) {
         remove_range(s - 1, e - s + 1);
         cur = line_start(s - 1);
@@ -831,6 +1077,7 @@ static void copy_line(void)
     memcpy(clip, text + s, n);
     clip[n++] = '\n';
     cliplen = n;
+    cliplines = 1;
 }
 static void paste(void)
 {
@@ -841,6 +1088,61 @@ static void paste(void)
         cur = s + cliplen;
     if (clip[cliplen - 1] != '\n')
         type_char('\n');
+    want = column_of(cur);
+}
+static void end_selection(void)
+{
+    sel_on = 0;
+    sel_from = -1;
+}
+/* removes the selected text (if any); 1 when there was something */
+static int delete_selection(void)
+{
+    int a, b;
+    selection(&a, &b);
+    end_selection();
+    if (a < 0)
+        return 0;
+    remove_range(a, b - a);
+    cur = a;
+    want = column_of(cur);
+    return 1;
+}
+static void copy_selection(int cut)
+{
+    int a, b, n;
+    selection(&a, &b);
+    if (a < 0)
+        return;
+    n = b - a;
+    if (n > CLIP_MAX - 1)
+        n = CLIP_MAX - 1;
+    memcpy(clip, text + a, n);
+    cliplen = n;
+    cliplines = 0;
+    if (cut)
+        delete_selection();
+    else
+        end_selection();
+}
+static void paste_text(void)
+{
+    if (!cliplen)
+        return;
+    delete_selection();
+    if (cliplines) {
+        paste();
+        return;
+    }
+    if (insert(cur, clip, cliplen))
+        cur += cliplen;
+    want = column_of(cur);
+}
+static void select_all(void)
+{
+    sel_from = 0;
+    cur = len;
+    sel_on = 1;
     want = column_of(cur);
 }
 static void find_text(int again)
@@ -945,7 +1247,7 @@ static int compile_source(void)
     strcpy(err, work);
     strcat(err, "TCERR.TXT");
     clear_messages();
-    msg_rows = H > 20 ? 7 : 5;
+    msg_rows = 0;
     sprintf(status_text, "Compiling %s ...", path);
     redraw();
     argv[0] = "sh4cc";
@@ -961,11 +1263,13 @@ static int compile_source(void)
     if (status != 0) {
         add_message("Compile failed:", 0);
         read_diagnostics(err, "sh4cc");
+        msg_rows = msg_height();
         msg_focus = 1;
         msg_sel = msg_count > 1 ? 1 : 0;
         return 0;
     }
     add_message("Compile: no errors.", 0);
+    strcpy(status_text, "Compile: no errors.");
     return 1;
 }
 static int link_program(void)
@@ -994,10 +1298,12 @@ static int link_program(void)
     if (status != 0) {
         add_message("Link failed:", 0);
         read_diagnostics(err, "shlink");
+        msg_rows = msg_height();
         msg_focus = 1;
         return 0;
     }
     add_message("Link: success.", 0);
+    strcpy(status_text, "Link: success.");
     return 1;
 }
 static void do_make(void)
@@ -1041,7 +1347,8 @@ static void show_about(void)
 }
 static void show_keys(void)
 {
-    message_box("Keys", "F2 save F3 open F7 find F8 run F9 make", "F6 messages  F10 menu  ^Y delete line");
+    message_box("Keys", "F2 save F3 open F7 find F8 run F9 make F6 messages F10 menu ^Y delete line.",
+                "Device keys: Menu = menu bar, Settings = Options, Main = back to the editor, Resize = messages on/off, Swap = editor/messages, Rotate = search again, Esc = close.");
 }
 static void command(int c)
 {
@@ -1057,7 +1364,7 @@ static void command(int c)
         break;
     case C_DELLINE: delete_line(); break;
     case C_COPYLINE: copy_line(); break;
-    case C_PASTE: paste(); break;
+    case C_PASTE: delete_selection(); paste(); break;
     case C_FIND: find_text(0); break;
     case C_AGAIN: find_text(1); break;
     case C_GOTO: goto_line_dialog(); break;
@@ -1072,9 +1379,17 @@ static void command(int c)
         if (msg_rows)
             msg_rows = 0;
         else if (msg_count)
-            msg_rows = H > 20 ? 7 : 5;
+            msg_rows = msg_height();
+        else
+            strcpy(status_text, "No messages.");
         msg_focus = msg_rows ? 1 : 0;
         break;
+    case C_CLOSEMSG: msg_rows = 0; msg_focus = 0; break;
+    case C_SYNTAX: syntax_on = !syntax_on; break;
+    case C_SELALL: select_all(); break;
+    case C_COPYSEL: copy_selection(0); break;
+    case C_CUT: copy_selection(1); break;
+    case C_PASTESEL: paste_text(); break;
     case C_ABOUT: show_about(); break;
     case C_KEYS: show_keys(); break;
     }
@@ -1091,22 +1406,28 @@ static void goto_message(void)
 static void handle_menu_key(int key)
 {
     int n = count_items(menu_open);
-    if (key == 27) {
+    if (key == 27 || key == NK_MENU || key == NK_MAIN) {
         menu_open = -1;
     } else if (key == NK_LEFT) {
-        menu_open = (menu_open + 5) % 6;
-        menu_item = 0;
+        menu_open = (menu_open + NM - 1) % NM;
+        if (menu_item > 0) menu_item = 0;
     } else if (key == NK_RIGHT) {
-        menu_open = (menu_open + 1) % 6;
-        menu_item = 0;
+        menu_open = (menu_open + 1) % NM;
+        if (menu_item > 0) menu_item = 0;
     } else if (key == NK_UP) {
-        menu_item = (menu_item + n - 1) % n;
+        if (menu_item >= 0) menu_item--;          /* up from the first item goes back to the menu bar */
     } else if (key == NK_DOWN) {
-        menu_item = (menu_item + 1) % n;
+        menu_item = menu_item < 0 ? 0 : (menu_item + 1) % n;
     } else if (key == 13 || key == 10) {
-        int c = cmds_of(menu_open)[menu_item];
-        menu_open = -1;
-        command(c);
+        if (menu_item < 0) menu_item = 0;
+        else {
+            int c = cmds_of(menu_open)[menu_item];
+            menu_open = -1;
+            command(c);
+        }
+    } else if (key == NK_SETTINGS) {
+        menu_open = 5;
+        menu_item = 0;
     }
 }
 static void handle_pointer(int x, int y)
@@ -1118,7 +1439,7 @@ static void handle_pointer(int x, int y)
         int dx = menu_x[menu_open] - 1;
         if (dx + w > W)
             dx = W - w;
-        if (y >= 2 && y < 2 + n && x >= dx && x < dx + w) {
+        if (menu_item >= 0 && y >= 2 && y < 2 + n && x >= dx && x < dx + w) {
             int c = cmds_of(menu_open)[y - 2];
             menu_open = -1;
             command(c);
@@ -1129,7 +1450,7 @@ static void handle_pointer(int x, int y)
             return;
     }
     if (y == 0) {
-        for (m = 5; m >= 0; m--)
+        for (m = NM - 1; m >= 0; m--)
             if (x >= menu_x[m] - 1) {
                 menu_open = m;
                 menu_item = 0;
@@ -1179,10 +1500,17 @@ static void handle_key(int key)
         else if (c == 's') { menu_open = 2; menu_item = 0; }
         else if (c == 'r') { menu_open = 3; menu_item = 0; }
         else if (c == 'c') { menu_open = 4; menu_item = 0; }
-        else if (c == 'h') { menu_open = 5; menu_item = 0; }
+        else if (c == 'o') { menu_open = 5; menu_item = 0; }
+        else if (c == 'h') { menu_open = 6; menu_item = 0; }
         return;
     }
     switch (key) {
+    case NK_MENU: menu_open = 0; menu_item = 0; return;
+    case NK_SETTINGS: menu_open = 5; menu_item = 0; return;
+    case NK_MAIN: msg_focus = 0; end_selection(); return;
+    case NK_FULL: command(C_MESSAGES); return;
+    case NK_SWAP: if (msg_rows) msg_focus = !msg_focus; return;
+    case NK_ROTATE: command(C_AGAIN); return;
     case NK_F1: command(C_KEYS); return;
     case NK_F2: command(C_SAVE); return;
     case NK_F3: command(C_OPEN); return;
@@ -1197,8 +1525,27 @@ static void handle_key(int key)
         if (key == NK_UP && msg_sel > 0) msg_sel--;
         else if (key == NK_DOWN && msg_sel < msg_count - 1) msg_sel++;
         else if (key == 13 || key == 10) goto_message();
-        else if (key == 27) msg_focus = 0;
+        else if (key == 27) msg_focus = 0, msg_rows = 0;
         return;
+    }
+    switch (key) {
+    case NK_SELECT_ON: sel_on = 1; sel_from = cur; return;
+    case NK_SELECT_OFF: end_selection(); return;
+    case NK_SELECT_ALL: select_all(); return;
+    case NK_COPY: copy_selection(0); return;
+    case NK_PASTE: paste_text(); return;
+    }
+    /* anything but moving ends a selection; typing and deleting replace it */
+    if (key != NK_LEFT && key != NK_RIGHT && key != NK_UP && key != NK_DOWN && key != NK_HOME && key != NK_END &&
+        key != NK_PGUP && key != NK_PGDN) {
+        if (sel_from >= 0 && sel_from != cur && (key == 8 || key == 127 || key == NK_DELETE)) {
+            delete_selection();
+            return;
+        }
+        if (key >= 32 || key == 13 || key == 10 || key == 9)
+            delete_selection();
+        else
+            end_selection();
     }
     switch (key) {
     case NK_LEFT: if (cur > 0) cur--; want = column_of(cur); break;
@@ -1237,7 +1584,7 @@ static void handle_key(int key)
     case 15: command(C_OPEN); break;     /* Ctrl-O */
     case 24: command(C_QUIT); break;     /* Ctrl-X */
     case 23: menu_open = 0; menu_item = 0; break;   /* Ctrl-W: menu bar */
-    case 27: break;
+    case 27: if (msg_rows) msg_rows = 0; break;
     default:
         if (key >= 32 && key < 256)
             type_char(key);
