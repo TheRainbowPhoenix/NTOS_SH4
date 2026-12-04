@@ -49,6 +49,8 @@ void HalMark(int stage);             /* EX-word: boot stage on the panel */
 #define HalMark(stage) ((void)0)
 #endif
 void HalVideoPresent(const USHORT *fb, int y0, int y1);
+/* only the rectangle changed: the ClassPad panel takes a window; the EX-word panel is only proven with whole frames */
+void HalVideoPresentRect(const USHORT *fb, int x0, int y0, int x1, int y1);
 typedef struct { USHORT Year, Month, Day, Hour, Minute, Second, Milliseconds; } HAL_TIME;
 int HalReadRtc(HAL_TIME *Time);      /* 0: no clock, or it holds nonsense */
 void HalKeyScan(USHORT words[6]);    /* 96-bit matrix image */

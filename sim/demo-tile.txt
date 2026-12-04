@@ -1,0 +1,10 @@
+type wintile
+shot t1-three
+tap 40 320
+shot t2-swap
+tap 100 57
+shot t3-resize
+tap 100 57
+shot t4-restored
+tap 160 320
+shot t5-dialog

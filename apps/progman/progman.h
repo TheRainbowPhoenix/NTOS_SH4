@@ -1,0 +1,9 @@
+#define IDR_MAIN   1
+#define IDD_RUN    2
+#define IDM_RUN    100
+#define IDM_EXIT   101
+#define IDM_SWAP   110
+#define IDM_RESIZE 111
+#define IDM_KEYBD  120
+#define IDM_ABOUT  130
+#define IDC_CMD    200

@@ -102,9 +102,12 @@ NTI = -I neptune/include -I neptune
 NTRT = crt_nt nsys libc_str libc_fmt libc_io libm dos_emul conio graphics softfp
 NTLINK = ./shlink -f exe -e _ntos_entry
 # the Windows client libraries (lib/w32: user32, gdi32, controls, menus) and the WinMain startup
-W32RT = user32 gdi32 ctl menu w32call crt_win
+W32RT = user32 gdi32 ctl menu res w32call crt_win
 W32I = -I neptune/include -I ../sdk/include -I ../lib/w32
-neptune-tools: all
+build/rc: neptune/tc/RC.C
+	@mkdir -p build
+	$(CC) -x c -O1 -o $@ $<
+neptune-tools: all build/rc
 	@mkdir -p build/nt build/tc/BIN build/tc/INCLUDE build/tc/LIB build/tc/EXAMPLES
 	python3 neptune/gen_sys.py neptune/syscalls.def build/nt/nsys.c
 	for m in crt_nt libc_str libc_fmt libc_io libm dos_emul conio graphics; do ./sh4cc $(NTI) neptune/$$m.c -o build/nt/$$m.obj || exit 1; done
@@ -115,19 +118,32 @@ neptune-tools: all
 	./sh4cc $(NTI) asm/asmsh_lite.c -o build/nt/asmsh.obj
 	./sh4cc $(NTI) neptune/tc/TC.C -o build/nt/tc.obj
 	./sh4cc $(NTI) neptune/tc/CC.C -o build/nt/cc.obj
+	./sh4cc $(NTI) neptune/tc/RC.C -o build/nt/rc.obj
 	R="$(patsubst %,build/nt/%.obj,$(filter-out graphics,$(NTRT)))"; \
 	$(NTLINK) -o build/tc/BIN/SH4CC.EXE $$(echo $$R | sed 's/build.nt.softfp.obj//') build/nt/sh4cc.obj && \
 	$(NTLINK) -o build/tc/BIN/SHLINK.EXE $$R build/nt/shlink.obj && \
 	$(NTLINK) -o build/tc/BIN/ASMSH.EXE $$R build/nt/asmsh.obj && \
 	$(NTLINK) -o build/tc/BIN/TC.EXE $$R build/nt/tc.obj && \
-	$(NTLINK) -o build/tc/BIN/CC.EXE $$R build/nt/cc.obj
+	$(NTLINK) -o build/tc/BIN/CC.EXE $$R build/nt/cc.obj && \
+	$(NTLINK) -o build/tc/BIN/RC.EXE $$R build/nt/rc.obj
 	for m in $(W32RT); do ./sh4cc $(W32I) ../lib/w32/$$m.c -o build/nt/$$m.obj || exit 1; done
 	cp neptune/include/*.h build/tc/INCLUDE/
 	cp ../sdk/include/windows.h ../sdk/include/winconst.h ../sdk/include/w32k.h build/tc/INCLUDE/
 	cp $(W32RT:%=build/nt/%.obj) build/tc/LIB/
 	python3 neptune/mkrsp.py build/tc/LIB/WINRT.RSP $(NTRT) $(W32RT)
-	mkdir -p build/tc/EXAMPLES/WIN && cp ../apps/winhello/winhello.c build/tc/EXAMPLES/WIN/
-	./sh4cc $(W32I) ../apps/winhello/winhello.c -o build/nt/winhello.obj && $(NTLINK) -o build/tc/EXAMPLES/WIN/WINHELLO.EXE $(patsubst %,build/nt/%.obj,$(filter-out graphics softfp,$(NTRT))) build/nt/softfp.obj $(W32RT:%=build/nt/%.obj) build/nt/winhello.obj
+	mkdir -p build/tc/EXAMPLES/WIN && cp ../apps/winhello/winhello.c ../apps/winhello/winhello.h ../apps/winhello/winhello.rc ../apps/winhello/winhello.ico build/tc/EXAMPLES/WIN/
+	( cd ../apps/winhello && ../../sh4cc/build/rc winhello.rc -o ../../sh4cc/build/nt/winhelloRC.c )
+	./sh4cc $(W32I) -I ../apps/winhello build/nt/winhelloRC.c -o build/nt/winhelloRC.obj
+	./sh4cc $(W32I) -I ../apps/winhello ../apps/winhello/winhello.c -o build/nt/winhello.obj && $(NTLINK) -o build/tc/EXAMPLES/WIN/WINHELLO.EXE $(patsubst %,build/nt/%.obj,$(filter-out graphics softfp,$(NTRT))) build/nt/softfp.obj $(W32RT:%=build/nt/%.obj) build/nt/winhello.obj build/nt/winhelloRC.obj
+	for a in tc32 progman osk32; do \
+	  RCO=; if [ -f ../apps/$$a/$$a.rc ]; then \
+	    ( cd ../apps/$$a && ../../sh4cc/build/rc $$a.rc -o ../../sh4cc/build/nt/$${a}RC.c ) || exit 1; \
+	    ./sh4cc $(W32I) -I ../apps/$$a build/nt/$${a}RC.c -o build/nt/$${a}RC.obj || exit 1; RCO=build/nt/$${a}RC.obj; fi; \
+	  ./sh4cc $(W32I) -I ../apps/$$a ../apps/$$a/$$a.c -o build/nt/$$a.obj || exit 1; \
+	  U=$$(echo $$a | tr a-z A-Z); \
+	  $(NTLINK) -o build/tc/BIN/$$U.EXE $(patsubst %,build/nt/%.obj,$(filter-out graphics softfp,$(NTRT))) build/nt/softfp.obj $(W32RT:%=build/nt/%.obj) build/nt/$$a.obj $$RCO || exit 1; \
+	done
+	mkdir -p build/tc/EXAMPLES/RC && cp ../apps/tc32/tc32.rc ../apps/tc32/tc32.h build/tc/EXAMPLES/RC/
 	cp $(NTRT:%=build/nt/%.obj) build/tc/LIB/
 	python3 neptune/mkrsp.py build/tc/LIB/NTRT.RSP $(NTRT)
 	cp -r neptune/examples/. build/tc/EXAMPLES/ 2>/dev/null || true

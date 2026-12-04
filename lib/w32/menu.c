@@ -62,7 +62,13 @@ HMENU GetMenu(HWND h) { return (GetWindowLong(h, GWL_STYLE) & WS_CHILD) ? 0 : (H
 static int text_w(HDC dc, const char *s)
 {
     SIZE z;
-    GetTextExtentPoint(dc, s, (int)strlen(s), &z);
+    char b[64];
+    int n = 0;
+    for (; *s && n < 63; s++) {            /* the & prefix is not drawn */
+        if (*s == '&' && s[1]) s++;
+        b[n++] = *s;
+    }
+    GetTextExtentPoint(dc, b, n, &z);
     return z.cx;
 }
 static int item_x(HDC dc, Menu *m, int idx, int x0)
@@ -82,7 +88,7 @@ void w32_draw_menubar(HDC dc, HWND h, const RECT *bar)
     for (i = 0; i < m->n; i++) {
         RECT r;
         r.left = x; r.top = bar->top; r.right = x + text_w(dc, m->it[i].text); r.bottom = bar->bottom;
-        DrawText(dc, m->it[i].text, -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        DrawText(dc, m->it[i].text, -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         x = r.right + 16;
     }
 }
@@ -125,7 +131,7 @@ static UINT popup_loop(HWND owner, Menu *m, int sx, int sy)
             r.left += 4;
             if (it->flags & MF_CHECKED) DrawText(dc, "x", 1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
             r.left += 12;
-            DrawText(dc, it->text, -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            DrawText(dc, it->text, -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         }
         redraw = 0;
         while (!redraw) {

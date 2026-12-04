@@ -1,4 +1,4 @@
-# Neptune OS 0.2.8
+# Neptune OS 0.2.9
 
 A small NT-shaped operating system prototype for SH4A calculators and
 dictionaries: one `NTKRNL.BIN`, loadable `.sys` drivers, `ntdll.dll`,

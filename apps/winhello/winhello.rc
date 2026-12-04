@@ -1,0 +1,25 @@
+#include "winhello.h"
+
+STRINGTABLE BEGIN
+    IDS_TITLE "WinHello"
+    IDS_HELLO "Hello from Neptune!"
+END
+
+IDR_MAIN MENU BEGIN
+    POPUP "&File" BEGIN
+        MENUITEM "&Hello", IDM_HELLO
+        MENUITEM SEPARATOR
+        MENUITEM "E&xit", IDM_EXIT
+    END
+    POPUP "&Help" BEGIN
+        MENUITEM "&About...", IDM_ABOUT
+    END
+END
+
+IDD_ABOUT DIALOG 0, 0, 320, 120 CAPTION "About WinHello" HEIGHT 35 ALIGN CENTER BEGIN
+    LTEXT "Neptune OS 0.2.9", -1, 56, 10, 200, 14
+    LTEXT "GDI, tiled windows, resources", -1, 56, 28, 240, 14
+    DEFPUSHBUTTON "OK", 1, 120, 60, 80, 24
+END
+
+IDI_APP ICON "winhello.ico"

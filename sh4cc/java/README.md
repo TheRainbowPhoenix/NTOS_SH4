@@ -1,7 +1,8 @@
-# sh4java: a Java front end for SH4CC (DRAFT, nothing implemented)
+# SH4JC: a Java front end for SH4CC (DRAFT)
 
-This is a design sketch, written at 0.2.8 so the compiler's structure leaves room for it. There is no Java code
-in the tree yet.
+0.2.9 adds `sh4jc.c`, a working lexer plus declaration scanner (classes, interfaces, fields, methods, constructors;
+bodies skipped by brace matching). Build: `cc -o sh4jc java/sh4jc.c`, run: `sh4jc java/tests/Hello.java`. Nothing is
+lowered to C yet and there is no JVM; the rest of this file is the plan.
 
 ## Where it plugs in
 

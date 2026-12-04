@@ -159,7 +159,21 @@ int MessageBox(HWND owner, LPCSTR text, LPCSTR caption, UINT type);
 HWND GetDlgItem(HWND dlg, int id);
 HWND FindWindow(LPCSTR cls, LPCSTR title);
 HCURSOR LoadCursor(HINSTANCE i, LPCSTR name);
+/* resources (see sh4cc/neptune/tc/RC.C): the compiler writes C tables, rc_init() registers them */
+typedef struct MENUITEMRES { short kind, id, flags; const char *text; const struct MENUITEMRES *sub; } MENUITEMRES;
+typedef struct { const char *cls, *text; short id, x, y, cx, cy; long style; } DLGCTLRES;
+typedef struct { const char *caption; short x, y, cx, cy, height, align, nctl; const DLGCTLRES *ctl; } DLGRES;
+typedef struct { short w, h; const unsigned short *bits; } ICONRES;
+typedef struct { short type, id; const void *data; short n; } RESENTRY;      /* type: 1 menu, 2 dialog, 3 string, 4 icon; the table ends with type 0 */
+void RegisterResources(const RESENTRY *table);
+int LoadString(HINSTANCE inst, UINT id, LPSTR buf, int max);
+HMENU LoadMenu(HINSTANCE inst, LPCSTR name);
 HICON LoadIcon(HINSTANCE i, LPCSTR name);
+BOOL DrawIcon(HDC dc, int x, int y, HICON icon);
+int DialogBox(HINSTANCE inst, LPCSTR name, HWND owner, DLGPROC proc);
+int WinExec(LPCSTR path, UINT show);        /* returns > 31 when the program was started */
+BOOL EndDialog(HWND dlg, int result);
+BOOL EnableChildren(HWND dlg, BOOL enable);
 void SetRect(RECT *r, int l, int t, int rr, int b);
 BOOL PtInRect(const RECT *r, POINT p);
 BOOL IntersectRect(RECT *d, const RECT *a, const RECT *b);
@@ -178,6 +192,19 @@ void ScrollWindow(HWND h, int dx, int dy, const RECT *r, const RECT *clip);
 /* Neptune: the screen mode.  Returns the current policy (0: Windows 3.1 style, 1: phone style) */
 int SetWindowPolicy(int policy);
 int RotateDisplay(void);
+/* tiled window manager: TILE_SWAP exchanges the two cells, TILE_RESIZE toggles the active window between a cell and the whole screen */
+#define TILE_SWAP 1
+#define TILE_RESIZE 2
+int TileCommand(int cmd);
+/* the on-screen keyboard process: PostKey sends a key to the focused window, ReserveWorkArea keeps the bottom free for it */
+int PostKey(UINT vk, UINT ch);
+int ReserveWorkArea(int px);
+/* dialog placement, after the original GUIDialog: heights 25/35/55/60/75/95 (percent) and an alignment */
+#define DLG_TOP 0
+#define DLG_CENTER 1
+#define DLG_BOTTOM 2
+void DialogRect(RECT *r, int heightPct, int align);
+BOOL PlaceDialog(HWND dlg, int heightPct, int align);
 
 /* ---- gdi32 ---- */
 HGDIOBJ GetStockObject(int i);

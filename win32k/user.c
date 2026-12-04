@@ -26,6 +26,7 @@ static int idx_of(HND h)
 }
 static Wnd *W(HND h) { int i = idx_of(h); return i == NONE ? 0 : &wnd[i]; }
 int w32_menu_of(const Wnd *w) { return !(w->style & WS_CHILD) && w->id != 0; }
+static void tile_swap(void);
 static int is_child(const Wnd *w) { return (w->style & WS_CHILD) != 0; }
 
 /* ------------------------------------------------------------------ queues */
@@ -449,6 +450,7 @@ static void post_system_command(unsigned cmd)
 }
 static void route_key(unsigned v)
 {
+    if (v == NKEY_SWAP && wm == &wm_tile) { tile_swap(); return; }
     if (v == NKEY_SWAP) {         /* cycle the top-level windows (Alt+Esc) */
         int cur = idx_of(active_h), best = NONE;
         for (int i = wnd[DESKTOP].child; i != NONE; i = wnd[i].next)
@@ -499,7 +501,7 @@ static void route_mouse(int type, int x, int y)
     Queue *q = queue_of(w->tid, 0);
     if (type == CON_EVENT_MOUSE_DOWN) {
         int top = top_level_of(target_i);
-        if (top != NONE && hwnd_of(top) != active_h && !(wnd[top].style & WS_DISABLED) && idx_of(cap) == NONE) {
+        if (top != NONE && hwnd_of(top) != active_h && !(wnd[top].style & WS_DISABLED) && !(wnd[top].exstyle & WS_EX_NOACTIVATE) && idx_of(cap) == NONE) {
             bring_to_top(top);
             set_active(top, 1);
             if (target_i == top || hit != HTCLIENT) set_focus(0, 0);
@@ -590,6 +592,7 @@ static int get_message(W32_MSG *out, HND filter, unsigned lo, unsigned hi, int w
                 }
             } else if (t->due - now < nearest) nearest = t->due - now;
         }
+        flush_dirty();                        /* about to idle: present what was drawn, once */
         if (!wait) return 2;
         /* sleep a little (input is polled) or until a post wakes the queue */
         unsigned slice = 3;
@@ -598,6 +601,144 @@ static int get_message(W32_MSG *out, HND filter, unsigned lo, unsigned hi, int w
         KeWaitForSingleObject(&q->ev, slice);
         KeWaitForSingleObject(&big_lock, ~0u);
     }
+}
+
+
+/* ------------------------------------------------------------------ the tiled policy
+ * Each application window (not a popup) has a slot: 0 and 1 are the two cells, 2 is the whole screen,
+ * 3 means "running in the background" (it keeps its state, it just is not shown). */
+static int tileable(int i) { return wm == &wm_tile && i != NONE && i != DESKTOP && !is_child(&wnd[i]) && !(wnd[i].style & WS_POPUP) && wnd[i].parent == DESKTOP; }
+static unsigned bg_counter;
+static void tile_cell(int slot, W32_RECT *r)
+{
+    int W = HalGetBoard()->Width, H = HalGetBoard()->Height - w32_reserved_bottom;
+    if (slot == 2) { *r = (W32_RECT){ 0, 0, W, H }; return; }
+    if (H >= W) *r = slot == 0 ? (W32_RECT){ 0, 0, W, H / 2 } : (W32_RECT){ 0, H / 2, W, H };     /* portrait: top, bottom */
+    else *r = slot == 0 ? (W32_RECT){ 0, 0, W / 2, H } : (W32_RECT){ W / 2, 0, W, H };            /* landscape: left, right */
+}
+static void tile_set_slot(int i, int slot)
+{
+    Wnd *w = &wnd[i];
+    if (slot == 3) { if (w->slot != 3) w->bgseq = ++bg_counter; }
+    w->slot = (UCHAR)slot;
+}
+/* make the windows' rectangles agree with their slots, repainting only what changed */
+static void tile_apply(void)
+{
+    for (int i = wnd[DESKTOP].child; i != NONE; i = wnd[i].next) {
+        Wnd *w = &wnd[i];
+        if (!tileable(i) || !(w->style & WS_VISIBLE)) continue;
+        W32_RECT old = w->rect, r, all;
+        int was_bg = w->zoom == 1;
+        if (w->slot == 3) {
+            if (!was_bg) { w->zoom = 1; expose(&old); }
+            continue;
+        }
+        tile_cell(w->slot, &r);
+        w->zoom = w->slot == 2 ? 2 : 0;
+        int moved = r.left != old.left || r.top != old.top || r.right != old.right || r.bottom != old.bottom;
+        if (moved) {
+            set_rect(i, &r);                  /* moves the children with it; the program re-lays them out on WM_SIZE */
+            post_to_window(hwnd_of(i), WM_SIZE, w->zoom == 2 ? SIZE_MAXIMIZED : SIZE_RESTORED,
+                           (unsigned)((w->client.right - w->client.left) & 0xFFFF) | (unsigned)(w->client.bottom - w->client.top) << 16);
+            rect_union(&all, &old, &r);
+            if (was_bg) all = r;
+            expose(&all);
+        } else if (was_bg) expose(&r);
+    }
+}
+static int tile_shown(int skip, int *list)
+{
+    int n = 0;
+    for (int i = wnd[DESKTOP].child; i != NONE; i = wnd[i].next)
+        if (i != skip && tileable(i) && (wnd[i].style & WS_VISIBLE) && wnd[i].slot != 3) list[n++] = i;
+    return n;
+}
+static int tile_latest_background(int skip)
+{
+    int best = NONE;
+    for (int i = wnd[DESKTOP].child; i != NONE; i = wnd[i].next)
+        if (i != skip && tileable(i) && (wnd[i].style & WS_VISIBLE) && wnd[i].slot == 3 && (best == NONE || wnd[i].bgseq > wnd[best].bgseq)) best = i;
+    return best;
+}
+/* a window has just become visible */
+static void tile_show(int i)
+{
+    int sh[MAX_WND];
+    int n = tile_shown(i, sh);
+    if (n == 0) tile_set_slot(i, 2);
+    else if (n == 1) {
+        if (wnd[sh[0]].slot == 2) tile_set_slot(sh[0], 0);
+        tile_set_slot(i, wnd[sh[0]].slot == 0 ? 1 : 0);
+    } else {                      /* both cells busy: the new window takes the active one's place */
+        int a = idx_of(active_h), victim = sh[0];
+        for (int k = 0; k < n; k++) if (sh[k] == a) victim = a;
+        tile_set_slot(i, wnd[victim].slot);
+        tile_set_slot(victim, 3);
+    }
+    tile_apply();
+}
+/* a window went away (closed or hidden) */
+static void tile_removed(void)
+{
+    int sh[MAX_WND];
+    int n = tile_shown(NONE, sh);
+    if (n == 0) { int b = tile_latest_background(NONE); if (b != NONE) tile_set_slot(b, 2); }
+    else if (n == 1) {
+        int b = tile_latest_background(NONE);
+        if (b != NONE && wnd[sh[0]].slot != 2) tile_set_slot(b, wnd[sh[0]].slot == 0 ? 1 : 0);
+        else tile_set_slot(sh[0], 2);
+    }
+    tile_apply();
+    if (active_h == 0) { int a = next_active_candidate(); if (a != NONE) set_active(a, 1); }
+}
+/* Resize: one cell <-> the whole screen */
+static void tile_toggle_full(int i)
+{
+    int sh[MAX_WND];
+    Wnd *w = &wnd[i];
+    if (w->slot == 2) {
+        int b = tile_latest_background(i);
+        if (b == NONE) return;
+        tile_set_slot(i, 0);
+        tile_set_slot(b, 1);
+    } else {
+        int n = tile_shown(i, sh);
+        for (int k = 0; k < n; k++) tile_set_slot(sh[k], 3);
+        tile_set_slot(i, 2);
+    }
+    tile_apply();
+}
+/* Swap: exchange the two cells; with a single full window, bring the next background one forward */
+static void tile_swap(void)
+{
+    int sh[MAX_WND];
+    int n = tile_shown(NONE, sh);
+    if (n == 2) {
+        int s0 = wnd[sh[0]].slot;
+        tile_set_slot(sh[0], wnd[sh[1]].slot);
+        tile_set_slot(sh[1], s0);
+    } else if (n == 1) {
+        int b = tile_latest_background(NONE);
+        if (b == NONE) return;
+        int s = wnd[sh[0]].slot;
+        tile_set_slot(sh[0], 3);
+        tile_set_slot(b, s);
+    } else return;
+    tile_apply();
+    int f = tile_shown(NONE, sh) ? sh[0] : NONE;
+    (void)f;
+}
+int w32_tile_arrange(void)
+{
+    int n = 0;
+    for (int i = wnd[DESKTOP].child; i != NONE; i = wnd[i].next)
+        if (tileable(i) && (wnd[i].style & WS_VISIBLE)) { wnd[i].slot = 3; wnd[i].zoom = 1; n++; }
+    int sh[MAX_WND];
+    for (int i = wnd[DESKTOP].child; i != NONE; i = wnd[i].next)
+        if (tileable(i) && (wnd[i].style & WS_VISIBLE)) { wnd[i].zoom = 0; tile_show(i); }
+    (void)sh; (void)n;
+    return 1;
 }
 
 /* ------------------------------------------------------------------ the USER services */
@@ -656,7 +797,9 @@ static W32_RES user_service(unsigned svc, W32_ARG *a, int *handled)
         int was_visible = visible_chain(i);
         int top = top_level_of(i) == i;
         HND h = hwnd_of(i);
+        int tiled_gone = tileable(i);
         destroy_tree(i);
+        if (tiled_gone) { if (was_visible) expose(&r); was_visible = 0; if (active_h == hwnd_of(i)) active_h = 0; tile_removed(); }
         if (top && active_h == 0) { int n = next_active_candidate(); if (n != NONE) set_active(n, 1); }
         (void)h;
         if (was_visible) expose(&r);
@@ -669,8 +812,20 @@ static W32_RES user_service(unsigned svc, W32_ARG *a, int *handled)
         int prev = (w->style & WS_VISIBLE) != 0, changed = 0, cmd = (int)a[1];
         W32_RECT old = w->rect;
         if (cmd == SW_HIDE) {
-            if (prev) { w->style &= ~(unsigned)WS_VISIBLE; expose(&old); if (active_h == hwnd_of(i)) { active_h = 0; int n = next_active_candidate(); if (n != NONE) set_active(n, 1); } }
+            if (prev) {
+                int tiled = tileable(i);
+                w->style &= ~(unsigned)WS_VISIBLE; expose(&old);
+                if (active_h == hwnd_of(i)) { active_h = 0; int n = next_active_candidate(); if (n != NONE) set_active(n, 1); }
+                if (tiled) tile_removed();
+            }
             return prev;
+        }
+        if (tileable(i)) {                    /* tiled policy: slots decide everything */
+            if (!prev) { w->style |= WS_VISIBLE; tile_show(i); }
+            if (cmd == SW_MAXIMIZE || cmd == SW_SHOWMAXIMIZED) { if (w->slot != 2) tile_toggle_full(i); }
+            else if (cmd == SW_RESTORE && w->slot == 2) tile_toggle_full(i);
+            if (cmd != SW_SHOWNA && cmd != SW_SHOWNOACTIVATE && w->slot != 3 && hwnd_of(i) != active_h) set_active(i, 0);
+            return prev | 2 | 4;
         }
         if (cmd == SW_MAXIMIZE || cmd == SW_SHOWMAXIMIZED) {
             if (w->zoom != 2 && !is_child(w) && (w->style & WS_MAXIMIZEBOX || wm == &wm_phone)) {
@@ -854,6 +1009,11 @@ static W32_RES user_service(unsigned svc, W32_ARG *a, int *handled)
         d->has_app = 1;
         rgn_set(&d->app, t.left, t.top, t.right, t.bottom);
         dc_reclip(d);
+        if (w->erase)                    /* the background is about to be erased under the children: they must repaint */
+            for (int c = w->child; c != NONE; c = wnd[c].next) {
+                W32_RECT u;
+                if ((wnd[c].style & WS_VISIBLE) && rect_intersect(&u, &t, &wnd[c].rect)) invalidate_tree(c, &u);
+            }
         ps->Hdc = h;
         ps->Erase = w->erase;
         ps->Paint = (W32_RECT){ t.left - w->client.left, t.top - w->client.top, t.right - w->client.left, t.bottom - w->client.top };
@@ -991,8 +1151,8 @@ static W32_RES user_service(unsigned svc, W32_ARG *a, int *handled)
     case W32_GetKeyState: return 0;
     case W32_GetTickCount: return (int)(KeQueryTickCount() * TICK_MS);
     case W32_SetDisplayMode: {           /* policy */
-        const WmPolicy *p = a[0] == W32_POLICY_PHONE ? &wm_phone : &wm_win31;
-        int old = wm == &wm_phone ? W32_POLICY_PHONE : W32_POLICY_WIN31;
+        const WmPolicy *p = a[0] == W32_POLICY_PHONE ? &wm_phone : a[0] == W32_POLICY_TILE ? &wm_tile : &wm_win31;
+        int old = wm == &wm_phone ? W32_POLICY_PHONE : wm == &wm_tile ? W32_POLICY_TILE : W32_POLICY_WIN31;
         wm = p;
         metrics_refresh();
         for (int i = 1; i < MAX_WND; i++) if (wnd[i].used) wm->calc_client(&wnd[i]);
@@ -1004,6 +1164,35 @@ static W32_RES user_service(unsigned svc, W32_ARG *a, int *handled)
     case W32_WindowThread: { Wnd *w = W(a[0]); return w ? (int)w->tid : 0; }
     case W32_GetCurrentThread: return (int)PsGetCurrentThreadId();
     case W32_GetDesktopWindow: return (int)hwnd_of(DESKTOP);
+    case W32_PostKey: {                  /* vk, char: a key press for the window that has the focus (the on-screen keyboard) */
+        HND target;
+        focus_target(&target);
+        Wnd *w = W(target);
+        if (!w) return 0;
+        Queue *q = queue_of(w->tid, 0);
+        queue_post(q, target, WM_KEYDOWN, (unsigned)a[0], 1, 0, 0);
+        if (a[1]) queue_post(q, target, WM_CHAR, (unsigned)a[1], 1, 0, 0);
+        queue_post(q, target, WM_KEYUP, (unsigned)a[0], 0xC0000001, 0, 0);
+        return 1;
+    }
+    case W32_ReserveWorkArea: {          /* pixels at the bottom: the tiles shrink to the rest */
+        int px = (int)a[0];
+        if (px < 0) px = 0;
+        if (px > HalGetBoard()->Height / 2) px = HalGetBoard()->Height / 2;
+        if (px == w32_reserved_bottom) return px;
+        w32_reserved_bottom = px;
+        metrics_refresh();
+        if (wm == &wm_tile) tile_apply();
+        { W32_RECT all = { 0, HalGetBoard()->Height - (px > 0 ? px : 1) - 1, HalGetBoard()->Width, HalGetBoard()->Height }; expose(&all); }
+        return px;
+    }
+    case W32_TileCommand: {              /* 1 swap, 2 resize the active window */
+        if (wm != &wm_tile) return 0;
+        if (a[0] == 1) { tile_swap(); return 1; }
+        int ai = idx_of(active_h);
+        if (a[0] == 2 && tileable(ai)) { tile_toggle_full(ai); return 1; }
+        return 0;
+    }
     case W32_SetCursorPos: return 1;
     case W32_MapPoint: return 0;
     }

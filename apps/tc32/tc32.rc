@@ -1,0 +1,44 @@
+#include "tc32.h"
+
+IDR_MAIN MENU BEGIN
+    POPUP "&File" BEGIN
+        MENUITEM "&New", IDM_NEW
+        MENUITEM "&Open...", IDM_OPEN
+        MENUITEM "&Save", IDM_SAVE
+        MENUITEM "Save &as...", IDM_SAVEAS
+        MENUITEM SEPARATOR
+        MENUITEM "E&xit", IDM_EXIT
+    END
+    POPUP "&Edit" BEGIN
+        MENUITEM "Cu&t", IDM_CUT
+        MENUITEM "&Copy", IDM_COPY
+        MENUITEM "&Paste", IDM_PASTE
+        MENUITEM "Select &all", IDM_SELALL
+    END
+    POPUP "&Search" BEGIN
+        MENUITEM "&Find...", IDM_FIND
+        MENUITEM "Find &next", IDM_FINDNEXT
+        MENUITEM "&Go to line...", IDM_GOTO
+    END
+    POPUP "&Compile" BEGIN
+        MENUITEM "&Compile", IDM_COMPILE
+        MENUITEM "&Make", IDM_MAKE
+        MENUITEM "&Run", IDM_RUN
+    END
+    POPUP "&Window" BEGIN
+        MENUITEM "&Swap", IDM_SWAP
+        MENUITEM "&Resize", IDM_RESIZE
+        MENUITEM "&Keyboard", IDM_KEYBD
+    END
+    POPUP "&Help" BEGIN
+        MENUITEM "&About", IDM_ABOUT
+    END
+END
+
+IDD_PROMPT DIALOG 0, 0, 320, 110 CAPTION "TC32" HEIGHT 35 ALIGN TOP BEGIN
+    LTEXT "", IDC_LABEL, 8, 6, 290, 14
+    EDITTEXT IDC_TEXT, 8, 24, 290, 20
+    DEFPUSHBUTTON "OK", 1, 8, 60, 80, 26
+    PUSHBUTTON "Cancel", 2, 100, 60, 80, 26
+    PUSHBUTTON "Next", IDC_NEXT, 192, 60, 80, 26
+END

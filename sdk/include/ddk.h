@@ -96,6 +96,7 @@ USHORT *InbvFrameBuffer(void);
 void InbvDrawText(int x, int y, const char *Text, USHORT Fg, USHORT Bg);
 void InbvFillRect(int x, int y, int w, int h, USHORT Color);
 void InbvFlush(int y0, int y1);
+void InbvFlushRect(int x0, int y0, int x1, int y1);
 void InbvSetBottomReserve(int Pixels);         /* keeps the console above a keyboard */
 typedef struct { int Columns, Rows, CursorX, CursorY, Attribute, FontHeight; } INBV_INFO;
 void InbvGetInfo(INBV_INFO *Info);

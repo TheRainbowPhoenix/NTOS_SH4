@@ -70,7 +70,7 @@ enum {
     W32_GetClassLong, W32_SetTimer, W32_KillTimer, W32_ClientToScreen, W32_ScreenToClient,
     W32_WindowFromPoint, W32_GetSystemMetrics, W32_GetWindowInfo, W32_HitTest, W32_ScrollWindow,
     W32_GetKeyState, W32_GetTickCount, W32_SetDisplayMode, W32_WindowThread, W32_GetCurrentThread,
-    W32_GetDesktopWindow, W32_BringToTop, W32_SetCursorPos, W32_MapPoint,
+    W32_GetDesktopWindow, W32_BringToTop, W32_SetCursorPos, W32_MapPoint, W32_TileCommand, W32_DrawBits, W32_GetCharWidths, W32_PostKey, W32_ReserveWorkArea,
     W32_Count
 };
 
@@ -83,4 +83,4 @@ enum {
     SMX_COUNT
 };
 /* what the window manager policy decides for a window (see win32k/wm.h) */
-enum { W32_POLICY_WIN31, W32_POLICY_PHONE };
+enum { W32_POLICY_WIN31, W32_POLICY_PHONE, W32_POLICY_TILE };

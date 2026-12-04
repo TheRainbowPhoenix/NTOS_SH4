@@ -48,6 +48,18 @@ void HalVideoPresent(const USHORT *fb, int y0, int y1)
     memcpy(shadow + y0 * w, fb + y0 * w, (size_t)(y1 - y0) * w * 2);
 }
 
+unsigned long SimPresentedPixels;
+void HalVideoPresentRect(const USHORT *fb, int x0, int y0, int x1, int y1)
+{
+    int w = HalBoard->Width;
+    if (x1 > w) x1 = w;
+    if (y1 > HalBoard->Height) y1 = HalBoard->Height;
+    if (x1 <= x0 || y1 <= y0) return;
+    if (!shadow) shadow = calloc((size_t)w * HalBoard->Height, 2);
+    for (int y = y0; y < y1; y++) memcpy(shadow + y * w + x0, fb + y * w + x0, (size_t)(x1 - x0) * 2);
+    SimPresentedPixels += (unsigned long)(x1 - x0) * (y1 - y0);
+}
+
 struct start { void (*entry)(void *, void *); void *a, *b; };
 static void trampoline(unsigned hi, unsigned lo)
 {

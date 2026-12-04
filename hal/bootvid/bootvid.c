@@ -40,6 +40,10 @@ void InbvFlush(int y0, int y1)
     if (y1 > height) y1 = height;
     if (y1 > y0) HalVideoPresent(fb, y0, y1);
 }
+void InbvFlushRect(int x0, int y0, int x1, int y1)
+{
+    HalVideoPresentRect(fb, x0, y0, x1, y1);
+}
 void InbvFillRect(int x, int y, int w, int h, USHORT color)
 {
     for (int j = y; j < y + h; j++)

@@ -1,0 +1,25 @@
+#define IDR_MAIN     1
+#define IDD_PROMPT   2
+#define IDC_LABEL    300
+#define IDC_TEXT     301
+#define IDC_NEXT     302
+
+#define IDM_NEW      100
+#define IDM_OPEN     101
+#define IDM_SAVE     102
+#define IDM_SAVEAS   103
+#define IDM_EXIT     104
+#define IDM_CUT      110
+#define IDM_COPY     111
+#define IDM_PASTE    112
+#define IDM_SELALL   113
+#define IDM_FIND     120
+#define IDM_FINDNEXT 121
+#define IDM_GOTO     122
+#define IDM_COMPILE  130
+#define IDM_MAKE     131
+#define IDM_RUN      132
+#define IDM_SWAP     140
+#define IDM_RESIZE   141
+#define IDM_KEYBD    142
+#define IDM_ABOUT    150

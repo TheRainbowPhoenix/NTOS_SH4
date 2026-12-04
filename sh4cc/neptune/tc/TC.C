@@ -1265,6 +1265,45 @@ static int run_tool(char *exe, char **argv)
     status = spawnv(P_WAIT, exe, argv);
     return status;
 }
+/* resource file names: 8.3, first six letters of the program name then RC (WINHELLO -> WINHERC.C) */
+static void rc_name(char *dst, char *ext)
+{
+    int i, base = 0, dot = -1;
+    strcpy(dst, path);
+    for (i = 0; dst[i]; i++) {
+        if (dst[i] == '\\' || dst[i] == '/') { base = i + 1; dot = -1; }
+        else if (dst[i] == '.') dot = i;
+    }
+    if (dot < 0) dot = i;
+    if (dot - base > 6) dot = base + 6;
+    dst[dot] = 0;
+    strcat(dst, "RC");
+    strcat(dst, ext);
+}
+static int compile_resources(char *obj, int *have)
+{
+    char rcsrc[NAME_MAX], rcc[NAME_MAX];
+    char *a[6];
+    FILE *f;
+    int status;
+    *have = 0;
+    with_ext(rcsrc, ".RC");
+    f = fopen(rcsrc, "rb");
+    if (!f)
+        return 0;
+    fclose(f);
+    rc_name(rcc, ".C");
+    rc_name(obj, ".OBJ");
+    a[0] = "rc"; a[1] = rcsrc; a[2] = "-o"; a[3] = rcc; a[4] = 0;
+    status = spawnv(P_WAIT, "\\TC\\BIN\\RC.EXE", a);
+    if (status != 0)
+        return status;
+    a[0] = "sh4cc"; a[1] = rcc; a[2] = "-o"; a[3] = obj; a[4] = 0;
+    status = spawnv(P_WAIT, "\\TC\\BIN\\SH4CC.EXE", a);
+    if (status == 0)
+        *have = 1;
+    return status;
+}
 static int compile_source(void)
 {
     char obj[NAME_MAX];
@@ -1290,6 +1329,11 @@ static int compile_source(void)
     argv[6] = 0;
     remove(err);
     status = run_tool("\\TC\\BIN\\SH4CC.EXE", argv);
+    if (status == 0) {
+        char robj[NAME_MAX];
+        int have;
+        status = compile_resources(robj, &have);
+    }
     status_text[0] = 0;
     if (status != 0) {
         add_message("Compile failed:", 0);
@@ -1303,26 +1347,50 @@ static int compile_source(void)
     strcpy(status_text, "Compile: no errors.");
     return 1;
 }
+/* A program that defines WinMain is a GUI program: it links the Windows runtime (WINRT.RSP), which brings
+ * the _main shim that calls WinMain; everything else links the console runtime. */
+static int source_is_gui(char *file)
+{
+    char line[200];
+    FILE *f = fopen(file, "r");
+    int gui = 0;
+    if (!f)
+        return 0;
+    while (!gui && fgets(line, sizeof line, f))
+        if (strstr(line, "WinMain") || strstr(line, "windows.h"))
+            gui = 1;
+    fclose(f);
+    return gui;
+}
 static int link_program(void)
 {
     char obj[NAME_MAX], exe[NAME_MAX];
     char err[NAME_MAX + 16];
     char *argv[12];
-    int status;
+    char robj[NAME_MAX];
+    int status, n, have;
+    FILE *rf;
     with_ext(obj, ".OBJ");
     with_ext(exe, ".EXE");
+    with_ext(robj, ".RC");
+    rf = fopen(robj, "rb");
+    have = rf != 0;
+    if (rf) fclose(rf);
+    rc_name(robj, ".OBJ");
     strcpy(err, work);
     strcat(err, "TCERR.TXT");
     sprintf(status_text, "Linking %s ...", exe);
     redraw();
     argv[0] = "shlink";
-    argv[1] = "@\\TC\\LIB\\NTRT.RSP";
+    argv[1] = source_is_gui(path) ? "@\\TC\\LIB\\WINRT.RSP" : "@\\TC\\LIB\\NTRT.RSP";
     argv[2] = "-o";
     argv[3] = exe;
     argv[4] = obj;
-    argv[5] = "-E";
-    argv[6] = err;
-    argv[7] = 0;
+    n = 5;
+    if (have) argv[n++] = robj;
+    argv[n++] = "-E";
+    argv[n++] = err;
+    argv[n] = 0;
     remove(err);
     status = run_tool("\\TC\\BIN\\SHLINK.EXE", argv);
     status_text[0] = 0;

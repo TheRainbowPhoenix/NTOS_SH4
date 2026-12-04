@@ -5,13 +5,14 @@
  * Metrics follow the screen: portrait ClassPad, landscape EX-word, whatever comes next. */
 #include "w32.h"
 
+int w32_reserved_bottom;
 static int work_h(void)
 {
     INBV_INFO i;
     InbvGetInfo(&i);
     int h = i.Rows * i.FontHeight;
     int full = HalGetBoard()->Height;
-    return h > 0 && h <= full ? h : full;
+    return (h > 0 && h <= full ? h : full) - w32_reserved_bottom;
 }
 static int is_small(void)
 {
@@ -29,6 +30,7 @@ static int m_thick(void) { return is_small() ? 3 : 4; }
 static int frame_of(const Wnd *w)
 {
     if (w->style & WS_CHILD) return (w->style & WS_BORDER) ? 1 : 0;
+    if (wm == &wm_tile && !(w->style & WS_POPUP)) return 1;     /* tiled windows: a hairline, nothing to grab */
     if (w->style & WS_THICKFRAME) return m_thick();
     if (w->style & WS_DLGFRAME) return M_DLG;
     if (w->style & WS_BORDER) return 1;
@@ -187,4 +189,36 @@ static int ph_hit(Wnd *w, int sx, int sy)
 static void ph_zoom(Wnd *w, W32_RECT *r) { *r = (W32_RECT){ 0, 0, HalGetBoard()->Width, work_h() }; }
 extern int w32_phone_arrange(void);
 const WmPolicy wm_phone = { "Phone", ph_metrics, ph_place, ph_calc_client, ph_layout, ph_hit, 0, 0, ph_zoom, w32_phone_arrange };
-const WmPolicy *wm = &wm_win31;
+
+/* ---- tiled: the ClassPad / EX-word way ----
+ * The screen is a grid (1x2 on a portrait panel, 2x1 on a landscape one) and every application window is
+ * one cell, or the whole screen.  Nothing is dragged or sized by hand.  Only dialogs and message boxes (popups)
+ * float, placed by height (a percentage of the screen) and alignment, like the original GUIDialog. */
+static int tl_dialog(const Wnd *w) { return (w->style & WS_POPUP) != 0; }
+static void tl_place(Wnd *w, int index, int *x, int *y, int *cx, int *cy)
+{
+    if (tl_dialog(w)) { w31_place(w, index, x, y, cx, cy); return; }
+    *x = 0; *y = 0; *cx = HalGetBoard()->Width; *cy = work_h();
+}
+static void tl_layout(Wnd *w, W32_NCINFO *n)
+{
+    w31_layout(w, n);
+    n->CanMove = n->CanSize = 0;
+    n->MinBox = (W32_RECT){ 0, 0, 0, 0 };
+    if (tl_dialog(w)) n->MaxBox = (W32_RECT){ 0, 0, 0, 0 };
+}
+static void tl_calc_client(Wnd *w)
+{
+    W32_NCINFO n;
+    tl_layout(w, &n);
+    w->client = (W32_RECT){ w->rect.left + n.Client.left, w->rect.top + n.Client.top, w->rect.left + n.Client.right, w->rect.top + n.Client.bottom };
+}
+static int tl_hit(Wnd *w, int sx, int sy)
+{
+    int h = w31_hit(w, sx, sy);
+    return (h >= HTLEFT && h <= HTBOTTOMRIGHT) ? HTBORDER : h;
+}
+static void tl_zoom(Wnd *w, W32_RECT *r) { *r = (W32_RECT){ 0, 0, HalGetBoard()->Width, work_h() }; }
+extern int w32_tile_arrange(void);
+const WmPolicy wm_tile = { "Tiled", w31_metrics, tl_place, tl_calc_client, tl_layout, tl_hit, 0, 0, tl_zoom, w32_tile_arrange };
+const WmPolicy *wm = &wm_tile;

@@ -1,4 +1,4 @@
-# Neptune GUI base (0.2.8)
+# Neptune GUI base (0.2.9)
 
 A Windows 3.1-looking user interface on the NT-like kernel, split the way NT splits it, but small. Everything
 here compiles for the SH4 and for the host simulator; **only the host simulator was looked at** (screenshots

@@ -38,7 +38,7 @@ static NTSTATUS w32_control(PDEVICE_OBJECT dev, PIRP irp)
         w32_started = 0;
         InbvSetGraphics(0);
     }
-    flush_dirty();
+    flush_if_old();
     KeSetEvent(&big_lock);
     return IoCompleteRequest(irp, STATUS_SUCCESS, sizeof(W32_CALL));
 }

@@ -96,6 +96,23 @@ void HalVideoPresent(const USHORT *fb, int y0, int y1)
     }
 }
 
+void HalVideoPresentRect(const USHORT *fb, int x0, int y0, int x1, int y1)
+{
+    int w = HalBoard->Width;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > w) x1 = w;
+    if (y1 > HalBoard->Height) y1 = HalBoard->Height;
+    if (x1 <= x0 || y1 <= y0) return;
+    if (HalBoard->Lcd == LCD_CP400) {
+        int c = cp400_column();
+        window((USHORT)(c + x0), (USHORT)(c + x1 - 1), (USHORT)y0, (USHORT)(y1 - 1));
+        for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++) LCD_DATA = fb[y * w + x];
+    } else
+        HalVideoPresent(fb, 0, HalBoard->Height);
+}
+
 /* ---- KEYSC: 96-bit key image ---- */
 #define KEYSC 0xA44B0000u
 void HalKeyScan(USHORT words[6])

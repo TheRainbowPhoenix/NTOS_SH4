@@ -97,6 +97,7 @@
 #define WS_CHILDWINDOW WS_CHILD
 #define WS_EX_DLGMODALFRAME 0x00000001L
 #define WS_EX_TOPMOST 0x00000008L
+#define WS_EX_NOACTIVATE 0x08000000L          /* clicking it does not activate it or take the focus (the on-screen keyboard) */
 #define CW_USEDEFAULT ((int)0x8000)
 /* class styles */
 #define CS_VREDRAW 0x0001

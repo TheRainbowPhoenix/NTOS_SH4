@@ -22,7 +22,6 @@ int GetSystemMetrics(int i) { return (int)CALL1(W32_GetSystemMetrics, i); }
 DWORD GetTickCount(void) { return (DWORD)CALL0(W32_GetTickCount); }
 int GetKeyState(int vk) { return (int)CALL1(W32_GetKeyState, vk); }
 HCURSOR LoadCursor(HINSTANCE i, LPCSTR n) { return 1; }
-HICON LoadIcon(HINSTANCE i, LPCSTR n) { return 1; }
 
 static void init(void)
 {
@@ -291,6 +290,23 @@ void AdjustWindowRect(RECT *r, DWORD style, BOOL menu)
 }
 int SetWindowPolicy(int policy) { return (int)CALL1(W32_SetDisplayMode, policy); }
 int RotateDisplay(void) { return 0; }
+int PostKey(UINT vk, UINT ch) { return (int)CALL2(W32_PostKey, vk, ch); }
+int ReserveWorkArea(int px) { return (int)CALL1(W32_ReserveWorkArea, px); }
+int TileCommand(int cmd) { return (int)CALL1(W32_TileCommand, cmd); }
+/* Dialogs break the tiling.  Like the original GUIDialog: a height (percent of the screen: 25, 35, 55, 60, 75, 95;
+ * the pixel height is screen_height * pct / 100 - 6) and a vertical alignment, always the full width. */
+void DialogRect(RECT *r, int heightPct, int align)
+{
+    int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
+    int h = sh * heightPct / 100 - 6;
+    r->left = 0; r->right = sw; r->top = align == DLG_TOP ? 0 : align == DLG_BOTTOM ? sh - h : (sh - h) / 2; r->bottom = r->top + h;
+}
+BOOL PlaceDialog(HWND dlg, int heightPct, int align)
+{
+    RECT r;
+    DialogRect(&r, heightPct, align);
+    return SetWindowPos(dlg, 0, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+}
 
 /* ------------------------------------------------------------------ the message loop */
 static void to_msg(MSG *m, const W32_MSG *k)
@@ -372,6 +388,8 @@ void w32_nc_paint(HWND h)
     if (f == 0 && n.Caption.right == 0 && !n.HasMenu && !n.VScroll.right && !n.HScroll.right) return;
     dc = GetWindowDC(h);
     if (!dc) return;
+    /* the non-client area never touches the client (it would erase it and its children, and cost a repaint) */
+    ExcludeClipRect(dc, n.Client.left, n.Client.top, n.Client.right, n.Client.bottom);
     active = n.Active;
     /* frame */
     r.left = n.Window.left; r.top = n.Window.top; r.right = n.Window.right; r.bottom = n.Window.bottom;
@@ -602,9 +620,6 @@ static LRESULT msgbox_proc(HWND h, UINT msg, WPARAM w, LPARAM l)
         if (!msgbox_result) msgbox_result = IDCANCEL;
         DestroyWindow(h);
         return 0;
-    case WM_DESTROY:
-        PostQuitMessage(0);
-        return 0;
     }
     return DefWindowProc(h, msg, w, l);
 }
@@ -651,10 +666,11 @@ int MessageBox(HWND owner, LPCSTR text, LPCSTR caption, UINT type)
     if (cw < total) cw = total;
     cw += 20;
     ch = 8 + (tr.bottom - tr.top) + 14 + bh + 8;
-    W = cw + 2 * GetSystemMetrics(SM_CXDLGFRAME);
+    W = sw;                                   /* dialogs span the screen width (GUIDialog) */
+    cw = W - 2 * GetSystemMetrics(SM_CXDLGFRAME);
     H = ch + 2 * GetSystemMetrics(SM_CYDLGFRAME) + GetSystemMetrics(SM_CYCAPTION);
     msgbox_result = 0;
-    h = CreateWindowEx(WS_EX_DLGMODALFRAME, "NeptuneMsgBox", caption ? caption : "", WS_POPUP | WS_CAPTION | WS_SYSMENU, (sw - W) / 2, (sh - H) / 3, W, H, 0, 0, 0, 0);   /* owner is not parent: a popup lives on the desktop */
+    h = CreateWindowEx(WS_EX_DLGMODALFRAME, "NeptuneMsgBox", caption ? caption : "", WS_POPUP | WS_CAPTION | WS_SYSMENU, 0, (sh - H) / 2, W, H, 0, 0, 0, 0);   /* owner is not parent: a popup lives on the desktop */
     if (!h) return 0;
     for (i = 0; i < n; i++) {
         int x = (cw - total) / 2 + i * (bw + 8);

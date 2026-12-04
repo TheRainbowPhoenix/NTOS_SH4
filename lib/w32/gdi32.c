@@ -149,41 +149,59 @@ BOOL UnionRect(RECT *d, const RECT *a, const RECT *b)
     return TRUE;
 }
 
-/* ---- DrawText: left/center/right, top/vcenter, optional word wrap, '\n' breaks ---- */
-int DrawText(HDC dc, LPCSTR s, int n, RECT *r, UINT flags)
+/* ---- DrawText: left/center/right, top/vcenter, optional word wrap, '\n' breaks, &-mnemonics ---- */
+#define DT_MAX 256
+int DrawText(HDC dc, LPCSTR s0, int n, RECT *r, UINT flags)
 {
     TEXTMETRIC tm;
-    int line_h, width = r->right - r->left, y, nlines = 0, i, start, total_w = 0;
-    int starts[32], lens[32];
+    int cw[256], line_h, width = r->right - r->left, y, nlines = 0, i, j, start, total_w = 0, ul = -1;
+    int starts[32], lens[32], widths[32];
+    char buf[DT_MAX + 1];
+    const char *s = buf;
     GetTextMetrics(dc, &tm);
+    CALL2(W32_GetCharWidths, dc, cw);
     line_h = tm.tmHeight;
-    if (n < 0) { n = 0; while (s[n]) n++; }
+    if (n < 0) { n = 0; while (s0[n]) n++; }
+    if (n > DT_MAX) n = DT_MAX;
+    /* strip the & prefixes (&& is a literal &), remembering the first underlined character */
+    j = 0;
+    for (i = 0; i < n; i++) {
+        if (s0[i] == '&' && !(flags & DT_NOPREFIX) && i + 1 < n) {
+            i++;
+            if (s0[i] != '&' && ul < 0) ul = j;
+        }
+        buf[j++] = s0[i];
+    }
+    n = j;
+    buf[n] = 0;
     /* break into lines */
     start = 0;
-    for (i = 0; i <= n && nlines < 32; i++) {
-        int brk = (i == n || s[i] == '\n');
-        int wrap = 0;
-        if (!brk && (flags & DT_WORDBREAK) && !(flags & DT_SINGLELINE) && (i - start + 1) * tm.tmAveCharWidth > width && width > 0) {
-            int j = i;
-            while (j > start && s[j] != ' ') j--;
-            if (j > start) { i = j; wrap = 1; } else wrap = 1;
-        }
-        if (brk || wrap) {
-            int e = i;
-            if ((flags & DT_SINGLELINE) && !brk) continue;
-            starts[nlines] = start;
-            lens[nlines] = e - start;
-            if (lens[nlines] > 0 && s[start + lens[nlines] - 1] == '\r') lens[nlines]--;
-            nlines++;
-            start = (wrap || brk) ? i + 1 : i;
-            if (flags & DT_SINGLELINE) break;
+    {
+        int w = 0, lastsp = -1, wsp = 0;
+        for (i = 0; i <= n && nlines < 32; i++) {
+            int brk = (i == n || s[i] == '\n');
+            if (!brk && s[i] == ' ') { lastsp = i; wsp = w; }
+            if (!brk && (flags & DT_WORDBREAK) && !(flags & DT_SINGLELINE) && width > 0 && w + cw[(unsigned char)s[i]] > width && i > start) {
+                int e = lastsp > start ? lastsp : i, nx = lastsp > start ? lastsp + 1 : i;
+                starts[nlines] = start; lens[nlines] = e - start; widths[nlines] = lastsp > start ? wsp : w;
+                nlines++;
+                start = nx; i = nx - 1; w = 0; lastsp = -1; wsp = 0;
+                continue;
+            }
+            if (brk) {
+                int e = i;
+                if (e > start && s[e - 1] == '\r') e--;
+                starts[nlines] = start; lens[nlines] = e - start; widths[nlines] = w;
+                nlines++;
+                start = i + 1; w = 0; lastsp = -1; wsp = 0;
+                if (flags & DT_SINGLELINE) break;
+                continue;
+            }
+            w += cw[(unsigned char)s[i]];
         }
     }
-    if ((flags & DT_SINGLELINE) && nlines == 0) { starts[0] = 0; lens[0] = n; nlines = 1; }
-    for (i = 0; i < nlines; i++) {
-        int w = lens[i] * tm.tmAveCharWidth;
-        if (w > total_w) total_w = w;
-    }
+    if (nlines == 0) { starts[0] = 0; lens[0] = 0; widths[0] = 0; nlines = 1; }
+    for (i = 0; i < nlines; i++) if (widths[i] > total_w) total_w = widths[i];
     if (flags & DT_CALCRECT) {
         r->right = r->left + total_w;
         r->bottom = r->top + nlines * line_h;
@@ -193,10 +211,23 @@ int DrawText(HDC dc, LPCSTR s, int n, RECT *r, UINT flags)
     if (flags & DT_VCENTER) y = r->top + (r->bottom - r->top - nlines * line_h) / 2;
     else if (flags & DT_BOTTOM) y = r->bottom - nlines * line_h;
     for (i = 0; i < nlines; i++) {
-        int w = lens[i] * tm.tmAveCharWidth, x = r->left;
+        int w = widths[i], x = r->left;
         if (flags & DT_CENTER) x = r->left + (width - w) / 2;
         else if (flags & DT_RIGHT) x = r->right - w;
         TextOut(dc, x, y, s + starts[i], lens[i]);
+        if (ul >= starts[i] && ul < starts[i] + lens[i]) {        /* the mnemonic underline */
+            RECT u;
+            COLORREF c = SetTextColor(dc, 0);
+            HBRUSH b;
+            SetTextColor(dc, c);
+            u.left = x;
+            for (j = starts[i]; j < ul; j++) u.left += cw[(unsigned char)s[j]];
+            u.right = u.left + cw[(unsigned char)s[ul]];
+            u.top = y + tm.tmAscent + 1; u.bottom = u.top + 1;
+            b = CreateSolidBrush(c);
+            FillRect(dc, &u, b);
+            DeleteObject(b);
+        }
         y += line_h;
     }
     return nlines * line_h;

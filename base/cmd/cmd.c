@@ -87,7 +87,7 @@ static void cmd_ver(void)
 {
     SYSTEM_BASIC_INFORMATION i;
     query(SystemBasicInformation, &i, sizeof(i));
-    print("Neptune OS [Version 0.2.8]\n%s\n", i.BoardName);
+    print("Neptune OS [Version 0.2.9]\n%s\n", i.BoardName);
 }
 static void cmd_dir(const char *arg)
 {
@@ -815,7 +815,7 @@ void NtProcessStartup(PEB_LITE *Peb)
             NtTerminateProcess(NtCurrentProcess(), (NTSTATUS)errorLevel);
         }
     }
-    out("\nNeptune OS [Version 0.2.8]\n(c) Phoebe. All rights reserved.\n\n");
+    out("\nNeptune OS [Version 0.2.9]\n(c) Phoebe. All rights reserved.\n\n");
     CONSOLE_INFO info;
     if (NT_SUCCESS(console(IOCTL_CONSOLE_GET_INFO, 0, 0, &info, sizeof(info)))) startColor = info.Attribute;
     for (;;) {

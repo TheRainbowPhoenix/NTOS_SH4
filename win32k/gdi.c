@@ -136,9 +136,11 @@ static void gdi_init_stock(void)
         stock[i] = obj_alloc(GT_BRUSH);
         GdiObj *o = obj_get(stock[i], GT_BRUSH);
         o->u.brush.color = gray[i];
+        o->u.brush.hatch = -1;                 /* solid: 0 would be a horizontal hatch */
         o->stock = 1;
     }
     stock[NULL_BRUSH] = obj_alloc(GT_BRUSH);
+    obj_get(stock[NULL_BRUSH], GT_BRUSH)->u.brush.hatch = -1;
     obj_get(stock[NULL_BRUSH], GT_BRUSH)->u.brush.hollow = 1;
     obj_get(stock[NULL_BRUSH], GT_BRUSH)->stock = 1;
     static const COLORREF pens[2] = { 0xFFFFFF, 0 };
@@ -152,9 +154,10 @@ static void gdi_init_stock(void)
     stock[NULL_PEN] = obj_alloc(GT_PEN);
     obj_get(stock[NULL_PEN], GT_PEN)->u.pen.style = PS_NULL;
     obj_get(stock[NULL_PEN], GT_PEN)->stock = 1;
-    static const struct { int slot, size, scale, bold; } fonts[] = {
-        { OEM_FIXED_FONT, 12, 1, 0 }, { ANSI_FIXED_FONT, 12, 1, 0 }, { ANSI_VAR_FONT, 12, 1, 0 },
-        { SYSTEM_FONT, 12, 1, 1 }, { DEVICE_DEFAULT_FONT, 12, 1, 0 }, { SYSTEM_FIXED_FONT, 12, 1, 0 },
+    /* win: 0 console cell font, 1 System (VGASYS), 2 MS Sans Serif 8, 3 MS Sans Serif 10 */
+    static const struct { int slot, size, scale, bold, win; } fonts[] = {
+        { OEM_FIXED_FONT, 12, 1, 0, 0 }, { ANSI_FIXED_FONT, 12, 1, 0, 0 }, { ANSI_VAR_FONT, 12, 1, 0, 2 },
+        { SYSTEM_FONT, 12, 1, 0, 1 }, { DEVICE_DEFAULT_FONT, 12, 1, 0, 1 }, { SYSTEM_FIXED_FONT, 12, 1, 0, 0 },
     };
     for (unsigned i = 0; i < sizeof fonts / sizeof fonts[0]; i++) {
         stock[fonts[i].slot] = obj_alloc(GT_FONT);
@@ -162,6 +165,7 @@ static void gdi_init_stock(void)
         o->u.font.size = fonts[i].size;
         o->u.font.scale = fonts[i].scale;
         o->u.font.bold = fonts[i].bold;
+        o->u.font.win = fonts[i].win;
         o->stock = 1;
     }
 }
@@ -209,18 +213,30 @@ static void dc_attach_screen(DC *d)
 }
 
 /* dirty rows of the screen, flushed once per service call */
-static int dirty0 = 0x7FFFFFFF, dirty1 = -1;
-static void mark_dirty(DC *d, int y0, int y1)
+/* The screen is presented from one dirty rectangle, and only when the program has gone idle (it waits for a
+ * message) or has been drawing for a while: a panel transfer costs far more than the drawing. */
+static int dirty_l = 0x7FFFFFFF, dirty_t = 0x7FFFFFFF, dirty_r = -1, dirty_b = -1;
+static unsigned dirty_since;
+static void mark_dirty_x(DC *d, int x0, int x1, int y0, int y1)
 {
     if (!d->screen) return;
-    if (y0 < dirty0) dirty0 = y0;
-    if (y1 > dirty1) dirty1 = y1;
+    if (dirty_r < 0) dirty_since = KeQueryTickCount();
+    if (x0 < dirty_l) dirty_l = x0;
+    if (x1 > dirty_r) dirty_r = x1;
+    if (y0 < dirty_t) dirty_t = y0;
+    if (y1 > dirty_b) dirty_b = y1;
 }
+#define mark_dirty(d, y0, y1) mark_dirty_x(d, 0, w32_screen_w(), y0, y1)
 static void flush_dirty(void)
 {
-    if (dirty1 >= 0) InbvFlush(dirty0, dirty1);
-    dirty0 = 0x7FFFFFFF;
-    dirty1 = -1;
+    if (dirty_r >= 0) InbvFlushRect(dirty_l, dirty_t, dirty_r, dirty_b);
+    dirty_l = dirty_t = 0x7FFFFFFF;
+    dirty_r = dirty_b = -1;
+}
+/* called after every service: present only if the dirty region has been waiting a while */
+static void flush_if_old(void)
+{
+    if (dirty_r >= 0 && KeQueryTickCount() - dirty_since >= 8) flush_dirty();
 }
 
 /* ------------------------------------------------------------------ pixels and spans */
@@ -241,7 +257,7 @@ static void put_clipped(DC *d, int x, int y, USHORT c, int rop2)
         if (x >= r->left && x < r->right && y >= r->top && y < r->bottom) {
             USHORT *p = d->bits + y * d->stride + x;
             *p = rop2 == R2_COPYPEN ? c : rop2_apply(rop2, *p, c);
-            mark_dirty(d, y, y + 1);
+            mark_dirty_x(d, x, x + 1, y, y + 1);
             return;
         }
     }
@@ -256,7 +272,7 @@ static void fill_clipped(DC *d, const W32_RECT *area, USHORT c, int rop2)
             if (rop2 == R2_COPYPEN) for (int x = t.left; x < t.right; x++) *p++ = c;
             else for (int x = t.left; x < t.right; x++, p++) *p = rop2_apply(rop2, *p, c);
         }
-        mark_dirty(d, t.top, t.bottom);
+        mark_dirty_x(d, t.left, t.right, t.top, t.bottom);
     }
 }
 static void to_device(DC *d, W32_RECT *r)
@@ -445,21 +461,83 @@ static void gdi_polygon(DC *d, const W32_POINT *p, int n, int fill)
     if (fill) line_device(d, p[n - 1].x + d->vx, p[n - 1].y + d->vy, p[0].x + d->vx, p[0].y + d->vy);
 }
 
+#include "winfont.h"
 /* ------------------------------------------------------------------ blits */
 static const unsigned char *glyph_of(int size, unsigned char c)
 {
     return size == 8 ? confont8x8[c] : size == 10 ? confont8x10[c] : confont8x12[c];
 }
-static int font_cell_w(const GdiObj *f) { return 8 * f->u.font.scale; }
-static int font_cell_h(const GdiObj *f) { return f->u.font.size * f->u.font.scale; }
-static int text_width(const GdiObj *f, int n) { return n * font_cell_w(f); }
+static const WinFont *wfont(const GdiObj *f)
+{
+    switch (f->u.font.win) { case 1: return &wf_sys; case 2: return &wf_sans8; case 3: return &wf_sans10; default: return 0; }
+}
+static int wf_gw(const WinFont *wf, int bold, unsigned char c)
+{
+    if (c < wf->first || c > wf->last) c = wf->first + 1 > wf->last ? wf->first : '?';
+    if (c < wf->first || c > wf->last) return 0;
+    return wf->w[c - wf->first] + (bold ? 1 : 0);
+}
+static int font_cell_w(const GdiObj *f)
+{
+    const WinFont *wf = wfont(f);
+    return wf ? wf_gw(wf, f->u.font.bold, 'x') : 8 * f->u.font.scale;
+}
+static int font_cell_h(const GdiObj *f)
+{
+    const WinFont *wf = wfont(f);
+    return wf ? wf->h : f->u.font.size * f->u.font.scale;
+}
+static int text_width(const GdiObj *f, const char *s, int n)
+{
+    const WinFont *wf = wfont(f);
+    if (!wf) return n * font_cell_w(f);
+    int w = 0;
+    for (int i = 0; i < n; i++) w += wf_gw(wf, f->u.font.bold, (unsigned char)s[i]);
+    return w;
+}
+
+/* proportional glyphs: drawn straight into the surface, one clip rectangle at a time, one dirty mark per string */
+static void textout_win(DC *d, const WinFont *wf, int bold, int x, int y, const char *s, int n, USHORT fg)
+{
+    int tw = 0;
+    for (int k = 0; k < n; k++) tw += wf_gw(wf, bold, (unsigned char)s[k]);
+    for (int ci = 0; ci < d->clip.n; ci++) {
+        const W32_RECT *cr = &d->clip.r[ci];
+        if (y + wf->h <= cr->top || y >= cr->bottom || x + tw <= cr->left || x >= cr->right) continue;
+        int gx = x;
+        for (int k = 0; k < n; k++) {
+            unsigned char c = (unsigned char)s[k];
+            if (c < wf->first || c > wf->last) c = '?';
+            int gw = wf->w[c - wf->first], adv = gw + (bold ? 1 : 0);
+            if (gx + adv > cr->left && gx < cr->right) {
+                const unsigned char *g = wf->bits + wf->off[c - wf->first];
+                int strips = (gw + 7) / 8;
+                for (int j = 0; j < wf->h; j++) {
+                    int py = y + j;
+                    if (py < cr->top || py >= cr->bottom) continue;
+                    USHORT *row = d->bits + py * d->stride;
+                    for (int i = 0; i < gw; i++) {
+                        if (!(g[j * strips + (i >> 3)] & (0x80 >> (i & 7)))) continue;
+                        int px = gx + i;
+                        if (px >= cr->left && px < cr->right) row[px] = fg;
+                        if (bold && px + 1 >= cr->left && px + 1 < cr->right) row[px + 1] = fg;
+                    }
+                }
+            }
+            gx += adv;
+            if (gx >= cr->right) break;
+        }
+    }
+    mark_dirty_x(d, x, x + tw, y, y + wf->h);
+}
 
 static void gdi_textout(DC *d, int x, int y, const char *s, int n, const W32_RECT *opaque)
 {
     const GdiObj *f = obj_get(d->font, GT_FONT);
     if (!f) return;
+    const WinFont *wf = wfont(f);
     int cw = font_cell_w(f), ch = font_cell_h(f), sc = f->u.font.scale, size = f->u.font.size;
-    int tw = n * cw;
+    int tw = text_width(f, s, n);
     if (d->align & 2) { if ((d->align & 6) == 6) x -= tw / 2; else x -= tw; }
     if (d->align & 8) y -= ch;
     x += d->vx;
@@ -470,7 +548,7 @@ static void gdi_textout(DC *d, int x, int y, const char *s, int n, const W32_REC
         W32_RECT r = { x, y, x + tw, y + ch };
         fill_clipped(d, &r, bg, R2_COPYPEN);
     }
-    /* bounding check against the clip box to skip work */
+    if (wf) { textout_win(d, wf, f->u.font.bold, x, y, s, n, fg); return; }
     W32_RECT box;
     rgn_bounds(&d->clip, &box);
     for (int k = 0; k < n; k++) {
@@ -483,7 +561,6 @@ static void gdi_textout(DC *d, int x, int y, const char *s, int n, const W32_REC
                 int on = (bits & (0x80 >> (i / sc))) != 0;
                 if (!on && f->u.font.bold && i / sc > 0) on = (bits & (0x80 >> (i / sc - 1))) != 0 && (i % sc) == 0;
                 if (on) put_clipped(d, gx + i, y + j, fg, R2_COPYPEN);
-                else if (f->u.font.bold && i > 0 && 0) { }
             }
         }
     }
@@ -621,10 +698,9 @@ static W32_RES gdi_service(unsigned svc, W32_ARG *a, int *handled)
         HND h = obj_alloc(GT_FONT);
         GdiObj *o = obj_get(h, GT_FONT);
         if (!o) return 0;
-        o->u.font.scale = hgt >= 20 ? 2 : 1;
-        int eff = hgt >= 20 ? hgt / 2 : hgt;
-        o->u.font.size = !hgt ? 12 : eff <= 8 ? 8 : eff <= 10 ? 10 : 12;
-        if (hgt >= 14 && hgt < 20) { o->u.font.scale = 2; o->u.font.size = 8; }
+        o->u.font.scale = 1;
+        o->u.font.size = 12;
+        o->u.font.win = hgt && hgt <= 13 ? 2 : hgt ? 3 : 2;   /* MS Sans Serif 8 / 10 */
         o->u.font.bold = a[1] >= 600;
         return (int)h;
     }
@@ -816,24 +892,58 @@ static W32_RES gdi_service(unsigned svc, W32_ARG *a, int *handled)
         d->clip = keep;
         return 1;
     }
+    case W32_DrawBits: {                 /* dc, x, y, w, h, bits565, key: copy a picture, skipping the colour key */
+        DC *d = dc_get(a[0]);
+        const USHORT *bits = (const USHORT *)a[5];
+        int x = (int)a[1] + (d ? d->vx : 0), y = (int)a[2] + (d ? d->vy : 0), w = (int)a[3], h = (int)a[4];
+        if (!d || !bits || w <= 0 || h <= 0 || w > 256 || h > 256) return 0;
+        for (int ci = 0; ci < d->clip.n; ci++) {
+            const W32_RECT *cr = &d->clip.r[ci];
+            for (int j = 0; j < h; j++) {
+                int py = y + j;
+                if (py < cr->top || py >= cr->bottom) continue;
+                for (int i = 0; i < w; i++) {
+                    int px = x + i;
+                    USHORT c = bits[j * w + i];
+                    if (c != 0xF81F && px >= cr->left && px < cr->right) d->bits[py * d->stride + px] = c;
+                }
+            }
+        }
+        mark_dirty_x(d, x, x + w, y, y + h);
+        return 1;
+    }
+    case W32_GetCharWidths: {            /* dc, int[256] out: the advance of every character in the DC's font */
+        DC *d = dc_get(a[0]);
+        int *out = (int *)a[1];
+        const GdiObj *f = d ? obj_get(d->font, GT_FONT) : 0;
+        if (!f || !out) return 0;
+        const WinFont *wf = wfont(f);
+        for (int c = 0; c < 256; c++) out[c] = wf ? wf_gw(wf, f->u.font.bold, (unsigned char)c) : font_cell_w(f);
+        return 1;
+    }
     case W32_GetTextMetrics: {
         DC *d = dc_get(a[0]);
         W32_TEXTMETRIC *tm = (W32_TEXTMETRIC *)a[1];
         const GdiObj *f = d ? obj_get(d->font, GT_FONT) : 0;
         if (!f) return 0;
         tm->Height = font_cell_h(f);
-        tm->Ascent = tm->Height - f->u.font.scale * 2;
+        tm->Ascent = wfont(f) ? wfont(f)->asc : tm->Height - f->u.font.scale * 2;
         tm->Descent = tm->Height - tm->Ascent;
         tm->InternalLeading = 0;
         tm->ExternalLeading = 0;
         tm->AveCharWidth = tm->MaxCharWidth = font_cell_w(f);
+        if (wfont(f)) {
+            const WinFont *wf = wfont(f);
+            for (int c = wf->first; c <= wf->last; c++)
+                if (wf_gw(wf, f->u.font.bold, (unsigned char)c) > tm->MaxCharWidth) tm->MaxCharWidth = wf_gw(wf, f->u.font.bold, (unsigned char)c);
+        }
         return 1;
     }
     case W32_GetTextExtent: {
         DC *d = dc_get(a[0]);
         const GdiObj *f = d ? obj_get(d->font, GT_FONT) : 0;
         if (!f) return 0;
-        return (text_width(f, (int)a[2]) & 0xFFFF) | font_cell_h(f) << 16;
+        return (text_width(f, (const char *)a[1], (int)a[2]) & 0xFFFF) | font_cell_h(f) << 16;
     }
     case W32_SelectClipRect: {          /* dc, rect* or 0 (remove) */
         DC *d = dc_get(a[0]);

@@ -1,0 +1,167 @@
+/* progman: the Program Manager, the desktop of Neptune.  A grid of program icons; touching one starts it as a
+ * process of its own (WinExec).  It is an ordinary tiled application: another program takes the second cell,
+ * Swap and Resize work as everywhere, and the on-screen keyboard is just another program in the grid. */
+#include <windows.h>
+#include "progman.h"
+
+void rc_init(void);
+
+typedef struct { const char *name, *path; unsigned short color; } Item;
+static const Item items[] = {
+    { "TC32",      "\\TC\\BIN\\TC32.EXE",                0x001F },
+    { "TC",        "\\TC\\BIN\\TC.EXE",                  0x0410 },
+    { "WinHello",  "\\TC\\EXAMPLES\\WIN\\WINHELLO.EXE",  0xC800 },
+    { "Keyboard",  "\\TC\\BIN\\OSK32.EXE",      0x8410 },
+    { "Prompt",    "\\Windows\\System32\\cmd.exe",       0x0000 },
+    { "RC",        "\\TC\\BIN\\RC.EXE",                  0x7BEF },
+};
+#define NITEMS 6
+#define CELL_W 96
+#define CELL_H 88
+
+static HWND hmain;
+static int sel = -1, cols = 3;
+static char status[64];
+
+static void cell_rect(int i, RECT *r)
+{
+    r->left = 8 + (i % cols) * CELL_W; r->top = 8 + (i / cols) * CELL_H;
+    r->right = r->left + CELL_W - 8; r->bottom = r->top + CELL_H - 8;
+}
+static void draw_icon(HDC dc, const Item *it, int x, int y)
+{
+    RECT r;
+    HBRUSH b = CreateSolidBrush(0), f;
+    COLORREF c = ((it->color >> 11) & 31) << 3 | (((it->color >> 5) & 63) << 2) << 8 | ((it->color & 31) << 3) << 16;
+    char tag[3];
+    r.left = x; r.top = y; r.right = x + 40; r.bottom = y + 32;
+    DeleteObject(b);
+    f = CreateSolidBrush(c);
+    FillRect(dc, &r, f);
+    DeleteObject(f);
+    b = CreateSolidBrush(GetSysColor(COLOR_WINDOWFRAME));
+    FrameRect(dc, &r, b);
+    DeleteObject(b);
+    tag[0] = it->name[0]; tag[1] = it->name[1]; tag[2] = 0;
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, 0xFFFFFF);
+    DrawText(dc, tag, 2, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+}
+static void draw_cell(HDC dc, int i)
+{
+    RECT r, lab;
+    int hot = i == sel;
+    cell_rect(i, &r);
+    FillRect(dc, &r, hot ? GetStockObject(BLACK_BRUSH) : GetStockObject(WHITE_BRUSH));
+    draw_icon(dc, &items[i], r.left + (r.right - r.left - 40) / 2, r.top + 6);
+    lab = r; lab.top = r.top + 44;
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, hot ? 0xFFFFFF : 0);
+    DrawText(dc, items[i].name, -1, &lab, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
+}
+static void launch(int i)
+{
+    if (WinExec(items[i].path, SW_SHOWNORMAL) > 31) wsprintf(status, "Started %s", items[i].name);
+    else wsprintf(status, "Cannot start %s", items[i].name);
+    {
+        RECT r = { 8, 0, 300, 0 };
+        GetClientRect(hmain, &r);
+        r.top = r.bottom - 20;
+        InvalidateRect(hmain, &r, FALSE);
+    }
+}
+static BOOL FAR PASCAL RunProc(HWND d, UINT msg, WPARAM w, LPARAM l)
+{
+    if (msg == WM_INITDIALOG) { SetFocus(GetDlgItem(d, IDC_CMD)); return 1; }
+    if (msg == WM_COMMAND && LOWORD(w) == IDOK) {
+        char cmd[96];
+        GetWindowText(GetDlgItem(d, IDC_CMD), cmd, sizeof cmd);
+        if (cmd[0]) WinExec(cmd, SW_SHOWNORMAL);
+    }
+    return 0;
+}
+static LRESULT FAR PASCAL PmProc(HWND h, UINT msg, WPARAM w, LPARAM l)
+{
+    switch (msg) {
+    case WM_SIZE: {
+        RECT r;
+        GetClientRect(h, &r);
+        cols = r.right / CELL_W;
+        if (cols < 1) cols = 1;
+        InvalidateRect(h, 0, TRUE);
+        return 0;
+    }
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        RECT r, u;
+        int i;
+        HDC dc = BeginPaint(h, &ps);
+        for (i = 0; i < NITEMS; i++) {
+            cell_rect(i, &r);
+            if (IntersectRect(&u, &r, &ps.rcPaint)) draw_cell(dc, i);
+        }
+        GetClientRect(h, &r);
+        r.top = r.bottom - 20;
+        if (IntersectRect(&u, &r, &ps.rcPaint)) {
+            SetBkMode(dc, OPAQUE);
+            SetBkColor(dc, GetSysColor(COLOR_WINDOW));
+            TextOut(dc, 8, r.top + 2, status, (int)strlen(status));
+        }
+        EndPaint(h, &ps);
+        return 0;
+    }
+    case WM_LBUTTONDOWN: {
+        int i, old = sel;
+        POINT p;
+        RECT r;
+        p.x = (short)LOWORD(l); p.y = (short)HIWORD(l);
+        sel = -1;
+        for (i = 0; i < NITEMS; i++) { cell_rect(i, &r); if (PtInRect(&r, p)) sel = i; }
+        if (old >= 0) { cell_rect(old, &r); InvalidateRect(h, &r, FALSE); }
+        if (sel >= 0) { cell_rect(sel, &r); InvalidateRect(h, &r, FALSE); }
+        return 0;
+    }
+    case WM_LBUTTONUP: {
+        int i = sel;
+        RECT r;
+        if (i >= 0) {
+            sel = -1;
+            cell_rect(i, &r);
+            InvalidateRect(h, &r, FALSE);
+            UpdateWindow(h);
+            launch(i);
+        }
+        return 0;
+    }
+    case WM_COMMAND:
+        switch (LOWORD(w)) {
+        case IDM_RUN: DialogBox(0, MAKEINTRESOURCE(IDD_RUN), h, RunProc); break;
+        case IDM_EXIT: DestroyWindow(h); break;
+        case IDM_SWAP: TileCommand(TILE_SWAP); break;
+        case IDM_RESIZE: TileCommand(TILE_RESIZE); break;
+        case IDM_KEYBD: WinExec("\\TC\\BIN\\OSK32.EXE", SW_SHOWNORMAL); break;
+        case IDM_ABOUT: MessageBox(h, "Neptune Program Manager 0.2.9", "Program Manager", MB_OK); break;
+        }
+        return 0;
+    case WM_DESTROY:
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProc(h, msg, w, l);
+}
+
+int WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
+{
+    WNDCLASS wc;
+    MSG m;
+    rc_init();
+    wc.style = 0; wc.lpfnWndProc = PmProc; wc.cbClsExtra = wc.cbWndExtra = 0; wc.hInstance = inst;
+    wc.hIcon = 0; wc.hCursor = 0; wc.hbrBackground = COLOR_WINDOW + 1; wc.lpszMenuName = 0; wc.lpszClassName = "Progman";
+    RegisterClass(&wc);
+    hmain = CreateWindow("Progman", "Program Manager", WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, 0, LoadMenu(inst, MAKEINTRESOURCE(IDR_MAIN)), inst, 0);
+    if (!hmain) return 1;
+    ShowWindow(hmain, show);
+    UpdateWindow(hmain);
+    while (GetMessage(&m, 0, 0, 0)) { TranslateMessage(&m); DispatchMessage(&m); }
+    return (int)m.wParam;
+}

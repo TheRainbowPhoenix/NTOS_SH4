@@ -23,6 +23,7 @@ InbvFrameBuffer
 InbvDrawText
 InbvFillRect
 InbvFlush
+InbvFlushRect
 InbvSetBottomReserve
 InbvGetInfo
 InbvSetFont

@@ -21,7 +21,7 @@ typedef struct {
     union {
         struct { COLORREF color; int width, style; } pen;
         struct { COLORREF color; int hollow, hatch, pattern; } brush;
-        struct { int size, scale, bold; } font;
+        struct { int size, scale, bold, win; } font;
         struct { int index; } bmp;
         Rgn *rgn;
     } u;
@@ -64,14 +64,16 @@ extern GdiObj gdi[MAX_GDI];
 
 typedef struct { UCHAR used; W32_CLASS c; } Cls;
 typedef struct {
-    UCHAR used, enabled, has_inv, inv_nc, erase, zoom;       /* zoom: 0 normal, 1 iconic, 2 maximised */
+    UCHAR used, enabled, has_inv, inv_nc, erase, zoom;       /* zoom: 0 normal, 1 iconic (tiled: in the background), 2 maximised */
+    UCHAR slot;                                              /* tiled policy: 0/1 a cell, 2 the whole screen, 3 background */
+    unsigned bgseq;
     USHORT seq;
     int cls, parent, child, next, prev;
     DWORD style, exstyle, id, inst;
     W32_ARG udata, wndproc;
     W32_RECT rect, client, inv, restore;                     /* screen coordinates */
     unsigned tid;
-    char text[48];
+    char text[96];
     UCHAR extra[16];
 } Wnd;
 typedef struct {
@@ -96,5 +98,6 @@ typedef struct WmPolicy {
     void (*zoom_rect)(Wnd *w, W32_RECT *r);                   /* the rectangle of a maximised window */
     int (*arrange)(void);                                     /* after the display or policy changed */
 } WmPolicy;
-extern const WmPolicy wm_win31, wm_phone;
+extern const WmPolicy wm_win31, wm_phone, wm_tile;
 extern const WmPolicy *wm;
+extern int w32_reserved_bottom;      /* pixels at the bottom the tiles leave free (the on-screen keyboard) */
