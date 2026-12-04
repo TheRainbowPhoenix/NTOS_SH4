@@ -17,9 +17,24 @@ void IoPostInput(ULONG c)
     qtail = next;
     KeSetEvent(&inputEvent);
 }
+/* While the window system owns the screen it is the only reader of the input: the console (cmd, TC) waits, so a
+ * key or a touch never goes to a console program that is merely sitting behind a GUI program. */
+static int inputGrabbed;
+void IoGrabInput(int on)
+{
+    inputGrabbed = on != 0;
+    if (!on) qhead = qtail;                    /* what was typed for the windows is not for the console */
+}
+int IoReadInputGrabbed(ULONG *c)               /* the window system's own, never blocks */
+{
+    if (qhead == qtail) return 0;
+    *c = queue[qhead];
+    qhead = (qhead + 1) % INPUT_MAX;
+    return 1;
+}
 ULONG IoReadInput(void)
 {
-    while (qhead == qtail) KeWaitForSingleObject(&inputEvent, ~0u);
+    while (qhead == qtail || inputGrabbed) KeWaitForSingleObject(&inputEvent, inputGrabbed ? 5 : ~0u);
     ULONG c = queue[qhead];
     qhead = (qhead + 1) % INPUT_MAX;
     return c;
@@ -27,8 +42,12 @@ ULONG IoReadInput(void)
 
 int IoReadInputTimeout(ULONG *c, ULONG ticks)
 {
+    if (inputGrabbed) {
+        if (ticks) KeWaitForSingleObject(&inputEvent, ticks);
+        return 0;
+    }
     if (qhead == qtail && ticks) KeWaitForSingleObject(&inputEvent, ticks);
-    if (qhead == qtail) return 0;
+    if (qhead == qtail || inputGrabbed) return 0;
     *c = IoReadInput();
     return 1;
 }

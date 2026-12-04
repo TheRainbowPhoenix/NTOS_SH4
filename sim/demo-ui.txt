@@ -1,0 +1,22 @@
+type tc32
+shot 01-tc32-keyboard
+tap 20 25
+shot 02-file-menu
+tap 20 25
+tap 53 45
+shot 03-open-browser
+tap 190 230
+tap 16 340
+tap 48 340
+tap 80 340
+shot 04-typed-with-keyboard
+tap 306 25
+tap 296 45
+shot 05-about-above-keyboard
+tap 160 165
+tap 245 25
+tap 245 85
+shot 06-keyboard-hidden
+tap 245 25
+tap 245 85
+shot 07-keyboard-back

@@ -96,7 +96,7 @@ void KeBugCheck(ULONG code, ULONG_PTR p1, ULONG_PTR p2, ULONG_PTR p3)
         }
         if (any) line("", 0, 0, 0, 0);
     }
-    line("Address  dword dump   Build [0.2.9]", 0, 0, 0, 0);
+    line("Address  dword dump   Build [0.2.10]", 0, 0, 0, 0);
     {
         const ULONG *stack = (const ULONG *)(sp & ~3u);
         int footer = 3;

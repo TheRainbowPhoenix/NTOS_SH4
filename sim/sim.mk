@@ -20,7 +20,7 @@ $(B)/sim/%-app.o: lib/conio/conio.c lib/conio/sys_ntdll.c lib/conio/sys.h sdk/co
 	ld -r -o $@ $(@D)/$*/*.o
 	objcopy --redefine-sym NtProcessStartup=$*_main --keep-global-symbol $*_main $@
 # a Windows-style program with the client libraries (user32/gdi32/controls/menus) in one object
-W32LIB = lib/w32/user32.c lib/w32/gdi32.c lib/w32/ctl.c lib/w32/menu.c lib/w32/w32call.c lib/w32/res.c
+W32LIB = lib/w32/user32.c lib/w32/gdi32.c lib/w32/ctl.c lib/w32/menu.c lib/w32/w32call.c lib/w32/res.c lib/w32/filedlg.c sim/dirshim.c
 $(B)/rc: sh4cc/neptune/tc/RC.C
 	@mkdir -p $(@D)
 	$(HOSTCC) -x c -O1 -o $@ $<
@@ -31,9 +31,8 @@ $(B)/sim/%-win.o: $(W32LIB) sim/winstart.c lib/w32/w32.h sdk/include/windows.h s
 	  $(HOSTCC) $(SIMFLAGS) -Ilib/w32 -c $$f -o $(@D)/$*w/$$(basename $$f .c).o || exit 1; done
 	ld -r -o $@ $(@D)/$*w/*.o
 	objcopy --redefine-sym NtProcessStartup=$*_main --keep-global-symbol $*_main $@
-SIMAPPS = $(B)/sim/tvdemo-app.o $(B)/sim/ansitest-app.o $(B)/sim/winhello-win.o $(B)/sim/wintile-win.o $(B)/sim/osk32-win.o $(B)/sim/progman-win.o $(B)/sim/tc32-win.o
+SIMAPPS = $(B)/sim/tvdemo-app.o $(B)/sim/ansitest-app.o $(B)/sim/winhello-win.o $(B)/sim/wintile-win.o $(B)/sim/progman-win.o $(B)/sim/tc32-win.o
 $(B)/sim/tc32-win.o: apps/tc32/tc32.c
-$(B)/sim/osk32-win.o: apps/osk32/osk32.c
 $(B)/sim/progman-win.o: apps/progman/progman.c
 $(B)/sim/wintile-win.o: apps/wintile/wintile.c
 $(B)/sim/winhello-win.o: apps/winhello/winhello.c
@@ -49,7 +48,7 @@ $(B)/sim/NEPTUNE.IMG: config/SYSTEM config/readme.txt tools/mkimage.py
 	@echo placeholder > $(B)/sim/placeholder
 	$(PYTHON) tools/mkimage.py --le $@ '\Windows\System32\smss.exe=$(B)/sim/placeholder' \
 	  '\Windows\System32\cmd.exe=$(B)/sim/placeholder' \
-	  '\Windows\System32\tvdemo.exe=$(B)/sim/placeholder' '\Windows\System32\ansitest.exe=$(B)/sim/placeholder' '\Windows\System32\winhello.exe=$(B)/sim/placeholder' '\Windows\System32\wintile.exe=$(B)/sim/placeholder' '\Windows\System32\osk32.exe=$(B)/sim/placeholder' '\Windows\System32\progman.exe=$(B)/sim/placeholder' '\Windows\System32\tc32.exe=$(B)/sim/placeholder' '\Windows\System32\config\SYSTEM=config/SYSTEM' \
+	  '\Windows\System32\tvdemo.exe=$(B)/sim/placeholder' '\Windows\System32\ansitest.exe=$(B)/sim/placeholder' '\Windows\System32\winhello.exe=$(B)/sim/placeholder' '\Windows\System32\wintile.exe=$(B)/sim/placeholder' '\Windows\System32\progman.exe=$(B)/sim/placeholder' '\Windows\System32\tc32.exe=$(B)/sim/placeholder' '\Windows\System32\config\SYSTEM=config/SYSTEM' \
 	  '\readme.txt=config/readme.txt'
 
 sim: $(B)/neptune-sim $(B)/sim/NEPTUNE.IMG
@@ -60,3 +59,6 @@ shots: sim
 	@mkdir -p $(B)/shots-win
 	$(B)/neptune-sim $(B)/sim/NEPTUNE.IMG sim/demo-win.txt $(B)/shots-win > $(B)/shots-win/console.log
 	$(PYTHON) tools/ppm2png.py $(B)/shots-win/*.ppm
+	@mkdir -p $(B)/shots-ui
+	$(B)/neptune-sim $(B)/sim/NEPTUNE.IMG sim/demo-ui.txt $(B)/shots-ui > $(B)/shots-ui/console.log
+	$(PYTHON) tools/ppm2png.py $(B)/shots-ui/*.ppm

@@ -31,6 +31,8 @@ InbvSetColor
 InbvWriteCells
 InbvSetCursor
 IoReadInputTimeout
+IoGrabInput
+IoReadInputGrabbed
 IoRegisterKeyboardView
 IoSetKeyboardVisible
 IoQueryKeyboardVisible
@@ -50,3 +52,4 @@ rtl_strcpy
 rtl_snprintf
 InbvSetGraphics
 PsGetCurrentThreadId
+PsRegisterThreadExit

@@ -9,7 +9,6 @@ void tvdemo_main(PEB_LITE *);
 void ansitest_main(PEB_LITE *);
 void winhello_main(PEB_LITE *);
 void wintile_main(PEB_LITE *);
-void osk32_main(PEB_LITE *);
 void progman_main(PEB_LITE *);
 void tc32_main(PEB_LITE *);
 void NtTerminateThreadSim(void) { NtTerminateThread(NtCurrentThread(), 0); }
@@ -35,7 +34,6 @@ NTSTATUS LdrLoadImage(const char *path, EPROCESS *owner, void **base, ULONG *pag
     else if (!rtl_stricmp(name, "ansitest.exe")) *entry = (ULONG_PTR)ansitest_main;
     else if (!rtl_stricmp(name, "winhello.exe")) *entry = (ULONG_PTR)winhello_main;
     else if (!rtl_stricmp(name, "wintile.exe")) *entry = (ULONG_PTR)wintile_main;
-    else if (!rtl_stricmp(name, "osk32.exe")) *entry = (ULONG_PTR)osk32_main;
     else if (!rtl_stricmp(name, "progman.exe")) *entry = (ULONG_PTR)progman_main;
     else if (!rtl_stricmp(name, "tc32.exe")) *entry = (ULONG_PTR)tc32_main;
     else return STATUS_INVALID_IMAGE_FORMAT;

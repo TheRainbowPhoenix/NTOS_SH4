@@ -84,6 +84,10 @@ NTSTATUS PsCreateProcess(const char *imagePath, const char *commandLine, const c
     *thread = t;
     return STATUS_SUCCESS;
 }
+/* a driver (win32k) learns when a thread ends, in the context of whoever ends it, before the thread is gone */
+static void (*threadExit)(ULONG);
+void PsRegisterThreadExit(void (*cb)(ULONG Tid)) { threadExit = cb; }
+static void notify_exit(KTHREAD *t) { if (threadExit) threadExit((ULONG)(ULONG_PTR)t); }
 static void process_rundown(EPROCESS *p)
 {
     if (p->Exiting) return;
@@ -109,6 +113,7 @@ void PsTerminateProcess(EPROCESS *p, NTSTATUS status)
     while (e != &p->Threads) {
         KTHREAD *t = CONTAINING_RECORD(e, KTHREAD, ProcessEntry);
         e = e->Flink;
+        notify_exit(t);
         if (t != KiCurrentThread) KiTerminateThread(t, status);
     }
     process_rundown(p);
@@ -231,7 +236,7 @@ NTSTATUS NtTerminateThread(HANDLE Thread, NTSTATUS ExitStatus)
                    p->Threads.Blink == &t->ProcessEntry;
     ObDereferenceObject(t);
     if (last) PsTerminateProcess(p, ExitStatus);
-    else KiTerminateThread(t, ExitStatus);
+    else { notify_exit(t); KiTerminateThread(t, ExitStatus); }
     if (t == KiCurrentThread) KiSchedule();
     return STATUS_SUCCESS;
 }

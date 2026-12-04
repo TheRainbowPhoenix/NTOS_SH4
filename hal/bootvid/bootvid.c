@@ -209,6 +209,7 @@ void InbvGetInfo(INBV_INFO *info)
     info->CursorY = cy;
     info->Attribute = defaultAttribute;
     info->FontHeight = fontHeight;
+    info->BottomReserve = reserve;
 }
 static void serial_string(const char *s) { while (*s) HalDebugPutc(*s++); }
 static void serial_sgr(UCHAR a)

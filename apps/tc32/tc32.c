@@ -1,6 +1,6 @@
 /* TC32: the Turbo C-style editor on the Neptune GDI.  A menu bar, a speed bar (toolbar), a syntax-colouring text
  * editor for C, C++ and Java sources, a message pane for compiler errors and a status line.  Everything is an
- * ordinary tiled window: the editor takes one cell, the on-screen keyboard (osk32) or a second program the other.
+ * ordinary tiled window: the editor takes one cell, the on-screen keyboard (the console's own, osk.sys) or a second program the other.
  * Redraws are partial: a typed character repaints one text row, moving the caret two.
  * Compile and Make start SH4CC.EXE and SHLINK.EXE, exactly as the console TC.EXE does. */
 #include <windows.h>
@@ -635,12 +635,18 @@ static void add_msg(const char *s, int line)
     msgline[msg_n++] = line;
 }
 static void relayout(void);
+static int last_status;      /* what the last tool returned; -1: it could not start (command line, memory or disk) */
 static void read_diagnostics(const char *file, const char *tool)
 {
     FILE *f = fopen(file, "rb");
     char line[MSGLEN + 40];
     int n = 0, c;
-    if (!f) { add_msg("(no diagnostics file)", 0); return; }
+    if (!f) {
+        char why[MSGLEN];
+        wsprintf(why, "%s ended with %d and wrote no diagnostics%s", tool, last_status, last_status < 0 ? " (could not start: memory or disk space?)" : "");
+        add_msg(why, 0);
+        return;
+    }
     for (;;) {
         c = fgetc(f);
         if (c == EOF || c == '\n') {
@@ -703,6 +709,30 @@ static int run_tool(const char *exe, char **argv)
     return 1;                      /* the host simulator has no compiler to start */
 #endif
 }
+/* The kernel keeps 127 characters of a command line, so the arguments go through a response file (@name);
+ * with full paths and the resource object a direct command line was cut in the middle of an argument. */
+static int run_rsp(const char *exe, const char *name, const char *first, char **w, int n)
+{
+    char rsp[84], at[88];
+    char *argv[4];
+    int i, status;
+    FILE *f;
+    with_ext(rsp, ".TCR");
+    f = fopen(rsp, "wb");
+    if (!f) return -1;
+    for (i = 0; i < n; i++) { fputc('"', f); fputs(w[i], f); fputs("\"\n", f); }
+    fclose(f);
+    wsprintf(at, "@%s", rsp);
+    i = 0;
+    argv[i++] = (char *)name;
+    if (first) argv[i++] = (char *)first;
+    argv[i++] = at;
+    argv[i] = 0;
+    status = run_tool(exe, argv);
+    last_status = status;
+    remove(rsp);
+    return status;
+}
 static void show_messages(void)
 {
     msg_open = msg_n > 0;
@@ -734,22 +764,21 @@ static int compile_source(void)
             status = run_tool("\\TC\\BIN\\RC.EXE", argv);
             if (status != 0) { add_msg("rc: the resource script did not compile", 0); show_messages(); return 0; }
             strcpy(err, rcc);
-            argv[0] = "sh4cc"; argv[1] = rcc; argv[2] = "-o";
             {
                 char robj[80];
                 strcpy(robj, rcc);
                 strcpy(strrchr(robj, '.'), ".OBJ");
-                argv[3] = robj; argv[4] = 0;
-                status = run_tool("\\TC\\BIN\\SH4CC.EXE", argv);
+                argv[0] = rcc; argv[1] = "-o"; argv[2] = robj;
+                status = run_rsp("\\TC\\BIN\\SH4CC.EXE", "sh4cc", 0, argv, 3);
                 if (status != 0) { add_msg("sh4cc: the resource file did not compile", 0); show_messages(); return 0; }
             }
         }
     }
     with_ext(err, ".ERR");
     set_status("Compiling ...");
-    argv[0] = "sh4cc"; argv[1] = path; argv[2] = "-o"; argv[3] = obj; argv[4] = "-E"; argv[5] = err; argv[6] = 0;
+    argv[0] = path; argv[1] = "-o"; argv[2] = obj; argv[3] = "-E"; argv[4] = err;
     remove(err);
-    status = run_tool("\\TC\\BIN\\SH4CC.EXE", argv);
+    status = run_rsp("\\TC\\BIN\\SH4CC.EXE", "sh4cc", 0, argv, 5);
     if (status != 0) {
         add_msg("Compile failed:", 0);
         read_diagnostics(err, "sh4cc");
@@ -769,15 +798,13 @@ static int link_program(void)
     int status, n = 0;
     FILE *f;
     with_ext(obj, ".OBJ"); with_ext(exe, ".EXE"); with_ext(err, ".ERR"); with_ext(rcsrc, ".RC");
-    argv[n++] = "shlink";
-    argv[n++] = uses_winmain() ? "@\\TC\\LIB\\WINRT.RSP" : "@\\TC\\LIB\\NTRT.RSP";
     argv[n++] = "-o"; argv[n++] = exe; argv[n++] = obj;
     f = fopen(rcsrc, "rb");
     if (f) { fclose(f); rc_name(rcobj, ".OBJ"); argv[n++] = rcobj; }
     argv[n++] = "-E"; argv[n++] = err; argv[n] = 0;
     set_status("Linking ...");
     remove(err);
-    status = run_tool("\\TC\\BIN\\SHLINK.EXE", argv);
+    status = run_rsp("\\TC\\BIN\\SHLINK.EXE", "shlink", uses_winmain() ? "@\\TC\\LIB\\WINRT.RSP" : "@\\TC\\LIB\\NTRT.RSP", argv, n);
     if (status != 0) {
         msg_n = 0;
         add_msg("Link failed:", 0);
@@ -937,7 +964,7 @@ static void command(int id)
     case IDM_OPEN:
         if (!confirm_discard()) break;
         strcpy(t, path);
-        if (prompt("Open", "File name:", t, 1)) {
+        if (FileDialog(hmain, "Open", t, sizeof t, "*.c;*.h;*.cpp;*.hpp;*.java;*.rc;*.txt", 0)) {
             if (load_file(t)) { update_title(); set_status("Opened"); }
             else { new_file(t); update_title(); set_status("New file"); }
             InvalidateRect(hed, 0, TRUE);
@@ -946,7 +973,7 @@ static void command(int id)
     case IDM_SAVE: save_file(); break;
     case IDM_SAVEAS:
         strcpy(t, path);
-        if (prompt("Save as", "File name:", t, 0)) { strcpy(path, t); set_lang(); save_file(); InvalidateRect(hed, 0, TRUE); }
+        if (FileDialog(hmain, "Save as", t, sizeof t, 0, 1)) { strcpy(path, t); set_lang(); save_file(); InvalidateRect(hed, 0, TRUE); }
         break;
     case IDM_EXIT:
         if (confirm_discard()) DestroyWindow(hmain);
@@ -976,9 +1003,9 @@ static void command(int id)
         break;
     case IDM_SWAP: TileCommand(TILE_SWAP); break;
     case IDM_RESIZE: TileCommand(TILE_RESIZE); break;
-    case IDM_KEYBD: WinExec("\\TC\\BIN\\OSK32.EXE", SW_SHOWNORMAL); break;
+    case IDM_KEYBD: TileCommand(TILE_KEYBOARD); break;
     case IDM_ABOUT:
-        MessageBox(hmain, "TC32 0.2.9\nC, C++ and Java editor on the Neptune GDI.", "About TC32", MB_OK);
+        MessageBox(hmain, "TC32 0.2.10\nC, C++ and Java editor on the Neptune GDI.", "About TC32", MB_OK);
         break;
     }
     refresh_status();

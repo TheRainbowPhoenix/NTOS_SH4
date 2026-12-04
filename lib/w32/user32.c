@@ -297,7 +297,7 @@ int TileCommand(int cmd) { return (int)CALL1(W32_TileCommand, cmd); }
  * the pixel height is screen_height * pct / 100 - 6) and a vertical alignment, always the full width. */
 void DialogRect(RECT *r, int heightPct, int align)
 {
-    int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
+    int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYWORK);
     int h = sh * heightPct / 100 - 6;
     r->left = 0; r->right = sw; r->top = align == DLG_TOP ? 0 : align == DLG_BOTTOM ? sh - h : (sh - h) / 2; r->bottom = r->top + h;
 }
@@ -650,7 +650,7 @@ int MessageBox(HWND owner, LPCSTR text, LPCSTR caption, UINT type)
     sdc = GetDC(0);
     GetTextMetrics(sdc, &tm);
     ReleaseDC(0, sdc);
-    sw = GetSystemMetrics(SM_CXSCREEN); sh = GetSystemMetrics(SM_CYSCREEN);
+    sw = GetSystemMetrics(SM_CXSCREEN); sh = GetSystemMetrics(SM_CYWORK);
     bw = 8 * tm.tmAveCharWidth + 6; bh = tm.tmHeight + 8;
     cw = sw - 24 - 2 * GetSystemMetrics(SM_CXDLGFRAME);
     tr.left = 0; tr.top = 0; tr.right = cw - 20 > 240 ? 240 : cw - 20; tr.bottom = 0;

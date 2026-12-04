@@ -1217,13 +1217,17 @@ static void goto_line_dialog(void)
 }
 
 /* ---- the compiler and linker ---- */
+static int tool_status;      /* what the last tool returned: -1 means it could not even start (memory, disk, file name) */
 static void read_diagnostics(char *file, char *tool)
 {
     FILE *f = fopen(file, "rb");
     char line[MSG_LEN + 40];
     int n, c;
     if (!f) {
-        add_message("(no diagnostics file)", 0);
+        char why[MSG_LEN];
+        sprintf(why, "%s ended with %d and wrote no diagnostics%s", tool, tool_status,
+                tool_status < 0 ? " (could not start: out of memory or disk space?)" : "");
+        add_message(why, 0);
         return;
     }
     n = 0;
@@ -1264,6 +1268,37 @@ static int run_tool(char *exe, char **argv)
     int status;
     status = spawnv(P_WAIT, exe, argv);
     return status;
+}
+/* The kernel keeps 127 characters of a command line, so the arguments go through a response file (@name):
+ * long paths (and the extra resource object) used to be cut off in the middle, and the tool failed before it
+ * could even open its diagnostics file. */
+static int run_rsp(char *exe, char *name, char *first, char **w, int n)
+{
+    char rsp[NAME_MAX + 16], at[NAME_MAX + 20];
+    char *argv[4];
+    FILE *f;
+    int i;
+    strcpy(rsp, work);
+    strcat(rsp, "TCTOOL.RSP");
+    f = fopen(rsp, "wb");
+    if (!f)
+        return -1;
+    for (i = 0; i < n; i++) {
+        fputc('"', f);
+        fputs(w[i], f);
+        fputs("\"\n", f);
+    }
+    fclose(f);
+    sprintf(at, "@%s", rsp);
+    i = 0;
+    argv[i++] = name;
+    if (first)
+        argv[i++] = first;
+    argv[i++] = at;
+    argv[i] = 0;
+    i = run_tool(exe, argv);
+    remove(rsp);
+    return i;
 }
 /* resource file names: 8.3, first six letters of the program name then RC (WINHELLO -> WINHERC.C) */
 static void rc_name(char *dst, char *ext)
@@ -1320,19 +1355,19 @@ static int compile_source(void)
     msg_rows = 0;
     sprintf(status_text, "Compiling %s ...", path);
     redraw();
-    argv[0] = "sh4cc";
-    argv[1] = path;
-    argv[2] = "-o";
-    argv[3] = obj;
-    argv[4] = "-E";
-    argv[5] = err;
-    argv[6] = 0;
+    argv[0] = path;
+    argv[1] = "-o";
+    argv[2] = obj;
+    argv[3] = "-E";
+    argv[4] = err;
     remove(err);
-    status = run_tool("\\TC\\BIN\\SH4CC.EXE", argv);
+    status = run_rsp("\\TC\\BIN\\SH4CC.EXE", "sh4cc", 0, argv, 5);
+    tool_status = status;
     if (status == 0) {
         char robj[NAME_MAX];
         int have;
         status = compile_resources(robj, &have);
+        tool_status = status;
     }
     status_text[0] = 0;
     if (status != 0) {
@@ -1381,18 +1416,16 @@ static int link_program(void)
     strcat(err, "TCERR.TXT");
     sprintf(status_text, "Linking %s ...", exe);
     redraw();
-    argv[0] = "shlink";
-    argv[1] = source_is_gui(path) ? "@\\TC\\LIB\\WINRT.RSP" : "@\\TC\\LIB\\NTRT.RSP";
-    argv[2] = "-o";
-    argv[3] = exe;
-    argv[4] = obj;
-    n = 5;
+    argv[0] = "-o";
+    argv[1] = exe;
+    argv[2] = obj;
+    n = 3;
     if (have) argv[n++] = robj;
     argv[n++] = "-E";
     argv[n++] = err;
-    argv[n] = 0;
     remove(err);
-    status = run_tool("\\TC\\BIN\\SHLINK.EXE", argv);
+    status = run_rsp("\\TC\\BIN\\SHLINK.EXE", "shlink", source_is_gui(path) ? "@\\TC\\LIB\\WINRT.RSP" : "@\\TC\\LIB\\NTRT.RSP", argv, n);
+    tool_status = status;
     status_text[0] = 0;
     if (status != 0) {
         add_message("Link failed:", 0);

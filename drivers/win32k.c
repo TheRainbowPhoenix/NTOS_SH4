@@ -14,6 +14,38 @@ static int top_level_count(void)
     for (int i = wnd[DESKTOP].child; i != NONE; i = wnd[i].next) n++;
     return n;
 }
+/* the screen goes back to the console when the last window is gone */
+static void w32_release_screen(void)
+{
+    if (w32_started && top_level_count() == 0) {
+        w32_started = 0;
+        IoGrabInput(0);
+        InbvSetGraphics(0);
+    }
+}
+/* A thread ended (returned, crashed, was killed): its windows, timers and queue go with it. Without this a program
+ * that exits with a window open leaves win32k owning the screen and the console never paints again. */
+static void w32_thread_exit(ULONG tid)
+{
+    int any = 0;
+    if (!w32_started) return;
+    KeWaitForSingleObject(&big_lock, ~0u);
+    for (int guard = 0; guard < MAX_WND; guard++) {
+        int found = NONE;
+        for (int i = wnd[DESKTOP].child; i != NONE; i = wnd[i].next)
+            if (wnd[i].tid == tid) { found = i; break; }
+        if (found == NONE) break;
+        W32_ARG args[6] = { 0 };
+        int handled = 0;
+        args[0] = (W32_ARG)hwnd_of(found);
+        user_service(W32_DestroyWindow, args, &handled);
+        any = 1;
+    }
+    for (int k = 0; k < MAX_TIMER; k++) if (timers[k].used && timers[k].tid == tid) timers[k].used = 0;
+    for (int k = 0; k < MAX_Q; k++) if (queues[k].used && queues[k].tid == tid) queues[k].used = 0;
+    if (any) { w32_release_screen(); flush_dirty(); }
+    KeSetEvent(&big_lock);
+}
 static NTSTATUS w32_control(PDEVICE_OBJECT dev, PIRP irp)
 {
     UNREFERENCED(dev);
@@ -31,13 +63,11 @@ static NTSTATUS w32_control(PDEVICE_OBJECT dev, PIRP irp)
     /* the screen belongs to win32k while a window exists */
     if (c->Service == W32_CreateWindow && r && !w32_started) {
         w32_started = 1;
+        IoGrabInput(1);
         InbvSetGraphics(1);
         W32_RECT all = { 0, 0, HalGetBoard()->Width, HalGetBoard()->Height };
         expose(&all);
-    } else if (c->Service == W32_DestroyWindow && w32_started && top_level_count() == 0) {
-        w32_started = 0;
-        InbvSetGraphics(0);
-    }
+    } else if (c->Service == W32_DestroyWindow) w32_release_screen();
     flush_if_old();
     KeSetEvent(&big_lock);
     return IoCompleteRequest(irp, STATUS_SUCCESS, sizeof(W32_CALL));
@@ -47,6 +77,7 @@ DRIVER_ENTRY(win32k)
     PDEVICE_OBJECT dev;
     KeInitializeEvent(&big_lock, 1, 1);
     desktop_init();
+    PsRegisterThreadExit(w32_thread_exit);
     gdi_init_stock();
     metrics_refresh();
     Driver->MajorFunction[IRP_MJ_DEVICE_CONTROL] = w32_control;

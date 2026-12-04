@@ -102,7 +102,7 @@ NTI = -I neptune/include -I neptune
 NTRT = crt_nt nsys libc_str libc_fmt libc_io libm dos_emul conio graphics softfp
 NTLINK = ./shlink -f exe -e _ntos_entry
 # the Windows client libraries (lib/w32: user32, gdi32, controls, menus) and the WinMain startup
-W32RT = user32 gdi32 ctl menu res w32call crt_win
+W32RT = user32 gdi32 ctl menu res filedlg w32call crt_win
 W32I = -I neptune/include -I ../sdk/include -I ../lib/w32
 build/rc: neptune/tc/RC.C
 	@mkdir -p build
@@ -135,7 +135,7 @@ neptune-tools: all build/rc
 	( cd ../apps/winhello && ../../sh4cc/build/rc winhello.rc -o ../../sh4cc/build/nt/winhelloRC.c )
 	./sh4cc $(W32I) -I ../apps/winhello build/nt/winhelloRC.c -o build/nt/winhelloRC.obj
 	./sh4cc $(W32I) -I ../apps/winhello ../apps/winhello/winhello.c -o build/nt/winhello.obj && $(NTLINK) -o build/tc/EXAMPLES/WIN/WINHELLO.EXE $(patsubst %,build/nt/%.obj,$(filter-out graphics softfp,$(NTRT))) build/nt/softfp.obj $(W32RT:%=build/nt/%.obj) build/nt/winhello.obj build/nt/winhelloRC.obj
-	for a in tc32 progman osk32; do \
+	for a in tc32 progman; do \
 	  RCO=; if [ -f ../apps/$$a/$$a.rc ]; then \
 	    ( cd ../apps/$$a && ../../sh4cc/build/rc $$a.rc -o ../../sh4cc/build/nt/$${a}RC.c ) || exit 1; \
 	    ./sh4cc $(W32I) -I ../apps/$$a build/nt/$${a}RC.c -o build/nt/$${a}RC.obj || exit 1; RCO=build/nt/$${a}RC.obj; fi; \

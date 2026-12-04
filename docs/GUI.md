@@ -1,71 +1,71 @@
-# Neptune GUI base (0.2.9)
+# Neptune GUI base (0.2.10)
 
-A Windows 3.1-looking user interface on the NT-like kernel, split the way NT splits it, but small. Everything
-here compiles for the SH4 and for the host simulator; **only the host simulator was looked at** (screenshots
-in `docs/screenshots/`). QEMU's r2d board has no display for our HAL, so there the programs ran but nothing could
-be seen. Not run on a ClassPad or an EX-word.
+An NT 3.5-looking user interface on the NT-like kernel, split the way NT splits it, but small. Everything here
+compiles for the SH4 and for the host simulator; **only the host simulator was looked at** (screenshots in
+`docs/screenshots/`). QEMU's r2d board has no display for our HAL: there the GUI programs link and the console flow
+(`cc`, TC) was run, nothing was seen. Not run on a ClassPad or an EX-word.
 
 ## Layers
 
 ```
- program (WinMain, windows.h)             apps/winhello, BC45 WHELLO.CPP
-   user32 / gdi32  (lib/w32, user mode)   window procedures, DefWindowProc, controls, menus, MessageBox
+ program (WinMain, windows.h)             apps/winhello, apps/tc32, apps/progman
+   user32 / gdi32 / ctl / menu / res / filedlg   (lib/w32, user mode)
         | one IOCTL, \??\WIN32K  (lib/w32/w32call.c; sdk/include/w32k.h = the "shadow service table")
    win32k.sys  (drivers/win32k.c + win32k/*.c, kernel mode)
-        gdi.c   device contexts, regions/clipping, pens/brushes/fonts, text, lines, shapes, bitmaps
-        user.c  windows, classes, message queues, timers, input routing, focus/capture, paint (update regions)
-        wm.c    window-manager policy: where the caption/frame/menu/scroll areas of a window are
-   HalGetBoard() / InbvFrameBuffer()  (the boot video RGB565 buffer; win32k owns it while a window exists)
+        gdi.c   device contexts, clipping, pens/brushes, proportional NT 3.5 .FON fonts, text, shapes, bitmaps
+        user.c  windows, classes, message queues, timers, input routing, paint, the tiling code
+        wm.c    window-manager policy: wm_tile (default), wm_win31, wm_phone
+   HalGetBoard() / InbvFrameBuffer()  (RGB565 boot video buffer; win32k owns it while a window exists)
 ```
 
-* **Why one IOCTL:** NT has a second system-call table (`NtUser*`, `NtGdi*`) for win32k. Neptune has one trap, so the
-  service number travels as data: `W32_CALL { Service, Result, Arg[8] }`. Adding a service is one enum entry and one
-  `case`. Services are `W32_*` in `sdk/include/w32k.h`; 100 are defined.
-* **Where code runs:** window procedures run in the program (user32). The kernel keeps their addresses and queues
-  messages; `SendMessage` to a window of the same thread is a direct call, to another thread it is posted (no
-  synchronous cross-thread reply yet).
-* **Non-client area:** win32k only computes the rectangles (`W32_GetWindowInfo`: caption, system box, min/max boxes,
-  menu bar, scroll bars, client); user32 draws them (`w32_nc_paint`) so a different look is a library change.
-* **Menus** live in user32 (`menu.c`); win32k only knows that a top-level window has a menu (its id is non-zero) and
-  reserves the bar.
-* **Screen size varies** (EX-word landscape 528x320, ClassPad portrait 320x528): nothing is hard-coded; programs ask
-  `GetSystemMetrics`. `MessageBox` sizes itself from the text and the screen.
+## The screen, the keyboard and the console (0.2.10)
 
-## Window-manager policy (`win32k/wm.c`)
+* **One keyboard.** The on-screen keyboard is the console's own (`osk.sys`, the one the DOS prompt uses). The 0.2.9
+  OSK32 GUI keyboard is gone. It occupies the lower part of a portrait panel (about half of a ClassPad screen).
+* **Work area.** `bootvid` knows how many pixels the keyboard takes (`InbvGetInfo().BottomReserve`). win32k's *work
+  area* is the screen above it: drawing is clipped there (`w32_screen_h`), tiles and dialogs are laid out in it, and
+  `GetSystemMetrics(SM_CXWORK/SM_CYWORK)` reports it. When the keyboard shows or hides (the AUDIO/LAYOUT key, or
+  *Window > Keyboard* in TC32/PROGMAN = `TileCommand(TILE_KEYBOARD)`), `work_sync()` recomputes the metrics, re-tiles,
+  moves popups that would be under the keyboard and repaints the strip that changed owner.
+* **Input.** While win32k owns the screen it *grabs* the input queue (`IoGrabInput`): the console (cmd, TC) sleeps
+  instead of stealing keys and touches from the GUI program. The grab is released with the last window.
+* **Process exit.** `PsRegisterThreadExit`: win32k destroys the windows, timers and queue of a thread that ends
+  (returns, crashes, is killed) and gives the screen back to the console. Before this a program that died with a
+  window open left win32k owning the screen forever; that matches "the keyboard toggle still works but nothing else".
 
-`WmPolicy` is a table of functions (metrics, placement, client area, layout, hit test, zoom, arrange).
+## Tiled window manager (`wm_tile`, default)
 
-* `wm_win31` (active): overlapped windows with a thick frame, caption, system box, minimise/maximise boxes, menu
-  bar; windows can be moved and sized by dragging (user32 tracks the drag with mouse capture).
-* `wm_phone` (**stub, selectable with `SetWindowPolicy(W32_POLICY_PHONE)`, not exercised**): the stricter later policy
-  from the plan: every top-level window fills the screen or half of it, no dragging, dialogs small and fixed.
+Portrait: two cells, top and bottom. Landscape: left and right. A window may also be *full* (both cells) or in the
+*background* (not shown, state kept). New window: splits; with both cells busy it replaces the active cell and the
+replaced one goes to the background; closing brings the latest background window back. `TileCommand(TILE_SWAP)`
+exchanges the cells, `TILE_RESIZE` toggles the active window between its cell and full. No dragging. Only dialogs
+and message boxes (popups) leave the tiles: `DialogRect(&r, 25|35|55|60|75|95, DLG_TOP|CENTER|BOTTOM)` gives the
+GUIDialog-style rectangle (screen height * pct / 100 - 6, full width) inside the work area.
+
+## Controls, resources, dialogs
+
+* BUTTON, STATIC, single-line EDIT are real. LISTBOX, SCROLLBAR and COMBOBOX are still stubs.
+* **File browser** `FileDialog(owner, title, path, max, "*.c;*.h", save)` (lib/w32/filedlg.c): directory line, list of
+  `..`, `[dirs]` and files (directories first), name field, OK/Cancel, ^ v paging; a tap selects, a tap on the
+  selected row opens it. TC32's Open and Save as use it. Directory listing is `findfirst/findnext`.
+* **Resources** are compiled by `RC.EXE` (menus, dialogs, strings, icons) into C tables that are linked into the
+  program (not a PE `.rsrc` section); programs call `rc_init()`.
+* Command lines are limited to 127 characters by the kernel. TC, TC32 pass tool arguments in a response file
+  (`@file`), and `spawnv` fails with E2BIG instead of cutting an argument in two.
 
 ## What is real and what is a stub
 
 | Part | State |
 |---|---|
-| GDI: DCs, clipping, solid/hollow brushes, pens, stock objects, fixed font text, lines, rectangles, round rects, ellipse, polygon, bitmaps, ROP2 | implemented, drawn in the simulator |
-| Windows, classes, z-order, focus, capture, timers, update regions, `WM_PAINT` coalescing | implemented |
-| BUTTON (push, default, check, radio, group), STATIC | implemented |
-| EDIT, LISTBOX, SCROLLBAR, COMBOBOX | **stubs**: they draw a white box and take focus |
-| Menu bar + one drop-down level, `WM_COMMAND`, keyboard Up/Down/Enter/Esc in a popup | implemented (no accelerators, no sub-sub-menus, no `TrackPopupMenu`) |
-| `MessageBox` (OK, OK/Cancel, Yes/No, Yes/No/Cancel) | implemented, modal loop |
-| Dialog boxes from resources (`DialogBox`), common dialogs, resources/icons/cursors | **not started** |
-| Minimise | button drawn, does nothing (no icons or task bar) |
-| `SetTextAlign`, `LineDDA` | `LineDDA` works; text alignment is stored but `TextOut` ignores it |
-| Real fonts | one built-in fixed font |
-| Cross-thread `SendMessage` reply, multiple processes sharing one desktop | not done |
-| Cursor drawing | none |
-
-## Mapping to the 1604 (Redstone) layout
-
-Redstone splits the Windows subsystem into `win32kbase` (common), `win32kfull` (desktop) and `win32kmin` (the
-OneCore/phone subset) behind `win32k.sys`. Here the same split is a convention inside one driver:
-`gdi.c` + the generic part of `user.c` are "base", `wm_win31` is "full", `wm_phone` is "min". Nothing forces the split
-yet; it keeps the later removal of dragging and overlapping windows to a policy swap.
+| GDI subset: DCs, clipping, pens/brushes, NT 3.5 proportional fonts, text, lines, rects, ellipse, polygon, bitmaps, ROP2 | implemented, drawn in the simulator |
+| Windows, classes, z-order, focus, capture, timers, update regions, `WM_PAINT` coalescing, partial (dirty-rect) flush | implemented |
+| Menu bar + one drop-down level, MessageBox, DialogBox from resources, FileDialog | implemented |
+| LISTBOX / SCROLLBAR / COMBOBOX controls, accelerators, sub-menus, cursors | not done |
+| Cross-thread `SendMessage` reply | not done |
+| Anything on real hardware | **not run** |
 
 ## Try it
 
-* Host: `make sim && build/neptune-sim build/sim/NEPTUNE.IMG sim/demo-win.txt out/ && python3 tools/ppm2png.py out/*.ppm`
-* On a device image (CP400/QEMU): `\TC\EXAMPLES\WIN\WINHELLO.EXE` (built by sh4cc from `apps/winhello`).
-* Your own program: `#include <windows.h>`, `WinMain`; link `\TC\LIB\WINRT.RSP` objects.
+* Host: `make sim && build/neptune-sim build/sim/NEPTUNE.IMG sim/demo-ui.txt out/` (`tools/ppm2png.py` converts the shots).
+* Device image: `\TC\BIN\PROGMAN.EXE`, `\TC\BIN\TC32.EXE`, `\TC\EXAMPLES\WIN\WINHELLO.EXE` (build it with `cc winhello`).
+* Your own program: `#include <windows.h>`, `WinMain`, a `.rc` next to it; `cc name` or TC/TC32 *Make* does the rest.

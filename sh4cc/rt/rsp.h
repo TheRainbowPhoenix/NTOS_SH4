@@ -64,6 +64,19 @@ static char **rsp_expand(int argc, char **argv)
         } else
             rsp_add(argv[i]);
     }
+    /* "-E file" can also come from a response file (the IDE keeps its command lines under 127 characters) */
+    {
+        int j = 0;
+        for (i = 0; i < rsp_count; i++) {
+            if (rsp_words[i][0] == '-' && rsp_words[i][1] == 'E' && !rsp_words[i][2] && i + 1 < rsp_count) {
+                int fd = open(rsp_words[++i], OUTPUT_FLAGS, 438);
+                if (fd >= 0)
+                    diag_fd = fd;
+            } else
+                rsp_words[j++] = rsp_words[i];
+        }
+        rsp_count = j;
+    }
     rsp_words[rsp_count] = 0;
     return rsp_words;
 }

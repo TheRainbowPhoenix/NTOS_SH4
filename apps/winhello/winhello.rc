@@ -17,7 +17,7 @@ IDR_MAIN MENU BEGIN
 END
 
 IDD_ABOUT DIALOG 0, 0, 320, 120 CAPTION "About WinHello" HEIGHT 35 ALIGN CENTER BEGIN
-    LTEXT "Neptune OS 0.2.9", -1, 56, 10, 200, 14
+    LTEXT "Neptune OS 0.2.10", -1, 56, 10, 200, 14
     LTEXT "GDI, tiled windows, resources", -1, 56, 28, 240, 14
     DEFPUSHBUTTON "OK", 1, 120, 60, 80, 24
 END

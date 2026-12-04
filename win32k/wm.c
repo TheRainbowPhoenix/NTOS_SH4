@@ -10,8 +10,8 @@ static int work_h(void)
 {
     INBV_INFO i;
     InbvGetInfo(&i);
-    int h = i.Rows * i.FontHeight;
     int full = HalGetBoard()->Height;
+    int h = full - i.BottomReserve;          /* the DOS keyboard's share, whatever the console font */
     return (h > 0 && h <= full ? h : full) - w32_reserved_bottom;
 }
 static int is_small(void)

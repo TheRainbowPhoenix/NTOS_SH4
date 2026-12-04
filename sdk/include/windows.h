@@ -195,6 +195,9 @@ int RotateDisplay(void);
 /* tiled window manager: TILE_SWAP exchanges the two cells, TILE_RESIZE toggles the active window between a cell and the whole screen */
 #define TILE_SWAP 1
 #define TILE_RESIZE 2
+/* the file browser: path in/out (full path), filter like "*.c;*.h" or 0, save: 1 allows a new name */
+BOOL FileDialog(HWND owner, LPCSTR title, LPSTR path, int max, LPCSTR filter, int save);
+#define TILE_KEYBOARD 3   /* show or hide the on-screen keyboard (the one the console uses too) */
 int TileCommand(int cmd);
 /* the on-screen keyboard process: PostKey sends a key to the focused window, ReserveWorkArea keeps the bottom free for it */
 int PostKey(UINT vk, UINT ch);

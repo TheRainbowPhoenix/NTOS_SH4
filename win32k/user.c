@@ -522,10 +522,41 @@ static void route_mouse(int type, int x, int y)
     if (type == CON_EVENT_MOUSE_UP) mouse_down = 0;
 }
 /* take whatever the input queue holds; called by every thread that waits for messages */
+/* The DOS keyboard (osk.sys) shows or hides itself at any time; the console's row count follows it, and so
+ * does the work area. When it changes: new metrics, tiles and dialogs fit the rest, and the strip that
+ * changed owner is repainted (a hidden keyboard leaves its pixels behind). */
+static int last_work;
+static void tile_apply(void);
+static void work_sync(void)
+{
+    int w = work_h(), old = last_work;
+    if (w == old) return;
+    last_work = w;
+    metrics_refresh();
+    if (!old) return;
+    if (wm == &wm_tile) tile_apply();
+    for (int i = wnd[DESKTOP].child; i != NONE; i = wnd[i].next) {       /* dialogs and menus stay above it */
+        Wnd *p = &wnd[i];
+        if (!(p->style & WS_VISIBLE) || !(p->style & WS_POPUP)) continue;
+        int h = p->rect.bottom - p->rect.top;
+        if (p->rect.bottom > w) {
+            W32_RECT r = p->rect, was = p->rect;
+            r.bottom = w; r.top = w - h < 0 ? 0 : w - h;
+            if (r.bottom - r.top > w) r.bottom = r.top + w;
+            set_rect(i, &r);
+            expose(&was);
+        }
+    }
+    if (w > old) {
+        W32_RECT strip = { 0, old, HalGetBoard()->Width, w };
+        expose(&strip);
+    }
+}
 static void pump_input(void)
 {
     ULONG v;
-    while (IoReadInputTimeout(&v, 0)) {
+    work_sync();
+    while (IoReadInputGrabbed(&v)) {
         if (NINPUT_IS_MOUSE(v)) route_mouse(NINPUT_TYPE(v), NINPUT_X(v), NINPUT_Y(v));
         else route_key(v);
     }
@@ -611,9 +642,10 @@ static int tileable(int i) { return wm == &wm_tile && i != NONE && i != DESKTOP 
 static unsigned bg_counter;
 static void tile_cell(int slot, W32_RECT *r)
 {
-    int W = HalGetBoard()->Width, H = HalGetBoard()->Height - w32_reserved_bottom;
+    int W = HalGetBoard()->Width, H = work_h();                  /* above the on-screen keyboard */
+    int portrait = HalGetBoard()->Height >= W;                   /* the panel's orientation, not the leftover area's */
     if (slot == 2) { *r = (W32_RECT){ 0, 0, W, H }; return; }
-    if (H >= W) *r = slot == 0 ? (W32_RECT){ 0, 0, W, H / 2 } : (W32_RECT){ 0, H / 2, W, H };     /* portrait: top, bottom */
+    if (portrait) *r = slot == 0 ? (W32_RECT){ 0, 0, W, H / 2 } : (W32_RECT){ 0, H / 2, W, H };     /* portrait: top, bottom */
     else *r = slot == 0 ? (W32_RECT){ 0, 0, W / 2, H } : (W32_RECT){ W / 2, 0, W, H };            /* landscape: left, right */
 }
 static void tile_set_slot(int i, int slot)
@@ -1133,7 +1165,7 @@ static W32_RES user_service(unsigned svc, W32_ARG *a, int *handled)
         get_ncinfo(i, (W32_NCINFO *)a[1]);
         return 1;
     }
-    case W32_GetSystemMetrics: return sys_metric((int)a[0]);
+    case W32_GetSystemMetrics: work_sync(); return sys_metric((int)a[0]);
     case W32_ScrollWindow: {             /* hwnd, dx, dy */
         int i = idx_of(a[0]);
         if (i == NONE) return 0;
@@ -1187,7 +1219,8 @@ static W32_RES user_service(unsigned svc, W32_ARG *a, int *handled)
         return px;
     }
     case W32_TileCommand: {              /* 1 swap, 2 resize the active window */
-        if (wm != &wm_tile) return 0;
+        if (wm != &wm_tile && a[0] != 3) return 0;
+        if (a[0] == 3) { IoSetKeyboardVisible(!IoQueryKeyboardVisible()); work_sync(); return 1; }
         if (a[0] == 1) { tile_swap(); return 1; }
         int ai = idx_of(active_h);
         if (a[0] == 2 && tileable(ai)) { tile_toggle_full(ai); return 1; }

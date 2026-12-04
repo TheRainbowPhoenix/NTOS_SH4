@@ -170,7 +170,9 @@ static void gdi_init_stock(void)
     }
 }
 static int w32_screen_w(void) { return HalGetBoard()->Width; }
-static int w32_screen_h(void) { return HalGetBoard()->Height; }
+static int work_h(void);        /* wm.c: the screen above the on-screen keyboard */
+/* drawing stops at the top of the keyboard: its pixels belong to osk.sys */
+static int w32_screen_h(void) { return work_h(); }
 
 /* ------------------------------------------------------------------ DCs */
 static HND dc_alloc(void)

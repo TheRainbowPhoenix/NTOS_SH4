@@ -317,6 +317,8 @@
 #define SM_CYMIN 21
 #define SM_CXSIZE 22
 #define SM_CYSIZE 23
+#define SM_CXWORK 25     /* Neptune: the screen above the on-screen keyboard; dialogs and menus fit in it */
+#define SM_CYWORK 26
 #define SM_PORTRAIT 24   /* Neptune: non-zero when the screen is taller than wide */
 /* GDI */
 #define WHITE_BRUSH 0

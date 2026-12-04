@@ -184,7 +184,7 @@ $(B)/sh/image_exword.o: boot/ntldr/image.S $(B)/exword/NEPTUNE.IMG
 # (the EX-word image stays lean).  TOOLCHAIN=0 leaves it out.
 TOOLCHAIN ?= 1
 TCDIR = sh4cc/build/tc
-$(B)/tc.stamp: $(wildcard sh4cc/*.c sh4cc/src/*.c sh4cc/src/*.h sh4cc/rt/* sh4cc/asm/*.c sh4cc/neptune/*.c sh4cc/neptune/*.py sh4cc/neptune/tc/* sh4cc/neptune/include/* sh4cc/neptune/examples/* sh4cc/neptune/examples/borland/* lib/w32/* apps/winhello/* apps/tc32/* apps/progman/* apps/osk32/* sdk/include/windows.h sdk/include/winconst.h sdk/include/w32k.h) sh4cc/Makefile
+$(B)/tc.stamp: $(wildcard sh4cc/*.c sh4cc/src/*.c sh4cc/src/*.h sh4cc/rt/* sh4cc/asm/*.c sh4cc/neptune/*.c sh4cc/neptune/*.py sh4cc/neptune/tc/* sh4cc/neptune/include/* sh4cc/neptune/examples/* sh4cc/neptune/examples/borland/* lib/w32/* apps/winhello/* apps/tc32/* apps/progman/* sdk/include/windows.h sdk/include/winconst.h sdk/include/w32k.h) sh4cc/Makefile
 	$(MAKE) -C sh4cc neptune-tools
 	@mkdir -p $(@D) && touch $@
 $(B)/NEPTUNE.IMG: $(PEFILES) $(TESTEXES) $(B)/pe/testdll.dll $(APPEXES) config/SYSTEM config/readme.txt tools/mkimage.py $(if $(filter 1,$(TOOLCHAIN)),$(B)/tc.stamp)

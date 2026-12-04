@@ -65,6 +65,8 @@ NTSTATUS IoCompleteRequest(PIRP Irp, NTSTATUS Status, ULONG_PTR Information);
 void IoGetBootImage(const void **Base, ULONG *Size);
 const HOST_BRIDGE *IoGetHostBridge(void);      /* 0 on a bare boot */
 void IoPostInput(ULONG Character);
+void IoGrabInput(int On);                       /* the window system takes the input from the console */
+int IoReadInputGrabbed(ULONG *Input);           /* its reader: never blocks */
 ULONG IoReadInput(void);                       /* blocks */
 /* 0 if nothing arrived within Ticks (~0u: forever) */
 int IoReadInputTimeout(ULONG *Input, ULONG Ticks);
@@ -78,6 +80,7 @@ void KeSetEvent(PKEVENT Event);
 NTSTATUS KeWaitForSingleObject(PVOID Object, ULONG TimeoutTicks); /* ~0u: forever */
 void KeRegisterTickCallback(void (*Callback)(void));
 ULONG KeQueryTickCount(void);
+void PsRegisterThreadExit(void (*Callback)(ULONG Tid));   /* called for each thread as it is terminated */
 ULONG PsGetCurrentThreadId(void);              /* a unique value per thread */
 
 PVOID ExAllocatePoolWithTag(ULONG Size, ULONG Tag);
@@ -98,7 +101,7 @@ void InbvFillRect(int x, int y, int w, int h, USHORT Color);
 void InbvFlush(int y0, int y1);
 void InbvFlushRect(int x0, int y0, int x1, int y1);
 void InbvSetBottomReserve(int Pixels);         /* keeps the console above a keyboard */
-typedef struct { int Columns, Rows, CursorX, CursorY, Attribute, FontHeight; } INBV_INFO;
+typedef struct { int Columns, Rows, CursorX, CursorY, Attribute, FontHeight, BottomReserve; } INBV_INFO;
 void InbvGetInfo(INBV_INFO *Info);
 int InbvSetFont(int Pixels);                   /* 8, 10 or 12 */
 void InbvSetColor(int Attribute);              /* <0: the startup colours */

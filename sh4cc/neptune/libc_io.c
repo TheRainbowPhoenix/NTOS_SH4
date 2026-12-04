@@ -578,6 +578,11 @@ int spawnv(int mode, const char *path, char **argv)
             strcat(line, " ");
         strncat(line, argv[i], 190 - strlen(line));
     }
+    /* the kernel keeps 127 characters of a command line; a longer one would arrive cut in the middle of an argument */
+    if (strlen(line) > 124) {
+        errno = 7;       /* E2BIG: use a response file (@name) */
+        return -1;
+    }
     return sys_spawn(path, line, mode == P_WAIT);
 }
 int spawnl_args(const int *a)

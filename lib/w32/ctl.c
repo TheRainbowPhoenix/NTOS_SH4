@@ -248,6 +248,7 @@ static LRESULT FAR PASCAL edit_proc(HWND h, UINT msg, WPARAM w, LPARAM l)
     }
     case WM_CHAR:
         if (w == 8) { if (*st > 0) { memmove(t + *st - 1, t + *st, n - *st + 1); (*st)--; SetWindowText(h, t); } }
+        else if (w == 13) { SendMessage(GetParent(h), WM_COMMAND, IDOK, (LPARAM)h); return 0; }   /* Enter: the dialog's default button */
         else if (w >= 32 && w < 256 && n < 90) { memmove(t + *st + 1, t + *st, n - *st + 1); t[*st] = (char)w; (*st)++; SetWindowText(h, t); }
         else return 0;
         InvalidateRect(h, 0, FALSE);

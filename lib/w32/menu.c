@@ -106,7 +106,7 @@ static UINT popup_loop(HWND owner, Menu *m, int sx, int sy)
     GetTextMetrics(dc, &tm);
     ih = tm.tmHeight + 4;
     for (i = 0; i < m->n; i++) { int t = text_w(dc, m->it[i].text) + 24; if (t > w) w = t; }
-    sw = GetSystemMetrics(SM_CXSCREEN); sh = GetSystemMetrics(SM_CYSCREEN);
+    sw = GetSystemMetrics(SM_CXSCREEN); sh = GetSystemMetrics(SM_CYWORK);
     box.left = sx; box.top = sy; box.right = sx + w + 2; box.bottom = sy + m->n * ih + 2;
     if (box.right > sw) { box.left -= box.right - sw; box.right = sw; }
     if (box.bottom > sh) { box.top -= box.bottom - sh; box.bottom = sh; }

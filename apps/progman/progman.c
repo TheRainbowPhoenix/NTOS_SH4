@@ -11,11 +11,10 @@ static const Item items[] = {
     { "TC32",      "\\TC\\BIN\\TC32.EXE",                0x001F },
     { "TC",        "\\TC\\BIN\\TC.EXE",                  0x0410 },
     { "WinHello",  "\\TC\\EXAMPLES\\WIN\\WINHELLO.EXE",  0xC800 },
-    { "Keyboard",  "\\TC\\BIN\\OSK32.EXE",      0x8410 },
     { "Prompt",    "\\Windows\\System32\\cmd.exe",       0x0000 },
     { "RC",        "\\TC\\BIN\\RC.EXE",                  0x7BEF },
 };
-#define NITEMS 6
+#define NITEMS 5
 #define CELL_W 96
 #define CELL_H 88
 
@@ -139,8 +138,8 @@ static LRESULT FAR PASCAL PmProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         case IDM_EXIT: DestroyWindow(h); break;
         case IDM_SWAP: TileCommand(TILE_SWAP); break;
         case IDM_RESIZE: TileCommand(TILE_RESIZE); break;
-        case IDM_KEYBD: WinExec("\\TC\\BIN\\OSK32.EXE", SW_SHOWNORMAL); break;
-        case IDM_ABOUT: MessageBox(h, "Neptune Program Manager 0.2.9", "Program Manager", MB_OK); break;
+        case IDM_KEYBD: TileCommand(TILE_KEYBOARD); break;
+        case IDM_ABOUT: MessageBox(h, "Neptune Program Manager 0.2.10", "Program Manager", MB_OK); break;
         }
         return 0;
     case WM_DESTROY:
