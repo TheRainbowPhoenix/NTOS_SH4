@@ -70,13 +70,20 @@ static const HOST_OPS ops = { h_open, h_close, h_size, h_seek, h_read, h_write, 
                               h_find_first, h_find_next, h_find_close };
 static HOST_VOLUME volume;
 
-static const char *const folders[] = {
-    "\\\\drv0\\NEPTU\\_CONTENT", "\\\\drv0\\CASIO\\NEPTU\\_CONTENT",
-    "\\\\crd0\\NEPTU\\_CONTENT", "\\\\crd0\\CASIO\\NEPTU\\_CONTENT",
-    /* installed in place of the NTOS add-in */
-    "\\\\drv0\\NTOSH\\_CONTENT", "\\\\drv0\\CASIO\\NTOSH\\_CONTENT",
-    "\\\\crd0\\NTOSH\\_CONTENT", "\\\\crd0\\CASIO\\NTOSH\\_CONTENT",
+/* Where the transfer tool puts an add-in's files, as Edelweiss searches for
+ * them: the drive roots below, then the application's folder, then _CONTENT.
+ * Card 1 is where a dictionary shows "In Card1". */
+static const char *const roots[] = {
+    "\\\\drv0", "\\\\drv0\\CASIO", "\\\\crd0\\CASIO", "\\\\crd1\\CASIO", "\\\\crd0", "\\\\crd1",
 };
+/* NTOSH: installed in place of the NTOS add-in */
+static const char *const apps[] = { "NEPTU", "NTOSH" };
+#define FOLDERS (ARRAYSIZE(roots) * ARRAYSIZE(apps) * 2)
+static void folder_name(char *out, ULONG i)
+{
+    ULONG content = i % 2, app = i / 2 % ARRAYSIZE(apps), root = i / 2 / ARRAYSIZE(apps);
+    rtl_snprintf(out, HOSTFS_PATH_CAP, "%s\\%s%s", roots[root], apps[app], content ? "" : "\\_CONTENT");
+}
 
 /* Waits for keys to be let go, but not for ever: on real dictionaries a
  * switch or sensor can hold a bit of the matrix high, and an emulator's never
@@ -113,16 +120,22 @@ const char *stage1_main(const EXWORD_ARGS *a)
     HalBoard = HalQueryBoard(a->Board);
     found = a->Name;
     UCHAR *image = (UCHAR *)(a->ArenaStart + 0xC000);
-    const char *folder = 0;
-    int size = 0;
-    for (ULONG i = 0; !size && i < ARRAYSIZE(folders); i++) {
-        size = read_image(folders[i], a->Path, a->Bounce, image, 0x60000);
-        folder = folders[i];
-    }
-    if (size <= 0) return size ? "NEPTUNE.IMG could not be read" : "no NEPTUNE.IMG beside the add-in";
+    static char folder[HOSTFS_PATH_CAP];
     char line[96];
+    int size = 0;
+    for (ULONG i = 0; !size && i < FOLDERS; i++) {
+        folder_name(folder, i);
+        size = read_image(folder, a->Path, a->Bounce, image, 0x60000);
+    }
+    if (size <= 0) {
+        if (a->Say && !size) {                  /* say where it looked */
+            a->Say(13, "looked for NEPTUNE.IMG in <root>\\NEPTU\\_CONTENT and <root>\\NEPTU,");
+            a->Say(14, "roots: drv0, drv0\\CASIO, crd0\\CASIO, crd1\\CASIO, crd0, crd1");
+        }
+        return size ? "NEPTUNE.IMG could not be read" : "no NEPTUNE.IMG found beside the add-in";
+    }
     if (a->Say) {
-        rtl_snprintf(line, sizeof(line), "4 NEPTUNE.IMG read, %u bytes", (ULONG)size);
+        rtl_snprintf(line, sizeof(line), "4 NEPTUNE.IMG read from %s", folder);
         a->Say(4, line);
     }
 

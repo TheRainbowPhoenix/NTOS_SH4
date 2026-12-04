@@ -38,7 +38,7 @@ HEADERS  = $(wildcard sdk/include/* ntoskrnl/inc/* ntoskrnl/mm/*.h boot/ntldr/*.
 # stage side of the host file bridge
 HOSTSRC  = host/gate.c host/world.c host/world.S host/stage.c
 
-all: $(B)/qemu.bin $(B)/UPDADN2.BIN $(B)/neptune.hh3 $(B)/neptune.d01 $(B)/ntos_sh.d01 $(B)/exword/NEPTUNE.IMG xfiles
+all: $(B)/qemu.bin $(B)/UPDADN2.BIN $(B)/neptune.hh3 $(B)/neptune.d01 $(B)/exword/NEPTUNE.IMG xfiles
 
 $(B)/sh/%.c.o: %.c $(HEADERS)
 	@mkdir -p $(@D)
@@ -179,9 +179,25 @@ $(B)/sh/image_exword.o: boot/ntldr/image.S $(B)/exword/NEPTUNE.IMG
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -Wa,-I,$(B)/exword -c $< -o $@
 
-$(B)/NEPTUNE.IMG: $(PEFILES) $(TESTEXES) $(B)/pe/testdll.dll $(APPEXES) config/SYSTEM config/readme.txt tools/mkimage.py
-	$(PYTHON) tools/mkimage.py $@ $(IMAGEMAP)
+# The on-device C toolchain (sh4cc/): SH4CC, SHLINK, ASMSH, TC (editor), CC, headers, runtime and
+# examples under \TC.  It is built by its own Makefile and only goes into the CP400/QEMU image
+# (the EX-word image stays lean).  TOOLCHAIN=0 leaves it out.
+TOOLCHAIN ?= 1
+TCDIR = sh4cc/build/tc
+$(B)/tc.stamp: $(wildcard sh4cc/*.c sh4cc/src/*.c sh4cc/src/*.h sh4cc/rt/* sh4cc/asm/*.c sh4cc/neptune/*.c sh4cc/neptune/*.py sh4cc/neptune/tc/* sh4cc/neptune/include/* sh4cc/neptune/examples/* sh4cc/neptune/examples/borland/*) sh4cc/Makefile
+	$(MAKE) -C sh4cc neptune-tools
+	@mkdir -p $(@D) && touch $@
+$(B)/NEPTUNE.IMG: $(PEFILES) $(TESTEXES) $(B)/pe/testdll.dll $(APPEXES) config/SYSTEM config/readme.txt tools/mkimage.py $(if $(filter 1,$(TOOLCHAIN)),$(B)/tc.stamp)
+	$(PYTHON) tools/mkimage.py $@ $(IMAGEMAP) $(if $(filter 1,$(TOOLCHAIN)),--tree '\TC=$(TCDIR)')
 	$(PYTHON) tools/check_drivers.py $@ config/SYSTEM cp400 qemu
+
+# UPDADN2 is an EX-word update image with a 1 MB-class OS region: it carries the image without \TC.
+$(B)/notc/NEPTUNE.IMG: $(PEFILES) $(TESTEXES) $(B)/pe/testdll.dll $(APPEXES) config/SYSTEM config/readme.txt tools/mkimage.py
+	@mkdir -p $(@D)
+	$(PYTHON) tools/mkimage.py $@ $(IMAGEMAP)
+$(B)/sh/image_notc.o: boot/ntldr/image.S $(B)/notc/NEPTUNE.IMG
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -Wa,-I,$(B)/notc -c $< -o $@
 
 # ---- stage0s ----
 $(B)/sh/image.o: boot/ntldr/image.S $(B)/NEPTUNE.IMG
@@ -189,7 +205,7 @@ $(B)/sh/image.o: boot/ntldr/image.S $(B)/NEPTUNE.IMG
 	$(CC) $(CFLAGS) -Wa,-I,$(B) -c $< -o $@
 $(B)/qemu.elf: $(call obj,boot/ntldr/start.S boot/ntldr/qemu/main.c $(HOSTSRC) host/testhost.c $(LSRC) lib/sh_math.S) $(B)/sh/image.o boot/ntldr/stage.ld
 	$(LD) -EB -z noexecstack --no-warn-rwx-segments -T boot/ntldr/stage.ld --defsym LOAD=0x8C800000 --defsym LIMIT=0x8D000000 -o $@ $(filter %.o,$^)
-$(B)/updadn2.elf: $(call obj,boot/ntldr/updadn2/header.S boot/ntldr/start.S boot/ntldr/updadn2/main.c $(LSRC) lib/sh_math.S) $(B)/sh/image.o boot/ntldr/updadn2/updadn2.ld
+$(B)/updadn2.elf: $(call obj,boot/ntldr/updadn2/header.S boot/ntldr/start.S boot/ntldr/updadn2/main.c $(LSRC) lib/sh_math.S) $(B)/sh/image_notc.o boot/ntldr/updadn2/updadn2.ld
 	$(LD) -EB -z noexecstack --no-warn-rwx-segments -T boot/ntldr/updadn2/updadn2.ld -o $@ $(filter %.o,$^)
 $(B)/neptune.hh3: $(call obj,boot/ntldr/hh3/start.S boot/ntldr/hh3/main.c boot/ntldr/hh3/os.c $(HOSTSRC) $(LSRC) lib/sh_math.S) boot/ntldr/hh3/hh3.ld
 	$(LD) -EB -n -z noexecstack --no-warn-rwx-segments --gc-sections -T boot/ntldr/hh3/hh3.ld -o $@ $(filter %.o,$^)
@@ -207,11 +223,11 @@ $(B)/stage1_%.bin: $(B)/stage1_%.elf
 $(B)/sh/d01_start.o: $(X)/d01_start.S $(B)/stage1_a8500.bin $(B)/stage1_d6600.bin
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -Wa,-I,$(B) -c $< -o $@
-$(B)/neptune.d01 $(B)/ntos_sh.d01 &: $(B)/sh/d01_start.o $(call obj,$(X)/d01.c lib/rtl.c lib/sh_math.S) $(X)/d01.ld tools/mkd01.py
+$(B)/neptune.d01: $(B)/sh/d01_start.o $(call obj,$(X)/d01.c lib/rtl.c lib/sh_math.S) $(X)/d01.ld tools/mkd01.py
 	$(LD) -EB -z noexecstack --no-warn-rwx-segments --gc-sections -T $(X)/d01.ld -o $(B)/neptune-d01.elf $(filter %.o,$^)
 	$(OBJCOPY) -O binary -j .text $(B)/neptune-d01.elf $(B)/d01.text
 	$(OBJCOPY) -O binary -j .data $(B)/neptune-d01.elf $(B)/d01.data
-	$(PYTHON) tools/mkd01.py $(B)/neptune.d01 neptu $(B)/d01.text $(B)/d01.data
+	$(PYTHON) tools/mkd01.py $@ neptu $(B)/d01.text $(B)/d01.data
 	@# same code under the NTOSH module name, to drop into an installed NTOS_SH4 add-in
 	$(PYTHON) tools/mkd01.py $(B)/ntos_sh.d01 ntosh $(B)/d01.text $(B)/d01.data
 # The hh3 and EX-word loader code itself, over fake hosts, bootable in QEMU
@@ -241,12 +257,6 @@ run: $(B)/qemu.bin
 	qemu-system-sh4eb -M r2d -cpu sh7785 -kernel $< -display none -monitor none -serial null -serial stdio
 
 xfiles: $(XFILES)
-
-# Always build and package fresh device outputs, even if dist/ exists in Git.
-.PHONY: dist
-dist: all
-	$(PYTHON) tools/package_dist.py --build $(B) --dist dist --artifacts $(B)/artifacts
-
 include sim/sim.mk
 
 clean:
@@ -260,3 +270,7 @@ test: tests/hostfs_test.c host/gate.c sdk/include/hostfs.h
 	@mkdir -p $(B)
 	cc -Wall -Wextra -Werror -fsanitize=address,undefined -g -idirafter sdk/include -o $(B)/hostfs_test tests/hostfs_test.c host/gate.c
 	$(B)/hostfs_test
+	python3 tools/mkfugue.py -o $(B)/fugue.img "a.txt=tests/data/a.txt" "Long File Name.txt=tests/data/a.txt" "Neptune/readme.txt=tests/data/a.txt" "big.bin=tests/data/big.bin" >/dev/null
+	cc -Wall -Wextra -Werror -Wno-missing-field-initializers -fsanitize=address,undefined -g -idirafter sdk/include -o $(B)/fugue_test tests/fugue_test.c
+	$(B)/fugue_test $(B)/fugue.img tests/data/big.bin
+	$(MAKE) -C sh4cc test

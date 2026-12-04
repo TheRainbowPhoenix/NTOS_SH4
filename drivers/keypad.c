@@ -18,7 +18,12 @@ static const KEY cp400[] = {
     CP(45, '1', '1'), CP(44, '2', '2'), CP(42, '3', '3'), CP(51, '-', '_'),
     CP(35, '0', '0'), CP(34, '.', ':'), CP(32, ' ', ' '), CP(41, '+', '+'),
     CP(72, '^', '^'), CP(36, '-', '-'),
+    /* the D-pad: positions as wince-classpad's fx-CP400 layout */
+    CP(73, NKEY_LEFT, NKEY_HOME), CP(84, NKEY_UP, NKEY_UP), CP(74, NKEY_DOWN, NKEY_DOWN),
+    CP(83, NKEY_RIGHT, NKEY_END),
 };
+#define CP_KEYBOARD_ROW 5                       /* the "Keyboard" key, code 85 */
+#define CP_KEYBOARD_COL 7
 #define CP_SHIFT_ROW 1
 #define CP_SHIFT_COL 7
 /* EX-word: row and column from gint-exword's matrix table (src/keysc/keydev.c).
@@ -95,6 +100,10 @@ static void poll(void)
         for (ULONG i = 0; i < ARRAYSIZE(cp400); i++)
             if (pressed(now, cp400[i].row, cp400[i].col))
                 IoPostInput((UCHAR)(shift ? cp400[i].shifted : cp400[i].normal));
+        if (pressed(now, CP_KEYBOARD_ROW, CP_KEYBOARD_COL)) {
+            IoSetKeyboardVisible(!IoQueryKeyboardVisible());
+            IoPostInput(NKEY_RESIZE);
+        }
     }
     memcpy(previous, now, sizeof(previous));
 }

@@ -4,6 +4,25 @@ int declared_static;
 int saw_extern;
 struct Node *current_switch;
 struct Node *parse_asm_body(void);
+/* goto: labels are numbered per function; the IR label is made when first needed */
+#define GOTO_MAX 32
+char *goto_names[GOTO_MAX];
+int goto_defined[GOTO_MAX];
+int goto_ir[GOTO_MAX];
+int goto_count;
+int goto_slot(char *name)
+{
+    int i;
+    for (i = 0; i < goto_count; i++)
+        if (string_equal(goto_names[i], name))
+            return i;
+    if (goto_count >= GOTO_MAX)
+        compile_error("too many labels");
+    goto_names[goto_count] = intern_local(name, string_length(name));
+    goto_defined[goto_count] = 0;
+    goto_ir[goto_count] = -1;
+    return goto_count++;
+}
 
 void skip_parentheses(void)
 {
@@ -31,7 +50,10 @@ int skip_qualifiers(void)
         } else if (accept("extern"))
             saw_extern = 1;
         else if (!accept("const") && !accept("volatile") && !accept("signed") &&
-                 !accept("inline") && !accept("register"))
+                 !accept("inline") && !accept("register") && !accept("far") && !accept("near") &&
+                 !accept("huge") && !accept("cdecl") && !accept("pascal") && !accept("_far") &&
+                 !accept("_near") && !accept("_cdecl") && !accept("_pascal") && !accept("__far") &&
+                 !accept("__near") && !accept("__cdecl") && !accept("_export") && !accept("_huge"))
             return is_static;
     }
 }
@@ -41,15 +63,18 @@ int starts_type(void)
     if (token_kind != KID)
         return 0;
     if (token_is("int") || token_is("char") || token_is("void") || token_is("short") ||
-        token_is("long") || token_is("unsigned") || token_is("signed") || token_is("struct") ||
+        token_is("long") || token_is("unsigned") || token_is("signed") || token_is("struct") || token_is("union") ||
         token_is("enum") || token_is("const") || token_is("static") || token_is("extern") ||
         token_is("volatile") || token_is("typedef") || token_is("inline") || token_is("register") ||
-        token_is("__attribute__"))
+        token_is("__attribute__") || token_is("float") || token_is("double") || token_is("far") ||
+        token_is("near") || token_is("huge") || token_is("cdecl") || token_is("pascal") ||
+        token_is("_far") || token_is("_near") || token_is("_cdecl") || token_is("_pascal") ||
+        token_is("__far") || token_is("__near") || token_is("__cdecl"))
         return 1;
     s = find_symbol(token_text);
     return s && s->kind == STYPEDEF;
 }
-struct Type *parse_struct(void)
+struct Type *parse_struct(int is_union)
 {
     struct Sym *tag = 0;
     struct Sym *member;
@@ -61,6 +86,7 @@ struct Type *parse_struct(void)
     char member_name[256];
     int i;
     int offset = 0;
+    int biggest = 0;
     name[0] = 0;
     if (token_kind == KID) {
         for (i = 0; i <= token_length; i++)
@@ -84,9 +110,15 @@ struct Type *parse_struct(void)
         do {
             member_type = parse_declarator(base, member_name);
             member = new_symbol(member_name, SMEMBER, member_type);
-            offset = align_up(offset, member_type->align);
-            member->offset = offset;
-            offset += member_type->size;
+            if (is_union) {
+                member->offset = 0;
+                if (member_type->size > biggest)
+                    biggest = member_type->size;
+            } else {
+                offset = align_up(offset, member_type->align);
+                member->offset = offset;
+                offset += member_type->size;
+            }
             if (member_type->align > type->align)
                 type->align = member_type->align;
             if (last)
@@ -97,6 +129,8 @@ struct Type *parse_struct(void)
         } while (accept(","));
         expect(";");
     }
+    if (is_union)
+        offset = biggest;
     type->size = align_up(offset, type->align);
     return type;
 }
@@ -126,9 +160,9 @@ struct Type *parse_type_specifier(void)
     struct Sym *s;
     struct Type *t;
     if (accept("struct"))
-        return parse_struct();
+        return parse_struct(0);
     if (accept("union"))
-        compile_error("unions are not supported");
+        return parse_struct(1);
     if (accept("enum")) {
         parse_enum();
         return type_int;
@@ -149,6 +183,8 @@ struct Type *parse_type_specifier(void)
             kind = TSHORT;
         else if (accept("void"))
             kind = TVOID;
+        else if (accept("float") || accept("double"))
+            kind = TFLOAT;
         else if (accept("long")) {
             if (token_is("long"))
                 compile_error("long long is not supported");
@@ -157,6 +193,8 @@ struct Type *parse_type_specifier(void)
     }
     if (kind == TVOID)
         return type_void;
+    if (kind == TFLOAT)
+        return type_float;
     if (kind == TINT)
         return uns ? type_uint : type_int;
     if (kind == TCHAR && !uns)
@@ -294,9 +332,10 @@ void init_scalar(struct Type *type, int offset)
     int addend;
     while (n->op == NCAST)
         n = n->lhs;
-    if (n->op == NNUM)
+    if (n->op == NNUM) {
+        n = convert_value(n, type);
         put_data_value(offset, n->value, type->size);
-    else if (n->op == NSTR) {
+    } else if (n->op == NSTR) {
         put_data_value(offset, n->value, 4);
         add_relocation(offset, REL_STRING, 0);
     } else if (n->op == NFUNCADDR) {
@@ -447,7 +486,10 @@ void parse_local_declaration(struct Node **head, struct Node **tail)
                 } else if (type->kind == TSTRUCT)
                     init = new_copy(new_variable(s), parse_assignment(), type);
                 else {
-                    init = new_node(NASSIGN, new_variable(s), parse_assignment());
+                    init = parse_assignment();
+                    if (is_float(type) != is_float(init->type))
+                        init = convert_value(init, type);
+                    init = new_node(NASSIGN, new_variable(s), init);
                     init->type = type;
                 }
                 append_statement(head, tail, new_node(SEXPR, init, 0));
@@ -476,7 +518,7 @@ struct Node *parse_condition(void)
 {
     struct Node *n;
     expect("(");
-    n = parse_expression();
+    n = truth(parse_expression());
     expect(")");
     return n;
 }
@@ -511,7 +553,7 @@ struct Node *parse_statement(void)
             n->lhs = new_node(SEXPR, parse_expression(), 0);
         expect(";");
         if (!token_is(";"))
-            n->rhs = parse_expression();
+            n->rhs = truth(parse_expression());
         expect(";");
         if (!token_is(")"))
             n->third = new_node(SEXPR, parse_expression(), 0);
@@ -529,8 +571,11 @@ struct Node *parse_statement(void)
     }
     if (accept("return")) {
         n = new_node(SRET, 0, 0);
-        if (!token_is(";"))
+        if (!token_is(";")) {
             n->lhs = parse_expression();
+            if (current_function && is_float(current_function->type) != is_float(n->lhs->type))
+                n->lhs = convert_value(n->lhs, current_function->type);
+        }
         expect(";");
         return n;
     }
@@ -568,6 +613,32 @@ struct Node *parse_statement(void)
         expect(":");
         return n;
     }
+    if (accept("goto")) {
+        n = new_node(SGOTO, 0, 0);
+        n->value = goto_slot(token_text);
+        next_token();
+        expect(";");
+        return n;
+    }
+    if (token_kind == KID && !macro_depth) {
+        char *p = cursor;
+        while (*p == ' ' || *p == '\t')
+            p++;
+        if (*p == ':' && p[1] != ':') {
+            n = new_node(SLABEL, 0, 0);
+            n->value = goto_slot(token_text);
+            if (goto_defined[n->value])
+                compile_error("label defined twice");
+            goto_defined[n->value] = 1;
+            next_token();
+            expect(":");
+            outer = n;
+            if (!token_is("}"))
+                n->next = parse_statement();
+            n = new_node(SBLOCK, outer, 0);
+            return n;
+        }
+    }
     n = new_node(SEXPR, parse_expression(), 0);
     expect(";");
     return n;
@@ -593,6 +664,21 @@ struct Node *parse_asm_body(void)
 }
 void gen_function(struct Sym *f);
 /* returns 1 when a function body was parsed; code is generated at once */
+int text_add(char *dst, int n, char *src)
+{
+    while (*src)
+        dst[n++] = *src++;
+    dst[n] = 0;
+    return n;
+}
+int text_add_number(char *dst, int n, int value)
+{
+    if (value >= 10)
+        dst[n++] = '0' + value / 10;
+    dst[n++] = '0' + value % 10;
+    dst[n] = 0;
+    return n;
+}
 int parse_function(struct Type *result, char *name, int is_static)
 {
     struct Sym *f;
@@ -601,6 +687,8 @@ int parse_function(struct Type *result, char *name, int is_static)
     struct Sym *v;
     struct Type *type;
     char param_name[256];
+    char sig[32];
+    int sig_length;
     int node_mark;
     f = find_in_list(globals, name);
     if (!f)
@@ -614,13 +702,19 @@ int parse_function(struct Type *result, char *name, int is_static)
     local_symbols = 0;
     local_types = 0;
     local_pool = 0;
+    sig_length = 0;
+    goto_count = 0;
     while (!accept(")")) {
-        if (accept("..."))
-            compile_error("variadic functions are not supported");
+        if (accept("...")) {
+            sig[sig_length++] = '.';
+            continue;
+        }
         type = parse_base_type();
         if (type == type_void && token_is(")"))
             continue;
         type = parse_declarator(type, param_name);
+        if (sig_length < 30)
+            sig[sig_length++] = is_float(type) ? 'f' : 'i';
         if (type->kind == TARR)
             type = pointer_to(type->base);
         v = new_symbol(param_name, SLOCAL, type);
@@ -634,7 +728,10 @@ int parse_function(struct Type *result, char *name, int is_static)
         accept(",");
     }
     skip_qualifiers();
-    if (!accept("{")) {
+    sig[sig_length] = 0;
+    if (sig_length)
+        f->sig = intern_string(sig, sig_length);
+    if (!token_is("{")) {
         locals = 0;
         in_function = 0;
         node_count = node_mark;
@@ -645,7 +742,62 @@ int parse_function(struct Type *result, char *name, int is_static)
     current_function = f;
     f->params = params;
     f->locals = 0;
+    for (sig_length = 0; f->sig && f->sig[sig_length]; sig_length++)
+        if (f->sig[sig_length] == '.') {
+            /* "..." in a definition: pad the parameter list to 12 words, copy the extra ones
+             * into one array (__va) that va_start points at.  Reading past what the caller
+             * pushed is harmless: it only loads stack words above the call. */
+            int fixed = 0;
+            char text[640];
+            int length = 0;
+            int k;
+            for (v = params; v; v = v->next_local)
+                fixed++;
+            if (fixed > 10)
+                compile_error("too many parameters before \"...\"");
+            for (k = 0; fixed + k < 12; k++) {
+                char hidden[8];
+                hidden[0] = '_';
+                hidden[1] = '_';
+                hidden[2] = 'v';
+                hidden[3] = '0' + k / 10;
+                hidden[4] = '0' + k % 10;
+                hidden[5] = 0;
+                v = new_symbol(hidden, SLOCAL, type_int);
+                v->next = locals;
+                locals = v;
+                if (last)
+                    last->next_local = v;
+                else
+                    params = v;
+                last = v;
+            }
+            f->params = params;
+            k = 12 - fixed;
+            length = text_add(text, length, "int __va[");
+            length = text_add_number(text, length, k);
+            length = text_add(text, length, "]; char *__va_next; ");
+            for (fixed = 0; fixed < k; fixed++) {
+                length = text_add(text, length, "__va[");
+                length = text_add_number(text, length, fixed);
+                length = text_add(text, length, "] = __v");
+                text[length++] = '0' + fixed / 10;
+                text[length++] = '0' + fixed % 10;
+                text[length++] = ';';
+                text[length++] = ' ';
+            }
+            length = text_add(text, length, "__va_next = (char *)&__va[0];");
+            text[length] = 0;
+            open_builtin(intern_string(text, string_length(text)), "va_start");
+            break;
+        }
+    expect("{");
     f->body = declared_asm ? parse_asm_body() : parse_block();
+    for (sig_length = 0; sig_length < goto_count; sig_length++)
+        if (!goto_defined[sig_length]) {
+            error_detail(goto_names[sig_length]);
+            compile_error(": label not defined");
+        }
     f->defined = 1;
     gen_function(f);
     /* the return type belonged to this function's temporaries if it was built here */

@@ -6,6 +6,7 @@
  * -list prints an ASMSH-PY style listing.
  */
 #include "../rt/host.h"
+#include "../rt/rsp.h"
 
 #include "sh4enc.c"
 #include "elf.c"
@@ -88,12 +89,12 @@ void print_number(int fd, unsigned int value, int width, int radix)
 void report(char *message)
 {
     errors++;
-    print_to(2, source_name);
-    print_to(2, "(");
+    print_to(diag_fd, source_name);
+    print_to(diag_fd, "(");
     print_number(2, line_number, 0, 10);
-    print_to(2, ") : 300 (E) ");
-    print_to(2, message);
-    print_to(2, "\n");
+    print_to(diag_fd, ") : 300 (E) ");
+    print_to(diag_fd, message);
+    print_to(diag_fd, "\n");
 }
 int find_symbol(char *name)
 {
@@ -558,8 +559,8 @@ void write_object(char *path)
         if (symbol_kind[i]) {
             if ((symbol_kind[i] & EXPORTED) && !(symbol_kind[i] & IMPORTED) &&
                 symbol_place[i] < 0) {
-                print_to(2, name_pool + symbol_name[i]);
-                print_to(2, ": exported but not defined\n");
+                print_to(diag_fd, name_pool + symbol_name[i]);
+                print_to(diag_fd, ": exported but not defined\n");
                 errors++;
             }
             globals++;
@@ -596,7 +597,7 @@ void write_object(char *path)
     shoff = round_up(shstr + shnames + 26, 4);
     count = 1 + section_count + relocation_sections + 3;
     if (!elf_open(path)) {
-        print_to(2, "cannot write output\n");
+        print_to(diag_fd, "cannot write output\n");
         errors++;
         return;
     }
@@ -656,7 +657,7 @@ void write_object(char *path)
     elf_section(shnames + 8, SHT_STRTAB, 0, 0, strtab, strings, 0, 0, 1, 0);
     elf_section(shnames + 16, SHT_STRTAB, 0, 0, shstr, shnames + 26, 0, 0, 1, 0);
     if (!elf_close()) {
-        print_to(2, "write failed\n");
+        print_to(diag_fd, "write failed\n");
         errors++;
     }
 }
@@ -673,7 +674,7 @@ void reset_tables(void)
     section_filled[0] = 0;
     section_pc[0] = 0;
 }
-int main(int argc, char **argv)
+static int tool_main(int argc, char **argv)
 {
     int i;
     char *output = 0;
@@ -693,7 +694,7 @@ int main(int argc, char **argv)
             source_name = argv[i];
     }
     if (!source_name || (output && object)) {
-        print_to(2, "usage: asmsh_lite [-list] [-base address] input.src [-o flat.bin | -object "
+        print_to(diag_fd, "usage: asmsh_lite [-list] [-base address] input.src [-o flat.bin | -object "
                     "out.obj]\n");
         return 2;
     }
@@ -711,7 +712,7 @@ int main(int argc, char **argv)
     else {
         if (output) {
             if (!elf_open(output)) {
-                print_to(2, "cannot write output\n");
+                print_to(diag_fd, "cannot write output\n");
                 return 1;
             }
             output_open = 1;
@@ -722,4 +723,10 @@ int main(int argc, char **argv)
             report("write failed");
     }
     return errors ? 1 : 0;
+}
+
+int main(int argc, char **argv)
+{
+    argv = rsp_expand(argc, argv);
+    return tool_main(rsp_count, argv);
 }

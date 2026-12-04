@@ -49,12 +49,13 @@
 #define TABLE_FIX_MAX 800
 #endif
 #define WINDOW 8192
+#define EXPAND_MAX 12288 /* text of macro invocations being expanded */
 #define RELOC_BUFFER 128
 #define INPUT_MAX 32
 #define FILE_DEPTH 12
 #define TOKEN_MAX 2048
 
-enum { TVOID, TCHAR, TSHORT, TINT, TPTR, TARR, TSTRUCT, TFUNC };
+enum { TVOID, TCHAR, TSHORT, TINT, TPTR, TARR, TSTRUCT, TFUNC, TFLOAT };
 enum { SLOCAL, SGLOBAL, SFUNC, SENUM, STYPEDEF, STAG, SMEMBER };
 enum { KEOF, KNUM, KID, KSTR, KPUNCT };
 /* what a relocation refers to: a named symbol or one of this object's sections */
@@ -106,7 +107,9 @@ enum {
     SSWITCH,
     SCASE,
     SDEFAULT,
-    SASM
+    SASM,
+    SLABEL,
+    SGOTO
 };
 
 struct Type {
@@ -136,6 +139,7 @@ struct Sym {
     int is_static;
     int defined;
     int index;
+    char *sig; /* functions: one letter per parameter, f = float, i = anything else, . = variable arguments */
 };
 struct Node {
     int op;
@@ -155,6 +159,7 @@ struct Input {
     int line;
     int is_file;
     int source_mark;
+    int expand_mark;
 };
 
 char source_arena[SOURCE_MAX];
@@ -175,6 +180,7 @@ struct Type *type_void;
 struct Type *type_char;
 struct Type *type_int;
 struct Type *type_uint;
+struct Type *type_float;
 unsigned char code[CODE_MAX];
 int code_pos;
 /* a section that may be larger than its buffer: older bytes are in a temporary file */

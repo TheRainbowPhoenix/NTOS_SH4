@@ -48,6 +48,7 @@ void clear_symbol(struct Sym *s, int kind, struct Type *type)
     s->is_static = 0;
     s->defined = 0;
     s->index = 0;
+    s->sig = 0;
 }
 struct Sym *new_global_symbol(char *name, int kind, struct Type *type)
 {
@@ -120,4 +121,5 @@ void init_types(void)
     type_int = new_type(TINT, 4, 0);
     type_uint = new_type(TINT, 4, 0);
     type_uint->uns = 1;
+    type_float = new_type(TFLOAT, 4, 0);
 }

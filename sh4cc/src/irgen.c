@@ -733,5 +733,15 @@ void gen_stmt(struct Node *n)
         case SCONT:
             ir_jump(continue_label);
             break;
+        case SLABEL:
+            if (goto_ir[n->value] < 0)
+                goto_ir[n->value] = new_label();
+            ir_label(goto_ir[n->value]);
+            break;
+        case SGOTO:
+            if (goto_ir[n->value] < 0)
+                goto_ir[n->value] = new_label();
+            ir_jump(goto_ir[n->value]);
+            break;
     }
 }

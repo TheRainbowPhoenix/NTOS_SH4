@@ -10,6 +10,7 @@
  * Understands R_SH_DIR32 and R_SH_REL32; common symbols go to bss.
  */
 #include "rt/host.h"
+#include "rt/rsp.h"
 #include "asm/elf.c"
 
 #define ARENA_MAX 786432 /* all input files */
@@ -29,6 +30,8 @@ char *objects[OBJECT_MAX];
 char *object_names[OBJECT_MAX];
 int object_count;
 char *global_name[GLOBAL_MAX];
+char global_lib[GLOBAL_MAX]; /* defined by a -l library object: a program's own definition wins */
+char object_lib[OBJECT_MAX];
 char *global_entry[GLOBAL_MAX];
 int global_count;
 int pe;
@@ -47,7 +50,7 @@ void say(char *s)
     int n = 0;
     while (s[n])
         n++;
-    write(2, s, n);
+    write(diag_fd, s, n);
 }
 void fail(char *message, char *detail)
 {
@@ -232,14 +235,21 @@ void resolve_symbols(void)
             }
             if (!section || !bind)
                 continue;
-            if (find_global(symbol_names + get_word(s)) >= 0) {
-                if (bind == 2)
+            g = find_global(symbol_names + get_word(s));
+            if (g >= 0) {
+                if (bind == 2 || object_lib[o])
                     continue;
+                if (global_lib[g]) {
+                    global_entry[g] = s;
+                    global_lib[g] = 0;
+                    continue;
+                }
                 fail("symbol defined twice", symbol_names + get_word(s));
             }
             if (global_count >= GLOBAL_MAX)
                 fail("too many symbols", 0);
             global_name[global_count] = symbol_names + get_word(s);
+            global_lib[global_count] = object_lib[o];
             global_entry[global_count++] = s;
         }
     }
@@ -747,7 +757,7 @@ int parse_address(char *s)
     }
     return v;
 }
-int main(int argc, char **argv)
+static int tool_main(int argc, char **argv)
 {
     int i;
     char *output = 0;
@@ -775,7 +785,10 @@ int main(int argc, char **argv)
             have_base = 1;
         } else if (same(argv[i], "-map"))
             map = 1;
-        else if (argv[i][0] == '-')
+        else if (same(argv[i], "-l") && i + 1 < argc) {
+            load_object(argv[++i]);
+            object_lib[object_count - 1] = 1;
+        } else if (argv[i][0] == '-')
             fail("unknown option", argv[i]);
         else
             load_object(argv[i]);
@@ -828,4 +841,10 @@ int main(int argc, char **argv)
     if (map)
         print_map();
     return 0;
+}
+
+int main(int argc, char **argv)
+{
+    argv = rsp_expand(argc, argv);
+    return tool_main(rsp_count, argv);
 }

@@ -90,18 +90,40 @@ static void at(USHORT code, int from, int to)
         __asm__ volatile("synco");
     }
 }
-static void say(int row, const char *text)
+/* The firmware's other tasks use the same panel. Every line is kept, and a
+ * change repaints the whole screen in one go with interrupts off, so that the
+ * firmware cannot slip its own window or pixels in between ours. */
+#define LOG_ROWS 20
+static char log[LOG_ROWS][68];
+static void paint(void)
 {
-    for (int column = 0; column < 66; column++) {
-        char c = *text ? *text++ : ' ';
-        const unsigned char *g = font8x16[c >= 32 && c < 127 ? c - 32 : 0];
-        at(0x2A, column * 8, column * 8 + 7);
-        at(0x2B, 40 + row * 16, 40 + row * 16 + 15);
-        command(0x2C);
-        for (int y = 0; y < 16; y++)
-            for (int x = 0; x < 8; x++) R16(0xB4000000u) = (g[y] & (0x80 >> x)) ? 0xFFFF : 0;
+    ULONG sr;
+    __asm__ volatile("stc sr,%0" : "=r"(sr));
+    __asm__ volatile("ldc %0,sr" : : "r"(sr | 0xF0));
+    at(0x2A, 0, 527);
+    at(0x2B, 40, 40 + 319);
+    command(0x2C);
+    for (int y = 0; y < 320; y++) {
+        int row = y >> 4, line = y & 15;
+        const char *text = row < LOG_ROWS ? log[row] : "";
+        for (int column = 0; column < 66; column++) {
+            char c = text[column];
+            unsigned bits = c ? font8x16[c >= 32 && c < 127 ? c - 32 : 0][line] : 0;
+            for (int x = 0; x < 8; x++) R16(0xB4000000u) = (bits & (0x80 >> x)) ? 0xFFFF : 0;
+        }
     }
     command(0x29);
+    __asm__ volatile("synco");
+    __asm__ volatile("ldc %0,sr" : : "r"(sr));
+}
+static void say(int row, const char *text)
+{
+    if (row >= 0 && row < LOG_ROWS) {
+        int i = 0;
+        while (text[i] && i < 66) { log[row][i] = text[i]; i++; }
+        log[row][i] = 0;
+    }
+    paint();
 }
 static void scan_keys(USHORT w[6])
 {
@@ -133,8 +155,7 @@ void d01_main(void)
 {
     MARK(1);                                    /* the add-in is running */
     const PROFILE *p = matches(&profiles[0]) ? &profiles[0] : matches(&profiles[1]) ? &profiles[1] : 0;
-    for (int row = 0; row < 18; row++) say(row, "");
-    say(0, "Neptune OS 0.2.5 loader (these lines show how far it got)");
+    say(0, "Neptune OS 0.2.6 loader (these lines show how far it got)");
     MARK(2);                                    /* ROM looked at, text drawn */
     if (!p) { refuse("this ROM is not a known XD-A8500 or XD-D6600"); return; }
     int upper = p->board == BOARD_EXWORD_D6600;

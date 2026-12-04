@@ -92,10 +92,131 @@ int fold_constant(int op, int a, int b, int uns)
         return x <= y;
     return a <= b;
 }
+/* ----- float: IEEE single in 32-bit values; arithmetic is a call into the soft-float runtime ----- */
+int is_float(struct Type *t)
+{
+    return t->kind == TFLOAT;
+}
+struct Node *float_number(int bits)
+{
+    struct Node *n = new_number(bits);
+    n->type = type_float;
+    return n;
+}
+/* NAME(a) or NAME(a, b); the runtime function is declared on first use */
+struct Node *runtime_call(char *name, struct Node *a, struct Node *b, struct Type *result)
+{
+    struct Sym *s = find_in_list(globals, name);
+    struct Node *call;
+    struct Node *x;
+    if (!s)
+        s = add_global(name, SFUNC, type_int);
+    call = new_node(NCALL, 0, 0);
+    call->sym = s;
+    call->type = result;
+    x = new_node(NCAST, a, 0);
+    x->type = a->type;
+    call->lhs = x;
+    call->value = 1;
+    if (b) {
+        x->next = new_node(NCAST, b, 0);
+        x->next->type = b->type;
+        call->value = 2;
+    }
+    return call;
+}
+/* float <-> integer conversions; anything else is left alone */
+struct Node *convert_value(struct Node *n, struct Type *to)
+{
+    struct Node *r;
+    int from_unsigned;
+    if (is_float(n->type) == is_float(to))
+        return n;
+    if (is_float(to)) {
+        from_unsigned = is_unsigned_type(n->type) && n->type->size == 4;
+        if (n->op == NNUM)
+            return float_number(from_unsigned ? __utof(n->value) : __itof(n->value));
+        return runtime_call(from_unsigned ? "__utof" : "__itof", n, 0, type_float);
+    }
+    if (to->kind == TPTR || to->kind == TARR || to->kind == TSTRUCT || to->kind == TVOID)
+        return n;
+    if (n->op == NNUM) {
+        r = new_number(to->uns && to->size == 4 ? __ftou(n->value) : __ftoi(n->value));
+        r->type = to->size < 4 ? type_int : to;
+    } else
+        r = runtime_call(to->uns && to->size == 4 ? "__ftou" : "__ftoi", n, 0,
+                         to->uns && to->size == 4 ? type_uint : type_int);
+    if (to->size < 4) {
+        r = new_node(NCAST, r, 0);
+        r->type = to;
+    }
+    return r;
+}
+/* a value used as a condition: floats compare against zero */
+struct Node *truth(struct Node *n)
+{
+    if (!is_float(n->type))
+        return n;
+    return runtime_call("__fne", n, float_number(0), type_int);
+}
+struct Node *float_binary(int op, struct Node *a, struct Node *b)
+{
+    char *name;
+    unsigned x;
+    unsigned y;
+    struct Node *r;
+    a = convert_value(a, type_float);
+    b = convert_value(b, type_float);
+    if (op == NADD)
+        name = "__fadd";
+    else if (op == NSUB)
+        name = "__fsub";
+    else if (op == NMUL)
+        name = "__fmul";
+    else if (op == NDIV)
+        name = "__fdiv";
+    else if (op == NEQ)
+        name = "__feq";
+    else if (op == NNE)
+        name = "__fne";
+    else if (op == NLT)
+        name = "__flt";
+    else if (op == NLE)
+        name = "__fle";
+    else {
+        compile_error("operator not allowed on floating point");
+        name = 0;
+    }
+    if (a->op == NNUM && b->op == NNUM) {
+        x = a->value;
+        y = b->value;
+        if (op == NADD)
+            return float_number(__fadd(x, y));
+        if (op == NSUB)
+            return float_number(__fsub(x, y));
+        if (op == NMUL)
+            return float_number(__fmul(x, y));
+        if (op == NDIV && (y << 1))
+            return float_number(__fdiv(x, y));
+        if (op == NEQ)
+            return new_number(__feq(x, y));
+        if (op == NNE)
+            return new_number(__fne(x, y));
+        if (op == NLT)
+            return new_number(__flt(x, y));
+        if (op == NLE)
+            return new_number(__fle(x, y));
+    }
+    r = runtime_call(name, a, b, op >= NEQ ? type_int : type_float);
+    return r;
+}
 struct Node *new_binary(int op, struct Node *a, struct Node *b)
 {
     struct Node *n;
-    int uns = is_unsigned_type(a->type) || is_unsigned_type(b->type);
+    int uns;
+    if (is_float(a->type) || is_float(b->type))
+        return float_binary(op, a, b);
+    uns = is_unsigned_type(a->type) || is_unsigned_type(b->type);
     if (op == NSHL || op == NSHR)
         uns = is_unsigned_type(a->type);
     if (a->op == NNUM && b->op == NNUM && !((op == NDIV || op == NMOD) && !b->value)) {
@@ -161,13 +282,21 @@ struct Node *new_member(struct Node *a, char *name)
         compile_error("member access on a non-struct");
     m = find_in_list(a->type->members, name);
     if (!m) {
-        print_text(name);
+        error_detail(name);
         compile_error(": no such member");
     }
     n = new_node(NMEMBER, a, 0);
     n->value = m->offset;
     n->type = m->type;
     return n;
+}
+/* parameter k of a signature string, 0 past its end */
+int signature_at(char *sig, int k)
+{
+    int i;
+    for (i = 0; i < k && sig[i]; i++)
+        ;
+    return sig[i];
 }
 /* the opening parenthesis is already consumed; arguments are chained through next */
 struct Node *parse_call(struct Sym *function, struct Node *pointer, struct Type *result)
@@ -179,6 +308,13 @@ struct Node *parse_call(struct Sym *function, struct Node *pointer, struct Type 
     call->type = result;
     while (!accept(")")) {
         arg = new_node(NCAST, parse_assignment(), 0);
+        if (function && function->sig && signature_at(function->sig, call->value) &&
+            signature_at(function->sig, call->value) != '.') {
+            if (signature_at(function->sig, call->value) == 'f')
+                arg->lhs = convert_value(arg->lhs, type_float);
+            else if (is_float(arg->lhs->type))
+                arg->lhs = convert_value(arg->lhs, type_int);
+        }
         arg->type = arg->lhs->type;
         if (last)
             last->next = arg;
@@ -208,6 +344,12 @@ struct Node *parse_postfix(struct Node *n)
             if (!is_pointer(n->type) || n->type->base->kind != TFUNC)
                 compile_error("called object is not a function");
             n = parse_call(0, n, n->type->base->base);
+        } else if ((token_is("++") || token_is("--")) && is_float(n->type)) {
+            /* the old value is the new one minus (or plus) one */
+            m = new_node(NASSIGN, n, float_binary(token_is("++") ? NADD : NSUB, n, float_number(0x3F800000)));
+            m->type = n->type;
+            n = float_binary(token_is("++") ? NSUB : NADD, m, float_number(0x3F800000));
+            next_token();
         } else if (token_is("++") || token_is("--")) {
             m = new_node(NPOSTINC, n, 0);
             m->value = token_is("++") ? 1 : -1;
@@ -235,6 +377,8 @@ struct Node *parse_primary(void)
         n = new_number(token_value);
         if (token_unsigned)
             n->type = type_uint;
+        if (token_float)
+            n->type = type_float;
         next_token();
         return n;
     }
@@ -253,7 +397,7 @@ struct Node *parse_primary(void)
     if (!s && token_is("("))
         s = add_global(name, SFUNC, type_int);
     if (!s) {
-        print_text(name);
+        error_detail(name);
         compile_error(": undeclared identifier");
     }
     if (s->kind == SENUM)
@@ -277,6 +421,13 @@ struct Node *parse_unary(void)
     int op;
     if (accept("-")) {
         a = parse_unary();
+        if (is_float(a->type)) {
+            if (a->op == NNUM)
+                return float_number(__fneg(a->value));
+            n = new_node(NXOR, a, new_number(0x80000000));
+            n->type = type_float;
+            return n;
+        }
         if (a->op == NNUM)
             return new_number(-a->value);
         n = new_node(NNEG, a, 0);
@@ -287,8 +438,12 @@ struct Node *parse_unary(void)
     }
     if (accept("+"))
         return parse_unary();
-    if (accept("!"))
-        return new_node(NNOT, parse_unary(), 0);
+    if (accept("!")) {
+        a = parse_unary();
+        if (a->op == NNUM)
+            return new_number(a->value == 0);
+        return new_node(NNOT, truth(a), 0);
+    }
     if (accept("~")) {
         a = parse_unary();
         if (a->op == NNUM)
@@ -314,6 +469,11 @@ struct Node *parse_unary(void)
         op = token_is("++") ? NADD : NSUB;
         next_token();
         a = parse_unary();
+        if (is_float(a->type)) {
+            n = new_node(NASSIGN, a, float_binary(op, a, float_number(0x3F800000)));
+            n->type = a->type;
+            return n;
+        }
         n = new_node(NOPASSIGN, a, new_number(is_pointer(a->type) ? a->type->base->size : 1));
         n->value = op;
         n->type = a->type;
@@ -338,7 +498,13 @@ struct Node *parse_unary(void)
         if (starts_type()) {
             t = parse_declarator(parse_base_type(), name);
             expect(")");
-            n = new_node(NCAST, parse_unary(), 0);
+            n = parse_unary();
+            if (is_float(t) != is_float(n->type))
+                return convert_value(n, t);
+            if (is_float(t))
+                return n;
+            a = n;
+            n = new_node(NCAST, a, 0);
             n->type = t;
             return n;
         }
@@ -417,7 +583,7 @@ struct Node *parse_binary(int min_precedence)
         next_token();
         r = parse_binary(level + 1);
         if (op == NLAND || op == NLOR)
-            n = new_node(op, n, r);
+            n = new_node(op, truth(n), truth(r));
         else if (op == NADD || op == NSUB)
             n = new_add_sub(op, n, r);
         else if (greater)
@@ -432,10 +598,16 @@ struct Node *parse_ternary(void)
     struct Node *c;
     if (!accept("?"))
         return n;
-    c = new_node(NCOND, n, 0);
+    c = new_node(NCOND, truth(n), 0);
     c->rhs = parse_expression();
     expect(":");
     c->third = parse_ternary();
+    if (is_float(c->rhs->type) != is_float(c->third->type)) {
+        c->rhs = convert_value(c->rhs, type_float);
+        c->third = convert_value(c->third, type_float);
+    }
+    if (c->lhs->op == NNUM && c->rhs->op == NNUM && c->third->op == NNUM)
+        return c->lhs->value ? c->rhs : c->third;
     c->type = c->rhs->type;
     if (!is_pointer(c->type) && is_pointer(c->third->type))
         c->type = c->third->type;
@@ -477,7 +649,10 @@ struct Node *parse_assignment(void)
     if (accept("=")) {
         if (n->type->kind == TSTRUCT)
             return new_copy(n, parse_assignment(), n->type);
-        r = new_node(NASSIGN, n, parse_assignment());
+        r = parse_assignment();
+        if (is_float(n->type) != is_float(r->type))
+            r = convert_value(r, n->type);
+        r = new_node(NASSIGN, n, r);
         r->type = n->type;
         return r;
     }
@@ -486,6 +661,12 @@ struct Node *parse_assignment(void)
         return n;
     next_token();
     r = parse_assignment();
+    if (is_float(n->type) || is_float(r->type)) {
+        r = convert_value(float_binary(op, n, r), n->type);
+        r = new_node(NASSIGN, n, r);
+        r->type = n->type;
+        return r;
+    }
     if (is_pointer(n->type))
         r = scale_index(r, n->type->base->size);
     r = new_node(NOPASSIGN, n, r);

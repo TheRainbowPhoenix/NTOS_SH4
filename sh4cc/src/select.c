@@ -472,10 +472,10 @@ int sh4_label(char *name)
 }
 void asm_error(char *text)
 {
-    print_text(current_function->name);
-    print_text(": ");
-    print_text(text);
-    print_text(": ");
+    error_detail(current_function->name);
+    error_detail(": ");
+    error_detail(text);
+    error_detail(": ");
     compile_error("bad assembly");
 }
 /* .data.l _name: the address of a C object or function */

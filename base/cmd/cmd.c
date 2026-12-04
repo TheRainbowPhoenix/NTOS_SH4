@@ -87,7 +87,7 @@ static void cmd_ver(void)
 {
     SYSTEM_BASIC_INFORMATION i;
     query(SystemBasicInformation, &i, sizeof(i));
-    print("Neptune OS [Version 0.2.5]\n%s\n", i.BoardName);
+    print("Neptune OS [Version 0.2.6]\n%s\n", i.BoardName);
 }
 static void cmd_dir(const char *arg)
 {
@@ -219,12 +219,29 @@ static void cmd_drivers(void)
     out("Base      Size    Module\n");
     for (ULONG i = 0; i < n; i++) print("%08X %6u  %s\n", m[i].Base, m[i].Size, m[i].Name);
 }
+/* KILL pid | name[.exe]: process ids are 4, 8, 12... as PS lists them. Killing
+ * smss.exe stops the system, as a critical process does on NT. */
 static void cmd_kill(const char *arg)
 {
-    ULONG pid = 0;
-    while (*arg >= '0' && *arg <= '9') pid = pid * 10 + (ULONG)(*arg++ - '0');
+    static SYSTEM_PROCESS_ENTRY p[16];
+    while (*arg == ' ' || *arg == '\t') arg++;
+    if (!*arg) { out("usage: KILL pid | name\n"); return; }
+    ULONG pid = 0, n = query(SystemProcessInformation, p, sizeof(p)) / sizeof(p[0]);
+    if (*arg >= '0' && *arg <= '9') {
+        while (*arg >= '0' && *arg <= '9') pid = pid * 10 + (ULONG)(*arg++ - '0');
+    } else {
+        char name[40];
+        ULONG len = 0;
+        while (arg[len] && arg[len] != ' ' && len < sizeof(name) - 5) name[len] = arg[len], len++;
+        name[len] = 0;
+        if (len < 4 || rtl_stricmp(name + len - 4, ".exe")) rtl_strcpy(name + len, ".exe", 5);
+        for (ULONG i = 0; i < n && !pid; i++)
+            if (!rtl_stricmp(p[i].ImageName, name)) pid = p[i].ProcessId;
+        if (!pid) { print("No process named %s. PS lists them.\n", name); return; }
+    }
     HANDLE h;
     NTSTATUS st = NtOpenProcess(&h, 0, 0, &pid);
+    if (st == STATUS_INVALID_PARAMETER) { print("No process with id %u. PS lists them.\n", pid); return; }
     if (NT_SUCCESS(st)) {
         st = NtTerminateProcess(h, STATUS_UNSUCCESSFUL);
         NtClose(h);
@@ -238,10 +255,18 @@ static NTSTATUS launch(const char *path, const char *line)
     RTL_USER_PROCESS_INFORMATION child;
     rtl_ansi_to_wide(image, ARRAYSIZE(image), path);
     rtl_ansi_to_wide(command, ARRAYSIZE(command), line);
-    NTSTATUS st = RtlCreateUserProcess(image, command, L"\\??\\C:\\", &child);
+    char folder[200];
+    WCHAR directory[200];
+    rtl_snprintf(folder, sizeof(folder), "\\??\\%c:%s\\", drive, cwd);
+    rtl_ansi_to_wide(directory, ARRAYSIZE(directory), folder);
+    NTSTATUS st = RtlCreateUserProcess(image, command, directory, &child);
     if (!NT_SUCCESS(st)) return st;
     NtResumeThread(child.Thread, 0);
     NtWaitForSingleObject(child.Process, FALSE, 0);
+    PROCESS_BASIC_INFORMATION pbi;
+    errorLevel = 0;
+    if (NT_SUCCESS(NtQueryInformationProcess(child.Process, 0, &pbi, sizeof(pbi), 0)))
+        errorLevel = (ULONG)pbi.ExitStatus;
     NtClose(child.Thread);
     NtClose(child.Process);
     return st;
@@ -249,15 +274,19 @@ static NTSTATUS launch(const char *path, const char *line)
 static void cmd_run(const char *arg)
 {
     char path[192];
-    if (!*arg) { out("usage: RUN program.exe\n"); return; }
-    resolve(arg, path, sizeof(path));
+    char program[96];
+    ULONG n = 0;
+    if (!*arg) { out("usage: RUN program.exe [arguments]\n"); return; }
+    while (arg[n] && arg[n] != ' ' && n < sizeof(program) - 1) { program[n] = arg[n]; n++; }
+    program[n] = 0;
+    resolve(program, path, sizeof(path));
     NTSTATUS st = launch(path, arg);
     if (!NT_SUCCESS(st)) fail("RUN", st);
 }
 /* a bare name: here, System32, \Tests, then H:; ".exe" may be left off */
 static int program(const char *verb, const char *line)
 {
-    static const char *const folders[] = { "", "C:\\Windows\\System32\\", "C:\\Tests\\", "H:\\" };
+    static const char *const folders[] = { "", "C:\\Windows\\System32\\", "C:\\TC\\BIN\\", "C:\\Tests\\", "H:\\" };
     ULONG n = (ULONG)strlen(verb);
     const char *suffix = n > 4 && !rtl_stricmp(verb + n - 4, ".exe") ? "" : ".exe";
     for (ULONG i = 0; i < ARRAYSIZE(folders); i++) {
@@ -741,12 +770,37 @@ static int read_line(char *text)
 
 void NtProcessStartup(PEB_LITE *Peb)
 {
-    UNREFERENCED(Peb);
     cwd[0] = 0;
     if (!NT_SUCCESS(open_path("\\??\\CONIN$", FILE_OPEN, 0, &conIn)) ||
         !NT_SUCCESS(open_path("\\??\\CONOUT$", FILE_OPEN, 0, &conOut)))
         NtTerminateProcess(NtCurrentProcess(), STATUS_UNSUCCESSFUL);
-    out("\nNeptune OS [Version 0.2.5]\n(c) Phoebe. All rights reserved.\n\n");
+    /* "CMD /C command": run it and exit with its ERRORLEVEL (what system() uses) */
+    {
+        const WCHAR *w = Peb ? Peb->CommandLine : 0;
+        char one[CONSOLE_LINE_MAX];
+        ULONG i = 0;
+        while (w && w[i] && i < sizeof(one) - 1) { one[i] = (char)w[i]; i++; }
+        one[i] = 0;
+        const char *p = one;
+        while (*p == ' ') p++;
+        while (*p && *p != ' ') p++;            /* the verb: cmd */
+        while (*p == ' ') p++;
+        if ((p[0] == '/' || p[0] == '-') && (p[1] == 'c' || p[1] == 'C') && p[2] == ' ') {
+            char line[CONSOLE_LINE_MAX];
+            const WCHAR *d = Peb->CurrentDirectory;   /* \??\C:\dir\ : the caller's folder */
+            if (d[0] == '\\' && d[1] == '?' && d[2] == '?' && d[3] == '\\' && d[5] == ':') {
+                ULONG k = 0, j = 6;
+                drive = (char)d[4];
+                while (d[j] && k < sizeof(cwd) - 1) cwd[k++] = (char)d[j++];
+                while (k && cwd[k - 1] == '\\') k--;
+                cwd[k] = 0;
+            }
+            rtl_strcpy(line, p + 3, sizeof(line));
+            execute(line);
+            NtTerminateProcess(NtCurrentProcess(), (NTSTATUS)errorLevel);
+        }
+    }
+    out("\nNeptune OS [Version 0.2.6]\n(c) Phoebe. All rights reserved.\n\n");
     CONSOLE_INFO info;
     if (NT_SUCCESS(console(IOCTL_CONSOLE_GET_INFO, 0, 0, &info, sizeof(info)))) startColor = info.Attribute;
     for (;;) {

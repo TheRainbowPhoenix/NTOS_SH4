@@ -7,8 +7,10 @@
  * Stages: lexer/preprocessor -> typed trees -> three-address IR -> register allocation -> SH4.
  */
 #include "rt/host.h"
+#include "rt/rsp.h"
 
 #include "src/common.h"
+#include "rt/softfp.c"
 #include "src/lexer.c"
 #include "src/types.c"
 #include "src/expr.c"
@@ -85,7 +87,7 @@ void write_listing(char *path)
     }
     close(fd);
 }
-int main(int argc, char **argv)
+static int tool_main(int argc, char **argv)
 {
     int i;
     char *input = 0;
@@ -95,20 +97,30 @@ int main(int argc, char **argv)
     int map = 0;
     init_types();
     init_lexer();
+#ifdef __SH4CC__
+    include_dirs[include_dir_count++] = "\\TC\\INCLUDE"; /* Neptune: headers live in \TC\INCLUDE */
+#endif
     for (i = 1; i < argc; i++) {
         arg = argv[i];
         if (string_equal(arg, "-o") && i + 1 < argc)
             output = argv[++i];
         else if (string_equal(arg, "-map"))
             map = 1;
-        else if (string_equal(arg, "-list") && i + 1 < argc)
+        else if (arg[0] == '-' && arg[1] == 'D') {
+            /* -Dname or -Dname=value */
+            char *spec = arg[2] ? arg + 2 : argv[++i];
+            int n = 0;
+            while (spec[n] && spec[n] != '=')
+                n++;
+            define_macro(intern_string(spec, n), spec[n] ? intern_string(spec + n + 1, string_length(spec + n + 1)) : "1");
+        } else if (string_equal(arg, "-list") && i + 1 < argc)
             listing = argv[++i];
         else if (arg[0] == '-' && arg[1] == 'I') {
             if (include_dir_count >= 16)
                 compile_error("too many -I options");
             include_dirs[include_dir_count++] = arg[2] ? arg + 2 : argv[++i];
         } else if (arg[0] == '-' && arg[1] != 'c') {
-            print_text(arg);
+            error_detail(arg);
             compile_error(": unknown option");
         } else if (arg[0] != '-')
             input = arg;
@@ -131,4 +143,10 @@ int main(int argc, char **argv)
     if (map)
         write_map();
     return 0;
+}
+
+int main(int argc, char **argv)
+{
+    argv = rsp_expand(argc, argv);
+    return tool_main(rsp_count, argv);
 }

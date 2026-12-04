@@ -172,3 +172,36 @@ Example (paths relative to this source directory):
 The tools retain the C-subset and ABI limitations described above. The
 assembler has its own syntax, and the simulator only supports the instruction
 subset it documents.
+
+
+## On Neptune OS: the \TC toolchain (0.2.6)
+
+`make neptune-tools` builds, with sh4cc itself and linked by shlink, a Turbo C-style tree in `build/tc`
+(the Neptune Makefile puts it on the CP400/QEMU image as `\TC`; the EX-word image has no room for it):
+
+| File | What |
+|---|---|
+| `\TC\BIN\SH4CC.EXE` `SHLINK.EXE` `ASMSH.EXE` | the three tools (the compiler is the standard device-limit build, ~1 MB image) |
+| `\TC\BIN\TC.EXE` | the editor: menus (File Edit Search Run Compile Help), blue window, message list, F-keys, touch |
+| `\TC\BIN\CC.EXE` | `cc [-r] name` compiles, links, optionally runs |
+| `\TC\INCLUDE`, `\TC\LIB` | headers; runtime objects and `NTRT.RSP` (the link recipe) |
+| `\TC\EXAMPLES` | HELLO PRIMES WINDOWS BOUNCE MENU, and `BORLAND\` (unchanged Turbo C++ samples) |
+
+Plain and conio programs use the same runtime: `conio.h` talks to the console, ordinary `printf` just writes
+to it.  `sh4cc x.c -o x.obj` then `shlink @\TC\LIB\NTRT.RSP -o x.exe x.obj`.
+
+New in the tools: `@file` response files (all three), `-E file` (diagnostics to a file; TC reads it), `-Dname[=v]`,
+`-l object` in shlink (library object: a program's own definition of strupr, itoa... replaces it).
+
+New in the language: `float`/`double` (both 32-bit IEEE, soft-float calls), `goto`, function-like macros, `#if/#elif`,
+`unions`, definitions with `...` (`va_start`/`va_arg`; the compiler pads to 12 argument words and copies them
+into one array), `far`/`near`/`cdecl` ignored, constant `!`, case-insensitive `#include`, Ctrl-Z ends a file.
+
+Borland library surface (Neptune runtime, `neptune/`): stdio, string (+strupr, strlwr), stdlib, math, time, ctype,
+io/fcntl/dos/dir/process, conio (windows, colours, gettext/puttext, cprintf, cgets, bioskey), `int86`, `geninterrupt`,
+`_AX`..`_DL`, `gettextinfo`, and a BGI (`graphics.h`) drawn on the character console.
+
+Not supported: C++, `long long`, bit-fields, struct by value (arguments or returns), `long double`, declarations in `for(`.
+`float` and `double` are the same 32-bit type, so `double` code differs from Borland's 64-bit results.
+
+The Neptune libc is tested on the simulator against the PC's libc (`make libc-test`, part of `make test`).

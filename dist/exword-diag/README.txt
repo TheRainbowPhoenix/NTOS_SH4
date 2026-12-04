@@ -1,4 +1,4 @@
-EX-word diagnostic loader (0.2.4). Use these .d01 files in place of the normal
+EX-word diagnostic loader (0.2.6). Use these .d01 files in place of the normal
 ones, with the same NEPTUNE.IMG. A black number on a yellow box (top left)
 shows the boot stage; note the LAST number that stays on screen.
 
