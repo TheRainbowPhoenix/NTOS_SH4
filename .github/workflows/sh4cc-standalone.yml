@@ -1,0 +1,103 @@
+name: SH4CC standalone toolchains
+
+on:
+  push:
+    branches: [neptune]
+  pull_request:
+    branches: [neptune]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sh4cc-standalone-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  nt-sh4:
+    name: Neptune NT SH4 big-endian
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install bootstrap tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends build-essential python3
+      - name: Build full native TC tree
+        run: make -C sh4cc neptune-tools
+      - name: Validate and stage native package
+        run: python3 sh4cc/tools/package_tc.py native --target sh4cc/build/tc --out standalone/TC
+      - uses: actions/upload-artifact@v7
+        with:
+          name: SH4CC-NT-SH4
+          path: standalone/
+          if-no-files-found: error
+          retention-days: 30
+
+  pc:
+    name: ${{ matrix.platform }} x86 (32-bit)
+    needs: nt-sh4
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Linux
+            runner: ubuntu-24.04
+            kind: linux
+          - platform: Windows
+            runner: windows-latest
+            kind: windows
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: SH4CC-NT-SH4
+          path: target-tc/
+      - name: Install 32-bit Linux compiler
+        if: matrix.kind == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-multilib
+      - name: Build native Linux i386 tools
+        if: matrix.kind == 'linux'
+        run: bash sh4cc/tools/build_host_tc.sh linux
+      - name: Install 32-bit MinGW compiler
+        if: matrix.kind == 'windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW32
+          install: mingw-w64-i686-gcc
+          update: false
+      - name: Build native Windows i386 tools
+        if: matrix.kind == 'windows'
+        shell: msys2 {0}
+        run: bash sh4cc/tools/build_host_tc.sh windows
+      - name: Stage and validate standalone package
+        run: python sh4cc/tools/package_tc.py ${{ matrix.kind }} --target target-tc/TC --host host-bin --out standalone/TC
+      - name: Test compiler, linker, assembler and simulator
+        run: python sh4cc/tests/pc_pipeline.py --bin-dir standalone/TC/BIN --source-dir sh4cc
+      - name: Test packaged compiler driver
+        run: python sh4cc/tools/test_host_tc.py standalone/TC
+      - name: Preserve Linux executable permissions in tarball
+        if: matrix.kind == 'linux'
+        run: tar -czf SH4CC-Linux-x86.tar.gz -C standalone TC
+      - name: Upload Linux x86 standalone
+        if: matrix.kind == 'linux'
+        uses: actions/upload-artifact@v7
+        with:
+          name: SH4CC-Linux-x86
+          path: SH4CC-Linux-x86.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload Windows x86 standalone
+        if: matrix.kind == 'windows'
+        uses: actions/upload-artifact@v7
+        with:
+          name: SH4CC-Windows-x86
+          path: standalone/
+          if-no-files-found: error
+          retention-days: 30
