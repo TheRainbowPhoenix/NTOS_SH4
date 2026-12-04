@@ -51,6 +51,20 @@ def d01(path, module):
     return raw[128:]
 
 
+def check_updadn2(build):
+    # The bare-boot linker uses image_notc.o, not the CP400/QEMU image.
+    source = build / 'notc' / 'NEPTUNE.IMG'
+    require(source.is_file(), f'missing UPDADN2 image: {source}')
+    raw, names = image(source)
+    require(not any(name.startswith('\\tc\\') for name in names),
+            f'{source}: UPDADN2 image must not contain the C toolchain')
+    bare = (build / 'UPDADN2.BIN').read_bytes()
+    require(bare.startswith(b'CASIO CY10x ADDIN MODULE FOR RELEASE ROM\0'),
+            'UPDADN2: invalid CASIO header')
+    require(raw in bare, f'UPDADN2: embedded image does not match {source}')
+    return source
+
+
 def copy(src, dest):
     require(src.is_file() and src.stat().st_size > 0, f'missing or empty: {src}')
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -83,15 +97,14 @@ def package(build, dist, artifacts):
         if stage.exists():
             require(stage.stat().st_size > 0 and stage.read_bytes() in body,
                     f'D01 is missing {name}')
-    bare = (build / 'UPDADN2.BIN').read_bytes()
-    require(bare.startswith(b'CASIO CY10x ADDIN MODULE FOR RELEASE ROM\0')
-            and full in bare, 'UPDADN2 header or embedded image missing')
+    bare_image = check_updadn2(build)
     require(full in (build / 'qemu.bin').read_bytes(), 'QEMU embedded image missing')
 
     # Keep only the two tracked documentation files; replace generated binaries.
     dist.mkdir(parents=True, exist_ok=True)
     for name in ROOT_FILES:
         copy(build / name, dist / name)
+    copy(bare_image, dist / 'notc' / 'NEPTUNE.IMG')
     if (dist / 'exword').exists():
         shutil.rmtree(dist / 'exword')
     for name in XFILES:
@@ -115,8 +128,8 @@ def package(build, dist, artifacts):
         shutil.copytree(target, upload)
         package_exword.check(upload, region, dist / 'neptune.d01',
                              dist / 'exword', XFILES)
-    for name in ('UPDADN2.BIN', 'NEPTUNE.IMG'):
-        copy(dist / name, artifacts / 'updadn2' / name)
+    copy(dist / 'UPDADN2.BIN', artifacts / 'updadn2' / 'UPDADN2.BIN')
+    copy(dist / 'notc' / 'NEPTUNE.IMG', artifacts / 'updadn2' / 'NEPTUNE.IMG')
     copy(dist / 'qemu.bin', artifacts / 'qemu/qemu.bin')
     print(f'Validated full image ({len(full)} bytes), EX-word image ({len(small)} bytes), and boot loaders.')
     print(f'Distribution: {dist}; device artifacts: {artifacts}')

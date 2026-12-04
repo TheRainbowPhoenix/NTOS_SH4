@@ -7,7 +7,8 @@ exword/jp/NEPTU/                    EX-word Japanese installer (transfer NEPTU f
 exword/cn/NEPTU/                    EX-word Chinese installer (transfer NEPTU folder)
                                      Both contain D01, metadata, reduced image and tests.
 exword/*.exe                         test programs: copy beside NEPTUNE.IMG for nttest
-UPDADN2.BIN                          EX-word bare boot, system image built in
+UPDADN2.BIN + notc/NEPTUNE.IMG       EX-word bare boot, matching image without C toolchain
+                                     (already embedded in UPDADN2.BIN)
 qemu.bin                             qemu-system-sh4eb -M r2d -cpu sh7785
                                      -kernel qemu.bin -display none -monitor none
                                      -serial null -serial stdio

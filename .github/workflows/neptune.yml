@@ -31,6 +31,7 @@ jobs:
         run: |
           make test
           python3 tests/exword_packaging_test.py
+          python3 tests/updadn2_packaging_test.py
       - name: Cross-compile all device binaries from source
         run: make all
       - name: Assemble and verify all device packages
@@ -55,6 +56,8 @@ jobs:
           test -s build/artifacts/exword-cn/NEPTU/infgtcn3.htm
           test -s build/artifacts/updadn2/UPDADN2.BIN
           test -s build/artifacts/updadn2/NEPTUNE.IMG
+          cmp build/notc/NEPTUNE.IMG build/artifacts/updadn2/NEPTUNE.IMG
+          cmp build/notc/NEPTUNE.IMG dist/notc/NEPTUNE.IMG
           test -s build/artifacts/qemu/qemu.bin
       - name: Upload ClassPad HH3 (copy to storage root)
         uses: actions/upload-artifact@v7
