@@ -55,3 +55,10 @@ source; no code was copied. `tools/bcc.py` calls SH4CC, which is not included.
   no Microsoft headers were copied. `win32k/`, `lib/w32/` are new code. The Windows 3.1 look (colours, caption,
   3D button shading) follows the published appearance. WinCE, OpenNT, ReactOS and the seL4 NeptuneOS were consulted
   as references for structure only.
+
+## lib/jrt (0.3.1: runtime for the gcc-built JAVA.EXE and SH4JC.EXE)
+
+* `lib/jrt/crt/`: integer and soft-float builtins from LLVM compiler-rt (`llvm-project`, `compiler-rt/lib/builtins`),
+  Apache License v2.0 with LLVM Exceptions (SPDX in each file header).
+* `lib/jrt/openlibm/`: a subset of OpenLibm (fdlibm / FreeBSD msun derived code): MIT, BSD-2 and the original Sun
+  fdlibm notice; see `lib/jrt/openlibm/LICENSE.md`. Supplied by the project owner.

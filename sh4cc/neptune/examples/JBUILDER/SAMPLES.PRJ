@@ -1,0 +1,9 @@
+# JB32 sample project: Samples runs the other programs.  F9 builds, F8 runs.
+Samples.java
+Hello.java
+Arith.java
+ArraysTest.java
+Enums.java
+Exceptions.java
+Objects.java
+Strings.java

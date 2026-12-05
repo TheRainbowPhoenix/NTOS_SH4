@@ -315,6 +315,7 @@ unsigned long strtoul(const char *s, char **end, int base)
 long strtol(const char *s, char **end, int base) { return (long)strtoul(s, end, base); }
 int atoi(const char *s) { return (int)strtol(s, 0, 10); }
 long atol(const char *s) { return strtol(s, 0, 10); }
+#ifndef __GNUC__   /* gcc builds use the 64-bit strtod in lib/jrt/jrt_misc.c */
 double strtod(const char *s, char **end)
 {
     unsigned mantissa = 0;
@@ -383,6 +384,7 @@ double strtod(const char *s, char **end)
     return *(float *)&scale;
 }
 double atof(const char *s) { return strtod(s, 0); }
+#endif
 int abs(int v) { return v < 0 ? -v : v; }
 long labs(long v) { return v < 0 ? -v : v; }
 static char *digits_text(unsigned long v, char *s, int radix, int negative)
@@ -551,6 +553,10 @@ unsigned long coreleft(void)
     unsigned long total = 0;
     for (b = free_list; b; b = b->next)
         total += b->size;
+    /* the heap grows on demand in 64 KB steps: what is not mapped yet counts as free, as DOS programs expect
+     * (TCALC divides coreleft() among its cells and refused to start when the free list happened to be empty) */
+    if (heap_total < 524288)
+        total += 524288 - heap_total;
     return total;
 }
 

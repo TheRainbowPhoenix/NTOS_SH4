@@ -40,6 +40,17 @@ typedef struct { int X, Y, Visible; } CONSOLE_CURSOR;
 enum { CON_EVENT_NONE, CON_EVENT_KEY, CON_EVENT_MOUSE_DOWN, CON_EVENT_MOUSE_DRAG, CON_EVENT_MOUSE_UP };
 typedef struct { unsigned Type, Key; int X, Y; } CONSOLE_EVENT;   /* X, Y: cells */
 
+/* Virtual consoles ("conhost"). A GUI program creates one, then every console call of the processes attached to it
+ * (and of their descendants) goes to its cell grid instead of the screen; the host draws the grid and feeds it keys. */
+#define IOCTL_CONSOLE_HOST_CREATE  0x0001000Au  /* in: CONSOLE_HOST_SIZE; the caller becomes the host (one per process) */
+#define IOCTL_CONSOLE_HOST_ATTACH  0x0001000Bu  /* in: int pid of a process (usually the host's own child) */
+#define IOCTL_CONSOLE_HOST_GET     0x0001000Cu  /* in: unsigned last version; out: CONSOLE_HOST_VIEW then cols*rows cells */
+#define IOCTL_CONSOLE_HOST_KEY     0x0001000Du  /* in: unsigned key (the input queue encoding) */
+#define IOCTL_CONSOLE_HOST_CLOSE   0x0001000Eu  /* no input: ends the clients, frees the console */
+#define IOCTL_CONSOLE_HOST_BREAK   0x0001000Fu  /* Ctrl+C: the programs running in the console are ended (the shell stays) */
+typedef struct { int Columns, Rows; } CONSOLE_HOST_SIZE;
+typedef struct { unsigned Version; int Columns, Rows, CursorX, CursorY, CursorVisible, Clients, Changed; } CONSOLE_HOST_VIEW;
+
 /* Pointer events travel in the input queue next to keys, in pixels */
 #define NINPUT_MOUSE(type, x, y) (0x80000000u | (unsigned)(type) << 28 | (unsigned)(x) << 14 | (unsigned)(y))
 #define NINPUT_IS_MOUSE(v) (((v) & 0x80000000u) != 0)

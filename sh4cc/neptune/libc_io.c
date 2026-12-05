@@ -327,8 +327,15 @@ void _assert_fail(const char *expr, const char *file, int line)
 
 /* ---- io.h: file handles used directly ---- */
 /* flags: Borland's (fcntl.h) and also Linux's O_CREAT 0x40 / O_TRUNC 0x200, which the tools use */
+#ifdef __GNUC__
+int open(const char *path, int flags, ...)
+{
+    int mode = 0x180;
+    if (flags & 0x40) { __builtin_va_list ap; __builtin_va_start(ap, flags); mode = __builtin_va_arg(ap, int); __builtin_va_end(ap); }
+#else
 int open(const char *path, int flags, int mode)
 {
+#endif
     int how;
     int h;
     int create = flags & (O_CREAT | 0x40);

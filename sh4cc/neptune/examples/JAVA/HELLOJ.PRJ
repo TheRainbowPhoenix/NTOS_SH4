@@ -1,0 +1,3 @@
+# a two-file Java program: cc -r helloj.prj   (or open HELLOJ.JAVA in TC and press F8)
+HELLOJ.JAVA
+UTIL.JAVA

@@ -6,15 +6,16 @@
 
 void rc_init(void);
 
-typedef struct { const char *name, *path; unsigned short color; } Item;
+typedef struct { const char *name, *path; unsigned short color; const char *tag; } Item;
 static const Item items[] = {
-    { "TC32",      "\\TC\\BIN\\TC32.EXE",                0x001F },
-    { "TC",        "\\TC\\BIN\\TC.EXE",                  0x0410 },
-    { "WinHello",  "\\TC\\EXAMPLES\\WIN\\WINHELLO.EXE",  0xC800 },
-    { "Prompt",    "\\Windows\\System32\\cmd.exe",       0x0000 },
-    { "RC",        "\\TC\\BIN\\RC.EXE",                  0x7BEF },
+    { "TC32",      "\\TC\\BIN\\TC32.EXE",                0x001F, "TC" },
+    { "JB32",      "\\TC\\BIN\\JB32.EXE",                0xA320, "JB" },
+    { "TC",        "\\TC\\BIN\\TC.EXE",                  0x0410, "TC" },
+    { "WinHello",  "\\TC\\EXAMPLES\\WIN\\WINHELLO.EXE",  0xC800, "Wh" },
+    { "CMD",       "\\TC\\BIN\\CONHOST.EXE",             0x0000, "C>" },
+    { "RC",        "\\TC\\BIN\\RC.EXE",                  0x7BEF, "RC" },
 };
-#define NITEMS 5
+#define NITEMS 6
 #define CELL_W 96
 #define CELL_H 88
 
@@ -41,8 +42,22 @@ static void draw_icon(HDC dc, const Item *it, int x, int y)
     b = CreateSolidBrush(GetSysColor(COLOR_WINDOWFRAME));
     FrameRect(dc, &r, b);
     DeleteObject(b);
-    tag[0] = it->name[0]; tag[1] = it->name[1]; tag[2] = 0;
+    tag[0] = it->tag[0]; tag[1] = it->tag[1]; tag[2] = 0;
     SetBkMode(dc, TRANSPARENT);
+    if (tag[0] == 'C' && tag[1] == '>') {        /* the console window: a title bar over a black screen with a prompt */
+        RECT bar = r, cur;
+        HBRUSH g = CreateSolidBrush(0xC0C0C0);
+        bar.left++; bar.top++; bar.right--; bar.bottom = r.top + 8;
+        FillRect(dc, &bar, g);
+        DeleteObject(g);
+        SetTextColor(dc, 0xC0C0C0);
+        TextOut(dc, x + 4, y + 11, "C:\\>", 4);
+        cur.left = x + 34; cur.right = x + 38; cur.top = y + 24; cur.bottom = y + 26;
+        g = CreateSolidBrush(0xC0C0C0);
+        FillRect(dc, &cur, g);
+        DeleteObject(g);
+        return;
+    }
     SetTextColor(dc, 0xFFFFFF);
     DrawText(dc, tag, 2, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 }
@@ -139,7 +154,7 @@ static LRESULT FAR PASCAL PmProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         case IDM_SWAP: TileCommand(TILE_SWAP); break;
         case IDM_RESIZE: TileCommand(TILE_RESIZE); break;
         case IDM_KEYBD: TileCommand(TILE_KEYBOARD); break;
-        case IDM_ABOUT: MessageBox(h, "Neptune Program Manager 0.2.11", "Program Manager", MB_OK); break;
+        case IDM_ABOUT: MessageBox(h, "Neptune Program Manager 0.3.1", "Program Manager", MB_OK); break;
         }
         return 0;
     case WM_DESTROY:

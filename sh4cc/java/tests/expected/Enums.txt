@@ -1,0 +1,6 @@
+RED 0 -> GREEN RED
+GREEN 1 -> BLUE GREEN
+BLUE 2 -> RED BLUE
+g
+true
+-1

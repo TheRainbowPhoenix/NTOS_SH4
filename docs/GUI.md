@@ -1,4 +1,4 @@
-# Neptune GUI base (0.2.10)
+# Neptune GUI base (0.3.0)
 
 An NT 3.5-looking user interface on the NT-like kernel, split the way NT splits it, but small. Everything here
 compiles for the SH4 and for the host simulator; **only the host simulator was looked at** (screenshots in
@@ -32,6 +32,16 @@ compiles for the SH4 and for the host simulator; **only the host simulator was l
 * **Process exit.** `PsRegisterThreadExit`: win32k destroys the windows, timers and queue of a thread that ends
   (returns, crashes, is killed) and gives the screen back to the console. Before this a program that died with a
   window open left win32k owning the screen forever; that matches "the keyboard toggle still works but nothing else".
+
+## Console window (0.3.1)
+
+`CONHOST.EXE` (apps/conhost) is the "cmd.exe window". It creates a virtual console in `condrv.sys`
+(`IOCTL_CONSOLE_HOST_CREATE`, a grid of character+attribute cells), starts a console program as its child, polls the
+grid (`HOST_GET`, a version number says if it changed) and feeds keys (`HOST_KEY`). `condrv` routes by process: a
+caller that is a descendant of a host writes to its grid, line-edits with the same editor as the real console,
+reads its keys from the host and uses the same full-screen calls (`WRITE_CELLS`, `READ_EVENT`, cursor, colour), so
+TC, conio programs and `cmd.exe` run unchanged. When the host process goes (closed, killed) the programs go too.
+`WinExec` decides by the PE `Subsystem` field: 9 GUI (shlink and elf2ntx set it when the program has `WinMain`), 3 console.
 
 ## Tiled window manager (`wm_tile`, default)
 

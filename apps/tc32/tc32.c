@@ -19,6 +19,13 @@
 
 void rc_init(void);
 
+#ifdef JB32                  /* JB32: the same editor as TC32, dressed as a Java IDE (own icon, Java sample, .PRJ projects) */
+#define APPNAME "JB32"
+#define NEWNAME "NONAME.JAVA"
+#else
+#define APPNAME "TC32"
+#define NEWNAME "NONAME.C"
+#endif
 #define BUFSZ 40000
 #define CW 8                 /* the editor font: 8 x 12 cells */
 #define CH 12
@@ -32,7 +39,7 @@ void rc_init(void);
 static char buf[BUFSZ + 1];
 static int len, cur, anc = -1, top, topline = 1, nlines = 1, left_col, want_col = -1;
 static int dirty, lang;      /* 0 text, 1 C, 2 C++, 3 Java */
-static char path[80] = "NONAME.C";
+static char path[80] = NEWNAME;
 static char clip[2048];
 static char findtext[40];
 static char status[80];
@@ -68,6 +75,7 @@ static void set_lang(void)
     if (!stricmp(dot, ".C") || !stricmp(dot, ".H")) lang = 1;
     else if (!stricmp(dot, ".CPP") || !stricmp(dot, ".HPP") || !stricmp(dot, ".CC") || !stricmp(dot, ".CXX")) lang = 2;
     else if (!stricmp(dot, ".JAVA")) lang = 3;
+    else if (!stricmp(dot, ".PRJ")) lang = 4;      /* a project: C or Java, decided by its first file */
 }
 static void set_status(const char *s) { strncpy(status, s, 79); status[79] = 0; }
 
@@ -111,7 +119,7 @@ static void lex_line(int s, int e, int *state, unsigned char *col)
             i++;
             continue;
         }
-        if (lang == 0) { col[k] = C_TEXT; i++; continue; }
+        if (lang == 0 || lang == 4) { col[k] = C_TEXT; i++; continue; }
         if (c == '/' && i + 1 < e && buf[i + 1] == '*') { *state = 1; col[k] = col[k + 1] = C_CMT; i += 2; continue; }
         if (c == '/' && i + 1 < e && buf[i + 1] == '/') { while (i < s + n) col[i++ - s] = C_CMT; break; }
         if (c == '"' || c == '\'') {
@@ -148,7 +156,7 @@ static int state_at(int off)                    /* inside a block comment at the
 {
     int p = 0, st = 0;
     unsigned char col[256];
-    if (lang == 0) return 0;
+    if (lang == 0 || lang == 4) return 0;
     while (p < off) {
         int e = le(p);
         lex_line(p, e, &st, col);
@@ -191,7 +199,7 @@ static int row_of(int off)                      /* the row of OFF in the window,
 static void update_title(void)
 {
     char t[100];
-    wsprintf(t, "TC32 - %s%s", path, dirty ? " *" : "");
+    wsprintf(t, APPNAME " - %s%s", path, dirty ? " *" : "");
     SetWindowText(hmain, t);
 }
 static void scrollbar_rect(RECT *r)
@@ -701,13 +709,32 @@ static void show_messages(void) { msg_window(lang == 0 ? "Messages" : "Messages"
 static void busy(const char *s) { set_status(s); refresh_status(); UpdateWindow(hmain); }
 /* Everything goes through CC.EXE, the same driver as the TC editor and the command line: projects, resources,
  * modules without main(), and the refusal of C++ and Java sources all happen there, in one place. */
+static int is_java_target(void)
+{
+    char line[100], *p;
+    FILE *f;
+    if (lang == 3) return 1;
+    if (lang != 4) return 0;
+    f = fopen(path, "r");
+    if (!f) return 0;
+    while (fgets(line, sizeof line, f)) {
+        p = line;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p == '#' || *p == ';' || *p == '\r' || *p == '\n' || !*p) continue;
+        fclose(f);
+        p = strrchr(line, '.');
+        return p && (p[1] | 32) == 'j' && (p[2] | 32) == 'a' && (p[3] | 32) == 'v' && (p[4] | 32) == 'a';
+    }
+    fclose(f);
+    return 0;
+}
 static int build(int compile_only)
 {
     char err[84];
     char *argv[6];
     int status, n = 0;
     msg_n = 0;
-    if (lang == 0) { add_msg("Open a C source file to compile.", 0); show_messages(); return 0; }
+    if (lang == 0) { add_msg("Open a C or Java source file to compile.", 0); show_messages(); return 0; }
     if (dirty && !save_file()) return 0;
     with_ext(err, ".ERR");
     busy(compile_only ? "Compiling ..." : "Building ...");
@@ -741,18 +768,36 @@ static void run_program(void)
     char exe[84], out[84], *argv[4];
     int status;
     with_ext(exe, ".EXE");
-    if (uses_winmain()) {
 #ifdef __NEPTUNE__
+    /* Every program runs as a process of its own: a Windows program (WinMain) opens its window, a console program,
+     * Java included, runs in a console window (CONHOST) that stays on screen when it ends.  Shift+Clear ends the
+     * youngest program, and the soft reboot (Shift+EXE+Clear) is there for the rest. */
+    {
+        char cmd[128];
+        if (is_java_target()) wsprintf(cmd, "\\TC\\BIN\\CC.EXE -R %s", path);
+        else wsprintf(cmd, "%s", exe);
         set_status("Running ...");
-        if (WinExec(exe, SW_SHOWNORMAL) <= 31) set_status("Cannot run the program");
-#endif
+        if (WinExec(cmd, SW_SHOWNORMAL) <= 31) set_status("Cannot run the program");
         return;
     }
-    with_ext(out, ".OUT");
-    remove(out);
-    argv[0] = exe; argv[1] = ">"; argv[2] = out; argv[3] = 0;
-    busy("Running (Shift+Clear stops it) ...");
-    status = run_tool(exe, argv);
+#endif
+    if (is_java_target()) {                   /* host simulator: CC.EXE -R starts the VM */
+        char *jargv[7];
+        with_ext(out, ".OUT");
+        remove(out);
+        jargv[0] = "cc"; jargv[1] = "-R"; jargv[2] = "-O"; jargv[3] = out; jargv[4] = path; jargv[5] = 0;
+        busy("Running Java (Shift+Clear stops it) ...");
+        status = run_tool("\\TC\\BIN\\CC.EXE", jargv);
+    } else if (uses_winmain()) {
+        return;
+    }
+    if (!is_java_target()) {
+        with_ext(out, ".OUT");
+        remove(out);
+        argv[0] = exe; argv[1] = ">"; argv[2] = out; argv[3] = 0;
+        busy("Running (Shift+Clear stops it) ...");
+        status = run_tool(exe, argv);
+    }
     msg_n = 0;
     {
         FILE *f = fopen(out, "rb");
@@ -978,7 +1023,7 @@ static void paint_main(HDC dc, const RECT *clipr)
         FillRect(dc, &r, CreateSolidBrush(GetSysColor(COLOR_BTNFACE)));
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, 0);
-        wsprintf(t, "Ln %d  Col %d   %s   %s", lineno(cur), cur - ls(cur) + 1, lang == 1 ? "C" : lang == 2 ? "C++" : lang == 3 ? "Java" : "Text", status);
+        wsprintf(t, "Ln %d  Col %d   %s   %s", lineno(cur), cur - ls(cur) + 1, lang == 1 ? "C" : lang == 2 ? "C++" : lang == 3 ? "Java" : lang == 4 ? "Project" : "Text", status);
         TextOut(dc, 4, r.top + 1, t, (int)strlen(t));
         SelectObject(dc, old);
     }
@@ -993,7 +1038,7 @@ static void refresh_status(void)
 static int confirm_discard(void)
 {
     if (!dirty) return 1;
-    return MessageBox(hmain, "The file has changed. Discard the changes?", "TC32", MB_YESNO) == IDYES;
+    return MessageBox(hmain, "The file has changed. Discard the changes?", APPNAME, MB_YESNO) == IDYES;
 }
 static void command(int id)
 {
@@ -1001,7 +1046,7 @@ static void command(int id)
     switch (id) {
     case IDM_NEW:
         if (!confirm_discard()) break;
-        new_file("NONAME.C");
+        new_file(NEWNAME);
         update_title();
         InvalidateRect(hed, 0, TRUE);
         break;
@@ -1049,7 +1094,7 @@ static void command(int id)
     case IDM_RESIZE: TileCommand(TILE_RESIZE); break;
     case IDM_KEYBD: TileCommand(TILE_KEYBOARD); break;
     case IDM_ABOUT:
-        MessageBox(hmain, "TC32 0.2.11\nC, C++ and Java editor on the Neptune GDI.", "About TC32", MB_OK);
+        MessageBox(hmain, APPNAME " 0.3.1\nC, C++ and Java editor on the Neptune GDI.\nJava: SH4JC + JAVA.EXE (Java 1.3-1.7 source).", "About " APPNAME, MB_OK);
         break;
     }
     refresh_status();
@@ -1123,19 +1168,28 @@ int WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     RegisterClass(&wc);
     wc.lpfnWndProc = MsgProc; wc.hbrBackground = COLOR_WINDOW + 1; wc.lpszClassName = "TC32Msg";
     RegisterClass(&wc);
-    new_file("NONAME.C");
+    new_file(NEWNAME);
     if (cmd && cmd[0]) load_file(cmd);
     else {
+#ifdef JB32
+        static const char sample[] =
+            "// Welcome to JB32: edit here, then Compile, Make and Run (F9 / F8).\n"
+            "public class NONAME {\n"
+            "    public static void main(String[] args) {\n"
+            "        System.out.println(\"Hello, Neptune!\");\n"
+            "    }\n}\n";
+#else
         static const char sample[] =
             "/* Welcome to TC32: edit here, then Compile, Make and Run. */\n"
             "#include <stdio.h>\n\n"
             "int main(void)\n{\n    printf(\"Hello, Neptune!\\n\");\n    return 0;\n}\n";
+#endif
         memcpy(buf, sample, sizeof sample - 1);
         len = (int)sizeof sample - 1;
         buf[len] = 0;
         nlines = count_lines();
     }
-    hmain = CreateWindow("TC32", "TC32", WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, 0, LoadMenu(inst, MAKEINTRESOURCE(IDR_MAIN)), inst, 0);
+    hmain = CreateWindow("TC32", APPNAME, WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, 0, LoadMenu(inst, MAKEINTRESOURCE(IDR_MAIN)), inst, 0);
     if (!hmain) return 1;
     hed = CreateWindow("TC32Edit", "", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, TOOLH, 100, 100, hmain, (HMENU)1, inst, 0);
     update_title();

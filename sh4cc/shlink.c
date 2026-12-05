@@ -698,7 +698,7 @@ void write_exe(int entry)
     set_le32(optional + 48, 2);
     set_le32(optional + 56, image_size);
     set_le32(optional + 60, 0x200);
-    set_le32(optional + 68, 9);
+    set_le32(optional + 68, find_global("_WinMain") >= 0 ? 9 : 3);   /* GUI when it has WinMain, else console */
     set_le32(optional + 72, 0x10000);
     set_le32(optional + 76, 0x1000);
     set_le32(optional + 80, 0x10000);

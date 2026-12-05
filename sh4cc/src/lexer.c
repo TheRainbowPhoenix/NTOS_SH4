@@ -911,6 +911,14 @@ int read_char(void)
         return 9;
     if (c == 'r')
         return 13;
+    if (c == 'a')
+        return 7;
+    if (c == 'b')
+        return 8;
+    if (c == 'f')
+        return 12;
+    if (c == 'v')
+        return 11;
     return c;
 }
 /* decimal float literal: mantissa digits as an integer, then a power of ten, in soft-float */

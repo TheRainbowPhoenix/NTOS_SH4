@@ -1,0 +1,27 @@
+finally at 3
+caught bottom code 42
+finally runs
+1
+NPE caught
+AIOOBE Index 3 out of bounds for length 3
+AIOOBE Index -1 out of bounds for length 3
+as RuntimeException: java.lang.ArrayIndexOutOfBoundsException: Index 10 out of bounds for length 3
+java.lang.ArithmeticException: / by zero
+long / by zero
+CCE
+NASE -5
+NPE on call
+For input string: "12x"
+outer caught wrapped / inner / java.lang.RuntimeException
+no throw
+outer caught CCE / - / java.lang.ClassCastException
+open A
+open B
+body
+close B
+close A
+after close: in body
+17500 250250
+Throwable: java.lang.Error: custom error
+StackOverflowError caught
+done

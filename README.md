@@ -1,4 +1,4 @@
-# Neptune OS 0.2.11
+# Neptune OS 0.3.1
 
 A small NT-shaped operating system prototype for SH4A calculators and
 dictionaries: one `NTKRNL.BIN`, loadable `.sys` drivers, `ntdll.dll`,
@@ -131,7 +131,32 @@ Neptune never holds a host file open. Every request is open, transfer, close
 (`host/gate.c`). A close that fails stops all further host I/O. Add-ins,
 `.hh3` files and `NEPTUNE.IMG` cannot be written through `H:`.
 
-## GUI (0.2.11)
+## Java (0.3.1)
+
+`JAVA.EXE` (a bytecode interpreter with a Java class library) and `SH4JC.EXE` (a Java 1.3-1.7 source compiler that
+writes class files) live in `sh4cc/java`. **They are built by the host's cross `gcc` (`sh4-linux-gnu-gcc`, big-endian),
+not by SH4CC**, because speed matters more there: `make -C sh4cc gcc-java` (`sh4cc/gcc-java.mk`; the runtime pieces in
+`lib/jrt`: compiler-rt integer and soft-double builtins, an OpenLibm subset, the freestanding headers and the
+`printf` glue). They are 3-10x faster than the SH4CC builds, which are still produced as `SH4JVM.EXE` / `SH4JCC.EXE`
+and serve as a large test program for SH4CC. Without a cross gcc `make neptune-tools` falls back to the SH4CC builds.
+Both also build with the host `cc` (`make -C sh4cc build/sh4jvm build/sh4jc`, tests: `make -C sh4cc java-test`).
+The class library (`java/lib/src`, compiled by `javac --release 8`) now has most of `java.util` (collections in
+JDK iteration order, `Scanner`, `Random`, `Arrays`, `Collections` ...) and `java.io` (streams, readers, writers,
+`File`, `PrintWriter`), checked against a real JDK. On the device `cc -r Foo.java` (or a `.PRJ`) compiles and runs; TC,
+TC32 and **JB32** call `CC.EXE`. Lambdas, records and `var` are not supported (clean error). The fx-CP400's BTU is not
+used. See `sh4cc/java/README.md` and `docs/STATUS.md`.
+
+## Console window (0.3.1)
+
+A program with the console subsystem (PE header `Subsystem` 3; GUI programs, which have `WinMain`, are 9) no longer
+takes the screen from the window system. `WinExec` (the Program Manager, TC32's Run) starts it inside
+`\TC\BIN\CONHOST.EXE`, a GUI program that owns a *virtual console* of `condrv.sys` (a grid of character cells; every
+console call of its descendants goes there) and draws it in a window with the on-screen keyboard as input. `CMD` in
+the Program Manager is CONHOST with no program: the Command Prompt in a window. Closing the window, its Break menu
+item, Ctrl+C, Shift+Clear and the soft reboot (Shift+EXE+Clear: ends everything, `smss` starts a fresh shell) all end
+what runs inside. Only the pieces that run without a display (QEMU `VCTEST`, the driver) were seen working.
+
+## GUI (0.3.0)
 
 NT 3.5-style windows with proportional fonts, a tiled window manager (two cells, swap, full screen), resources
 (`RC.EXE`), a file browser, TC32 (GDI editor) and PROGMAN (launcher). The GUI shares the console's on-screen keyboard:

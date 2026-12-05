@@ -89,6 +89,13 @@ NTSTATUS PsCreateProcess(const char *imagePath, const char *commandLine, const c
  * not part of the system (smss, cmd) or one given pid is terminated, whatever it is doing. */
 static KEVENT killEvent;
 static volatile ULONG killPid, killPending;
+static volatile int killEventReady;
+static int is_smss(EPROCESS *p)
+{
+    const char *n = p->ImageName, *base = n, *s;
+    for (s = n; *s; s++) if (*s == '\\' || *s == '/') base = s + 1;
+    return !rtl_stricmp(base, "smss.exe") || p == PsInitialSystemProcess;
+}
 static int is_shell(EPROCESS *p)
 {
     const char *n = p->ImageName, *base = n, *s;
@@ -102,12 +109,72 @@ void PsRequestKill(ULONG pid)
     KeSetEvent(&killEvent);
 }
 ULONG PsCurrentProcessId(void) { return PsGetCurrentProcess()->ProcessId; }
+/* the parent of a live process; ~0u when there is no such process (it ended: its children are orphans) */
+ULONG PsGetParentProcessId(ULONG pid)
+{
+    for (LIST_ENTRY *e = processes.Flink; e != &processes; e = e->Flink) {
+        EPROCESS *p = CONTAINING_RECORD(e, EPROCESS, AllEntry);
+        if (!p->Exiting && p->ProcessId == pid) return p->ParentId;
+    }
+    return ~0u;
+}
+/* live processes that descend from pid (children, grandchildren ...); with kill, they are asked to end */
+static EPROCESS *find_live(ULONG pid)
+{
+    for (LIST_ENTRY *e = processes.Flink; e != &processes; e = e->Flink) {
+        EPROCESS *p = CONTAINING_RECORD(e, EPROCESS, AllEntry);
+        if (!p->Exiting && p->ProcessId == pid) return p;
+    }
+    return 0;
+}
+ULONG PsDescendants(ULONG pid, int kill)
+{
+    ULONG n = 0;
+    for (LIST_ENTRY *e = processes.Flink; e != &processes; e = e->Flink) {
+        EPROCESS *p = CONTAINING_RECORD(e, EPROCESS, AllEntry), *q = p;
+        int depth = 0;
+        if (p->Exiting) continue;
+        while (q && q->ParentId != pid && depth++ < 12) q = find_live(q->ParentId);
+        if (q && q->ParentId == pid) { n++; if (kill) PsRequestKill(p->ProcessId); }
+    }
+    return n;
+}
 static void reaper(void *a, void *b)
 {
     for (;;) {
         KeWaitForSingleObject(&killEvent, ~0u);
+        for (;;) {                                      /* orphaned nested shells */
+            EPROCESS *o = 0;
+            for (LIST_ENTRY *e = processes.Blink; e != &processes && !o; e = e->Blink) {
+                EPROCESS *p = CONTAINING_RECORD(e, EPROCESS, AllEntry), *q;
+                int alive = 0;
+                const char *n = p->ImageName, *base = n, *c;
+                for (c = n; *c; c++) if (*c == '\\' || *c == '/') base = c + 1;
+                if (p->Exiting || rtl_stricmp(base, "cmd.exe")) continue;
+                for (LIST_ENTRY *f = processes.Flink; f != &processes; f = f->Flink) {
+                    q = CONTAINING_RECORD(f, EPROCESS, AllEntry);
+                    if (!q->Exiting && q->ProcessId == p->ParentId) alive = 1;
+                }
+                if (!alive) o = p;
+            }
+            if (!o) break;
+            PsTerminateProcess(o, 0xC000013A);
+        }
         if (!killPending) continue;
         killPending = 0;
+        if (killPid == PS_KILL_ALL) {                 /* soft reboot: everything but smss goes; smss starts a fresh shell */
+            for (;;) {
+                EPROCESS *v = 0;
+                for (LIST_ENTRY *e = processes.Blink; e != &processes; e = e->Blink) {
+                    EPROCESS *p = CONTAINING_RECORD(e, EPROCESS, AllEntry);
+                    if (p->Exiting || is_smss(p)) continue;
+                    v = p; break;
+                }
+                if (!v) break;
+                PsTerminateProcess(v, 0xC000013A);
+            }
+            continue;
+        }
         EPROCESS *victim = 0;
         for (LIST_ENTRY *e = processes.Blink; e != &processes; e = e->Blink) {
             EPROCESS *p = CONTAINING_RECORD(e, EPROCESS, AllEntry);
@@ -120,6 +187,7 @@ static void reaper(void *a, void *b)
 void PsStartReaper(void)
 {
     KeInitializeEvent(&killEvent, SynchronizationEvent, 0);
+    killEventReady = 1;
     KTHREAD *t = KiCreateThread(PsInitialSystemProcess, reaper, 0, 0, 4);
     if (t) { KiReadyThread(t); ObDereferenceObject(t); }
 }
@@ -142,6 +210,9 @@ static void process_rundown(EPROCESS *p)
     p->Peb = 0;
     RemoveEntryList(&p->AllEntry);
     KiSignalObject(&p->Header);
+    /* a nested shell (cmd.exe started by a program such as progman) must not outlive its parent: it would go on
+     * reading the console next to the real shell */
+    if (killEventReady) KeSetEvent(&killEvent);       /* the reaper looks for orphaned shells */
 }
 void PsTerminateProcess(EPROCESS *p, NTSTATUS status)
 {

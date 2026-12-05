@@ -43,7 +43,7 @@ build/softfp.obj: rt/softfp.c sh4cc
 	@mkdir -p build
 	./sh4cc $< -o $@
 test: all sh4cc-big build/simrt.obj build/softfp.obj
-	@for b in basic branches features more opt floats lang2 structval fordecl; do cc=./sh4cc; [ $$b = branches ] && cc=./sh4cc-big; \
+	@for b in basic branches features more opt floats lang2 structval fordecl escapes; do cc=./sh4cc; [ $$b = branches ] && cc=./sh4cc-big; \
 	  sed 's/^int write(.*$$/#include <unistd.h>/' tests/$$b.c > build/$$b.host.c; \
 	  $(CC) $(CFLAGS) -Dfar= -Dnear= -iquote tests build/$$b.host.c -o build/$$b.host && ./build/$$b.host > build/$$b.expected; \
 	  $$cc -I tests tests/$$b.c -o build/$$b.obj && $(SIM) -o build/$$b.bin build/simrt.obj build/softfp.obj build/$$b.obj && \
@@ -100,6 +100,7 @@ ntos-test: all ntos build/simrt.obj
 # into build/tc, laid out exactly as it appears on the Neptune volume.
 NTI = -I neptune/include -I neptune
 NTRT = crt_nt nsys libc_str libc_fmt libc_io libm dos_emul conio graphics softfp
+include gcc-java.mk
 NTLINK = ./shlink -f exe -e _ntos_entry
 # the Windows client libraries (lib/w32: user32, gdi32, controls, menus) and the WinMain startup
 W32RT = user32 gdi32 ctl menu res filedlg w32call crt_win
@@ -107,6 +108,23 @@ W32I = -I neptune/include -I ../sdk/include -I ../lib/w32
 build/rc: neptune/tc/RC.C
 	@mkdir -p build
 	$(CC) -x c -O1 -o $@ $<
+# ---- SH4JVM: the Java virtual machine (java/vm) ----
+JVMSRC = java/vm/jmath.c java/vm/jcore.c java/vm/jexec.c java/vm/jlib.c java/vm/sh4jvm.c
+build/sh4jvm: $(JVMSRC) java/vm/jvm.h java/vm/jsoft.c java/vm/jsoftm.c java/vm/jlib2.c
+	@mkdir -p build
+	$(CC) $(CFLAGS) -fno-strict-aliasing -DSH4JVM_SINGLE -o $@ java/vm/sh4jvm.c -lm
+JCSRC = $(wildcard java/jc/*.c)
+build/sh4jc: $(JCSRC) $(JVMSRC) java/vm/jvm.h java/vm/jsoft.c java/vm/jlib2.c java/jc/jc.h java/jc/jc2.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -fno-strict-aliasing -DSH4JVM_SINGLE -DSH4JVM_NOMAIN -o $@ java/vm/sh4jvm.c $(JCSRC) -lm
+java-test: build/sh4jvm build/sh4jc java/lib/classes/java/lang/Iterable.class
+	java/run-tests.sh
+build/sh4jvm-soft: $(JVMSRC) java/vm/jvm.h java/vm/jsoft.c java/vm/jsoftm.c java/vm/jlib2.c
+	@mkdir -p build
+	$(CC) $(CFLAGS) -fno-strict-aliasing -DSH4JVM_SINGLE -DJ_SOFT64 -DJ_NOMATH -o $@ java/vm/sh4jvm.c
+java/lib/classes/java/lang/Iterable.class: $(wildcard java/lib/src/java/*/*.java)
+	rm -rf java/lib/classes && mkdir -p java/lib/classes && javac --release 8 -nowarn -d java/lib/classes $$(find java/lib/src -name '*.java') 2>&1 | grep -v '^Picked up\|^Note' ; true
+
 neptune-tools: all build/rc
 	@mkdir -p build/nt build/tc/BIN build/tc/INCLUDE build/tc/LIB build/tc/EXAMPLES
 	python3 neptune/gen_sys.py neptune/syscalls.def build/nt/nsys.c
@@ -118,6 +136,8 @@ neptune-tools: all build/rc
 	./sh4cc $(NTI) asm/asmsh_lite.c -o build/nt/asmsh.obj
 	./sh4cc $(NTI) neptune/tc/TC.C -o build/nt/tc.obj
 	./sh4cc $(NTI) neptune/tc/CC.C -o build/nt/cc.obj
+	./sh4cc $(NTI) cpp/sh4cpp.c -o build/nt/sh4cpp.obj
+	./sh4cc $(NTI) neptune/iostream.c -o build/nt/iostream.obj
 	./sh4cc $(NTI) neptune/tc/RC.C -o build/nt/rc.obj
 	R="$(patsubst %,build/nt/%.obj,$(filter-out graphics,$(NTRT)))"; \
 	$(NTLINK) -o build/tc/BIN/SH4CC.EXE $$(echo $$R | sed 's/build.nt.softfp.obj//') build/nt/sh4cc.obj && \
@@ -125,7 +145,20 @@ neptune-tools: all build/rc
 	$(NTLINK) -o build/tc/BIN/ASMSH.EXE $$R build/nt/asmsh.obj && \
 	$(NTLINK) -o build/tc/BIN/TC.EXE $$R build/nt/tc.obj && \
 	$(NTLINK) -o build/tc/BIN/CC.EXE $$R build/nt/cc.obj && \
+	$(NTLINK) -o build/tc/BIN/SH4CPP.EXE $$R build/nt/sh4cpp.obj && \
 	$(NTLINK) -o build/tc/BIN/RC.EXE $$R build/nt/rc.obj
+	for f in jmath jcore jexec jlib sh4jvm; do ./sh4cc $(NTI) -I java/vm -DSH4JVM_DEFLIB='"\\TC\\JAVA\\LIB"' java/vm/$$f.c -o build/nt/j_$$f.obj || exit 1; done
+	R="$(patsubst %,build/nt/%.obj,$(filter-out graphics,$(NTRT)))"; $(NTLINK) -o build/tc/BIN/SH4JVM.EXE $$R $(patsubst %,build/nt/j_%.obj,jmath jcore jexec jlib sh4jvm)
+	./sh4cc $(NTI) neptune/jmp.c -o build/nt/jmp.obj || exit 1
+	mkdir -p build/nt/jc && ./sh4cc $(NTI) -I java/vm -DSH4JVM_NOMAIN -DSH4JVM_DEFLIB='"\\TC\\JAVA\\LIB"' java/vm/sh4jvm.c -o build/nt/j_sh4jvm_nm.obj || exit 1
+	for f in $(notdir $(basename $(JCSRC))); do ./sh4cc $(NTI) -I java/vm -I java/jc -DSH4JVM_DEFLIB='"\\TC\\JAVA\\LIB"' java/jc/$$f.c -o build/nt/jc/$$f.obj || exit 1; done
+	R="$(patsubst %,build/nt/%.obj,$(filter-out graphics,$(NTRT)))"; $(NTLINK) -o build/tc/BIN/SH4JC.EXE $$R build/nt/jmp.obj $(patsubst %,build/nt/j_%.obj,jmath jcore jexec jlib) build/nt/j_sh4jvm_nm.obj $(patsubst %,build/nt/jc/%.obj,$(notdir $(basename $(JCSRC))))
+	mv build/tc/BIN/SH4JC.EXE build/tc/BIN/SH4JCC.EXE
+	if command -v $(XCC) >/dev/null; then $(MAKE) gcc-java && cp $(GJ)/JAVA.EXE $(GJ)/SH4JC.EXE build/tc/BIN/; \
+	else echo "no cross gcc: JAVA.EXE and SH4JC.EXE are the (slower) sh4cc builds"; cp build/tc/BIN/SH4JVM.EXE build/tc/BIN/JAVA.EXE; cp build/tc/BIN/SH4JCC.EXE build/tc/BIN/SH4JC.EXE; fi
+	$(MAKE) java/lib/classes/java/lang/Iterable.class
+	rm -rf build/tc/JAVA && mkdir -p build/tc/JAVA && cp -r java/lib/classes build/tc/JAVA/LIB
+	mkdir -p build/tc/EXAMPLES/JAVA && cp java/tests/classes/*.class build/tc/EXAMPLES/JAVA/ && cp java/tests/*.java java/tests2/*.java build/tc/EXAMPLES/JAVA/
 	for m in $(W32RT); do ./sh4cc $(W32I) ../lib/w32/$$m.c -o build/nt/$$m.obj || exit 1; done
 	cp neptune/include/*.h build/tc/INCLUDE/
 	cp ../sdk/include/windows.h ../sdk/include/winconst.h ../sdk/include/w32k.h build/tc/INCLUDE/
@@ -135,16 +168,17 @@ neptune-tools: all build/rc
 	( cd ../apps/winhello && ../../sh4cc/build/rc winhello.rc -o ../../sh4cc/build/nt/winhelloRC.c )
 	./sh4cc $(W32I) -I ../apps/winhello build/nt/winhelloRC.c -o build/nt/winhelloRC.obj
 	./sh4cc $(W32I) -I ../apps/winhello ../apps/winhello/winhello.c -o build/nt/winhello.obj && $(NTLINK) -o build/tc/EXAMPLES/WIN/WINHELLO.EXE $(patsubst %,build/nt/%.obj,$(filter-out graphics softfp,$(NTRT))) build/nt/softfp.obj $(W32RT:%=build/nt/%.obj) build/nt/winhello.obj build/nt/winhelloRC.obj
-	for a in tc32 progman; do \
+	for a in tc32 jb32 progman conhost; do \
 	  RCO=; if [ -f ../apps/$$a/$$a.rc ]; then \
 	    ( cd ../apps/$$a && ../../sh4cc/build/rc $$a.rc -o ../../sh4cc/build/nt/$${a}RC.c ) || exit 1; \
-	    ./sh4cc $(W32I) -I ../apps/$$a build/nt/$${a}RC.c -o build/nt/$${a}RC.obj || exit 1; RCO=build/nt/$${a}RC.obj; fi; \
-	  ./sh4cc $(W32I) -I ../apps/$$a ../apps/$$a/$$a.c -o build/nt/$$a.obj || exit 1; \
+	    ./sh4cc $(W32I) -I ../apps/$$a -I ../apps/tc32 build/nt/$${a}RC.c -o build/nt/$${a}RC.obj || exit 1; RCO=build/nt/$${a}RC.obj; fi; \
+	  ./sh4cc $(W32I) -I ../apps/$$a -I ../apps/tc32 ../apps/$$a/$$a.c -o build/nt/$$a.obj || exit 1; \
 	  U=$$(echo $$a | tr a-z A-Z); \
 	  $(NTLINK) -o build/tc/BIN/$$U.EXE $(patsubst %,build/nt/%.obj,$(filter-out graphics softfp,$(NTRT))) build/nt/softfp.obj $(W32RT:%=build/nt/%.obj) build/nt/$$a.obj $$RCO || exit 1; \
 	done
 	mkdir -p build/tc/EXAMPLES/RC && cp ../apps/tc32/tc32.rc ../apps/tc32/tc32.h build/tc/EXAMPLES/RC/
 	cp $(NTRT:%=build/nt/%.obj) build/tc/LIB/
+	cp build/nt/iostream.obj build/tc/LIB/
 	python3 neptune/mkrsp.py build/tc/LIB/NTRT.RSP $(NTRT)
 	cp -r neptune/examples/. build/tc/EXAMPLES/ 2>/dev/null || true
 	@ls -l build/tc/BIN

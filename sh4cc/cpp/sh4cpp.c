@@ -1882,7 +1882,7 @@ static void local_declaration(Ty *base, int in_for)
                 sa(&o, c->name);
                 sa(&o, "__ctor");
                 if (ctor) {
-                    sa(&o, sstr(&(Str){ 0, 0, 0 }));
+                    { Str tmp0 = { 0, 0, 0 }; sa(&o, sstr(&tmp0)); }
                     o.n = 0;
                     o.p[0] = 0;
                     sa(&o, ctor->mangled);
@@ -3635,7 +3635,31 @@ int main(int argc, char **argv)
     const char *in = 0, *outpath = 0;
     int i;
     FILE *f;
+    char *rspv[64];
+    if (argc == 2 && argv[1][0] == '@') {                  /* response file: one argument per line, quotes optional */
+        char line[300];
+        FILE *rf = fopen(argv[1] + 1, "rb");
+        int n = 1;
+        rspv[0] = argv[0];
+        if (!rf) { fprintf(stderr, "sh4cpp: cannot open %s\n", argv[1] + 1); return 2; }
+        while (n < 63 && fgets(line, sizeof line, rf)) {
+            int l = (int)strlen(line);
+            char *a = line;
+            while (l > 0 && (line[l - 1] == '\n' || line[l - 1] == '\r' || line[l - 1] == ' ')) line[--l] = 0;
+            if (l >= 2 && a[0] == '"' && a[l - 1] == '"') { a[l - 1] = 0; a++; }
+            if (*a) rspv[n++] = sdup(a);
+        }
+        fclose(rf);
+        rspv[n] = 0;
+        argc = n;
+        argv = rspv;
+    }
     for (i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "-E") && i + 1 < argc) {            /* diagnostics to a file (the IDEs show it) */
+            if (!freopen(argv[i + 1], "w", stderr)) return 2;
+            i++;
+            continue;
+        }
         if (!strncmp(argv[i], "-I", 2)) {
             if (argv[i][2])
                 include_dirs[ninc++] = argv[i] + 2;

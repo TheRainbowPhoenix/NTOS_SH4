@@ -155,7 +155,7 @@ void d01_main(void)
 {
     MARK(1);                                    /* the add-in is running */
     const PROFILE *p = matches(&profiles[0]) ? &profiles[0] : matches(&profiles[1]) ? &profiles[1] : 0;
-    say(0, "Neptune OS 0.2.11 loader (these lines show how far it got)");
+    say(0, "Neptune OS 0.3.1 loader (these lines show how far it got)");
     MARK(2);                                    /* ROM looked at, text drawn */
     if (!p) { refuse("this ROM is not a known XD-A8500 or XD-D6600"); return; }
     int upper = p->board == BOARD_EXWORD_D6600;

@@ -472,6 +472,17 @@ static void draw_status(char *extra)
 static char *keywords[] = { "auto", "break", "case", "char", "const", "continue", "default", "do", "double", "else",
     "enum", "extern", "float", "for", "goto", "if", "int", "long", "register", "return", "short", "signed",
     "sizeof", "static", "struct", "switch", "typedef", "union", "unsigned", "void", "volatile", "while", 0 };
+static char *jkeywords[] = { "abstract", "boolean", "break", "byte", "case", "catch", "char", "class", "continue",
+    "default", "do", "double", "else", "extends", "final", "finally", "float", "for", "if", "implements", "import",
+    "instanceof", "int", "interface", "long", "native", "new", "package", "private", "protected", "public",
+    "return", "short", "static", "super", "switch", "synchronized", "this", "throw", "throws", "try", "void",
+    "while", "true", "false", "null", 0 };
+static int is_java_path(void)
+{
+    int n = strlen(path);
+    return n > 5 && path[n - 5] == '.' && (path[n - 4] | 32) == 'j' && (path[n - 3] | 32) == 'a' &&
+           (path[n - 2] | 32) == 'v' && (path[n - 1] | 32) == 'a';
+}
 static unsigned char lattr[LATTR_MAX];
 static int is_idc(int c)
 {
@@ -480,8 +491,9 @@ static int is_idc(int c)
 static int is_kw(char *p, int n)
 {
     int i;
-    for (i = 0; keywords[i]; i++)
-        if ((int)strlen(keywords[i]) == n && strncmp(keywords[i], p, n) == 0)
+    char **kw = is_java_path() ? jkeywords : keywords;
+    for (i = 0; kw[i]; i++)
+        if ((int)strlen(kw[i]) == n && strncmp(kw[i], p, n) == 0)
             return 1;
     return 0;
 }
@@ -1317,6 +1329,53 @@ static void do_run(void)
     char *argv[2];
     int status;
     struct con_info info;
+    if (is_java_path()) {
+        char err[NAME_MAX + 16];
+        char *jargv[6];
+        int n = 0;
+        if (!path[0] || dirty)
+            if (!save_current())
+                return;
+        strcpy(err, work);
+        strcat(err, "TCERR.TXT");
+        clear_messages();
+        msg_rows = 0;
+        sprintf(status_text, "Compiling %s ...", path);
+        redraw();
+        jargv[n++] = "cc";
+        jargv[n++] = "-E";
+        jargv[n++] = err;
+        jargv[n++] = path;
+        jargv[n] = 0;
+        remove(err);
+        status = run_tool("\\TC\\BIN\\CC.EXE", jargv);
+        tool_status = status;
+        status_text[0] = 0;
+        if (status != 0) {
+            add_message("Build failed:", 0);
+            read_diagnostics(err, "cc");
+            msg_rows = msg_height();
+            msg_focus = 1;
+            msg_sel = msg_count > 1 ? 1 : 0;
+            return;
+        }
+        add_message("Build: success.", 0);
+        read_diagnostics(err, "cc");
+        gettext(1, 1, W, H, saved);
+        textattr(7);
+        clrscr();
+        gotoxy(1, 1);
+        jargv[0] = "cc";
+        jargv[1] = "-R";
+        jargv[2] = path;
+        jargv[3] = 0;
+        status = run_tool("\\TC\\BIN\\CC.EXE", jargv);
+        cprintf("\r\n\r\n[ Java program finished, exit code %d. Press a key. ]", status);
+        getch();
+        con_getinfo(&info);
+        puttext(1, 1, W, H, saved);
+        return;
+    }
     if (!build(0))
         return;
     with_ext(exe, ".EXE");

@@ -155,13 +155,48 @@ int DialogBox(HINSTANCE inst, LPCSTR name, HWND owner, DLGPROC proc)
 #ifdef __NEPTUNE__
 #include <process.h>
 #endif
-int WinExec(LPCSTR path, UINT show)
+#ifdef __NEPTUNE__
+#include <stdio.h>
+#include <string.h>
+/* the Subsystem field of a program's PE header: 9 (GUI), 3 (console); 0 when it cannot be read */
+static int pe_subsystem(const char *path)
+{
+    unsigned char hdr[0x100];
+    FILE *f = fopen(path, "rb");
+    int pe, sub = 0;
+    if (!f) return 0;
+    if (fread(hdr, 1, 64, f) == 64 && hdr[0] == 'M' && hdr[1] == 'Z') {
+        pe = hdr[0x3C] | hdr[0x3D] << 8;                       /* e_lfanew (little-endian) */
+        if (pe < 0x1B0 && fseek(f, pe + 24 + 68, 0) == 0 && fread(hdr, 1, 2, f) == 2) sub = hdr[0] | hdr[1] << 8;
+    }
+    fclose(f);
+    return sub;
+}
+#endif
+int WinExec(LPCSTR cmdline, UINT show)
 {
 #ifdef __NEPTUNE__
-    char *argv[2];
-    argv[0] = (char *)path;
-    argv[1] = 0;
-    return spawnv(P_NOWAIT, path, argv) >= 0 ? 33 : 2;
+    char line[130], *argv[16], *p;
+    int argc = 0, i;
+    strncpy(line, cmdline, sizeof line - 1); line[sizeof line - 1] = 0;
+    p = line;
+    while (*p && argc < 14) {
+        while (*p == ' ') p++;
+        if (!*p) break;
+        argv[argc++] = p;
+        while (*p && *p != ' ') p++;
+        if (*p) *p++ = 0;
+    }
+    if (!argc) return 2;
+    if (pe_subsystem(argv[0]) == 3) {                 /* a console program runs in a console window */
+        for (i = argc; i > 0; i--) argv[i] = argv[i - 1];
+        argv[0] = "\\TC\\BIN\\CONHOST.EXE";
+        argc++;
+        argv[argc] = 0;
+        return spawnv(P_NOWAIT, argv[0], argv) >= 0 ? 33 : 2;
+    }
+    argv[argc] = 0;
+    return spawnv(P_NOWAIT, argv[0], argv) >= 0 ? 33 : 2;
 #else
     return 2;               /* the host simulator cannot start other programs */
 #endif

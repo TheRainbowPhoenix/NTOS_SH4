@@ -1,0 +1,17 @@
+12 o 7 4 8
+World|Hello|HELLO, WORLD|hello, world
+HeLLo, WorLd true true false
+trim me|4
+-1 1 true true
+hash 99162322 0 -1739336029
+0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19
+!racecar 49 ,
+12abc3456789truec2.510null
+fruit vegetable empty unknown 
+-1 10 20 30 40 -1 1 2 3 4 0 
+true false true 255
+15 5 2.5 5.0 z true
+18 20013
+01234567890123456789012345678901234567890123456789
+3.5truex429
+Java

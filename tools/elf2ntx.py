@@ -567,7 +567,7 @@ def emit_ntx(elf, base, exports=None, dll_name=None, import_module=None,
     struct.pack_into("<I", opt, 56, size_of_image)    # SizeOfImage
     struct.pack_into("<I", opt, 60, raw_cursor)       # SizeOfHeaders
     struct.pack_into("<I", opt, 64, 0)                # CheckSum
-    struct.pack_into("<H", opt, 68, IMAGE_SUBSYSTEM_WINDOWS_CE_GUI)
+    struct.pack_into("<H", opt, 68, IMAGE_SUBSYSTEM_WINDOWS_CE_GUI if any(getattr(x, "name", None) in ("WinMain", "_WinMain") for x in elf.symbols) else 3)   # 9 = GUI (has WinMain), 3 = console
     struct.pack_into("<H", opt, 70, 0)                # DllCharacteristics
     # stack/heap (PE32: 72..95)
     struct.pack_into("<I", opt, 72, 0x10000)          # SizeOfStackReserve
@@ -824,7 +824,7 @@ def selftest():
     assert pe.FILE_HEADER.Machine == IMAGE_FILE_MACHINE_SH4BE
     assert pe.OPTIONAL_HEADER.AddressOfEntryPoint == off
     assert pe.OPTIONAL_HEADER.ImageBase == base
-    assert pe.OPTIONAL_HEADER.Subsystem == IMAGE_SUBSYSTEM_WINDOWS_CE_GUI
+    assert pe.OPTIONAL_HEADER.Subsystem in (IMAGE_SUBSYSTEM_WINDOWS_CE_GUI, 3)
     assert [e.name.decode() for e in pe.DIRECTORY_ENTRY_EXPORT.symbols] == \
         ["coredll_puts"]
     assert [i.dll.decode() for i in pe.DIRECTORY_ENTRY_IMPORT] == \

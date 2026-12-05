@@ -1,17 +1,21 @@
 /* CC.C: the build driver.  One program does the whole job so that CC, TC and TC32 behave the same way:
  *
- *   cc [-c] [-r] [-E errfile] [-I dir] name[.c | .prj]
+ *   cc [-c] [-r] [-E errfile] [-I dir] name[.c | .java | .prj]
  *
  *   NAME.PRJ   a project: one source file per line (# starts a comment); every file is compiled and all are linked
  *              into NAME.EXE (a C file's own name is used when there is no project)
  *   NAME.RC    a resource script next to the program: RC.EXE writes NAMERC.C, which is built and linked as well
+ *   NAME.CPP   C++ (the Borland-era subset of sh4cpp): SH4CPP.EXE lowers it to C, then SH4CC; IOSTREAM.OBJ is linked
+ *   NAME.JAVA  Java source (or a .PRJ listing only .java files): SH4JC.EXE compiles it to .class files next to the
+ *              source; -r runs the class that has main() with JAVA.EXE.  -I dir becomes the class path
+ *   -O file    Java: the program's output goes to this file (the Win32 IDE shows it in a window)
  *   -c         compile only (also chosen for a module that has no main/WinMain: getopt.c, matherr.c ...)
- *   -r         run the program afterwards
+ *   -r         run the program afterwards (-R: Java only, run without compiling first)
  *   -E file    diagnostics of the failing tool go to this file (the IDEs show it)
  *
  * It only starts SH4CC.EXE, SHLINK.EXE and RC.EXE.  The kernel keeps 127 characters of a command line, so the
  * arguments of the compiler and the linker travel in a response file (@name).  Exit code: 0 ok, 1 a tool
- * failed (its message is in the -E file or on the screen), 2 usage, 3 not supported (C++, Java), 4 file problem. */
+ * failed (its message is in the -E file or on the screen), 2 usage, 3 not supported, 4 file problem. */
 #include <stdio.h>
 #include <string.h>
 #include <process.h>
@@ -108,6 +112,11 @@ static int ends_with(char *s, char *ext)
             return 0;
     }
     return 1;
+}
+
+static int is_cpp(char *s)
+{
+    return ends_with(s, ".CPP") || ends_with(s, ".CXX") || ends_with(s, ".CC");
 }
 
 /* does the file define main() or WinMain()?  windows.h or WinMain make it a GUI program */
@@ -209,6 +218,120 @@ static void rc_name(char *dst, char *src, char *ext)
     strcat(dst, ext);
 }
 
+
+/* Java: the package and whether the file has a main method */
+static void scan_java(char *file, int *has_main, char *pkg)
+{
+    char line[200];
+    char *p, *e;
+    FILE *f = fopen(file, "r");
+    if (!f)
+        return;
+    while (fgets(line, sizeof line, f)) {
+        p = line;
+        while (*p == ' ' || *p == '\t')
+            p++;
+        if (!pkg[0] && !strncmp(p, "package ", 8)) {
+            p += 8;
+            while (*p == ' ')
+                p++;
+            for (e = p; *e && *e != ';' && *e != ' ' && *e != '\r' && *e != '\n'; e++)
+                ;
+            if (e - p < 60) {
+                *e = 0;
+                strcpy(pkg, p);
+            }
+        }
+        if (strstr(line, "void main") || strstr(line, "main(String"))
+            *has_main = 1;
+    }
+    fclose(f);
+}
+
+/* build (and with -r run) Java sources: SH4JC.EXE writes the .class files, JAVA.EXE runs one */
+static char outfile[NAMELEN];   /* -O file: the Java program's output goes there */
+static int java_build(char names[][NAMELEN], int nsrc, int run, char *cpdir, int runonly)
+{
+    char outdir[NAMELEN], mainc[NAMELEN], pkg[64], base[NAMELEN];
+    char *w[MAXSRC + 6], *s, *dot;
+    int i, nw = 0, status, has_main = 0, mi = -1;
+    strcpy(outdir, names[0]);
+    s = strrchr(outdir, '\\');
+    if (s) {
+        if (s == outdir || s[-1] == ':')
+            s[1] = 0;
+        else
+            *s = 0;
+    } else
+        strcpy(outdir, ".");
+    w[nw++] = "-d";
+    w[nw++] = outdir;
+    if (cpdir[0]) {
+        w[nw++] = "-cp";
+        w[nw++] = cpdir;
+    }
+    for (i = 0; i < nsrc; i++) {
+        FILE *f = fopen(names[i], "r");
+        if (!f) {
+            char text[NAMELEN + 24];
+            sprintf(text, "cannot open %s", names[i]);
+            report(text);
+            return 4;
+        }
+        fclose(f);
+        w[nw++] = names[i];
+    }
+    if (!runonly) {
+        status = run_rsp("\\TC\\BIN\\SH4JC.EXE", "sh4jc", 0, w, nw);
+        if (status != 0)
+            return 1;
+    }
+    pkg[0] = 0;
+    for (i = 0; i < nsrc && mi < 0; i++) {
+        has_main = 0;
+        pkg[0] = 0;
+        scan_java(names[i], &has_main, pkg);
+        if (has_main)
+            mi = i;
+    }
+    if (mi < 0) {
+        if (!quiet)
+            printf("%s: classes compiled (no main method to run)\n", names[0]);
+        strcpy(note, "no main(): classes compiled, nothing to run");
+        done_ok();
+        return 0;
+    }
+    s = strrchr(names[mi], '\\');
+    strcpy(base, s ? s + 1 : names[mi]);
+    dot = strrchr(base, '.');
+    if (dot)
+        *dot = 0;
+    mainc[0] = 0;
+    if (pkg[0]) {
+        strcpy(mainc, pkg);
+        strcat(mainc, ".");
+    }
+    strcat(mainc, base);
+    if (!quiet)
+        printf("%s: classes built; run with: sh4jvm -cp %s %s\n", names[0], outdir, mainc);
+    done_ok();
+    if (run) {
+        char *args[8];
+        i = 0;
+        args[i++] = "sh4jvm";
+        args[i++] = "-cp";
+        args[i++] = outdir;
+        args[i++] = mainc;
+        if (outfile[0]) {
+            args[i++] = ">";
+            args[i++] = outfile;
+        }
+        args[i] = 0;
+        return spawnv(P_WAIT, "\\TC\\BIN\\JAVA.EXE", args);
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     char names[MAXSRC][NAMELEN];
@@ -217,14 +340,22 @@ int main(int argc, char **argv)
     char name[NAMELEN], program[NAMELEN], prj[NAMELEN];
     char rcsrc[NAMELEN], rcc[NAMELEN], rcobj[NAMELEN], *rca[8];
     char *incs[4];
+    char cpdir[NAMELEN];
     FILE *f;
     int i, n, nsrc, nw, status, run = 0, compile_only = 0, ninc = 0;
-    int has_main = 0, gui = 0, has_rc = 0;
+    int has_main = 0, gui = 0, has_rc = 0, runonly = 0, has_cpp = 0;
     name[0] = 0;
     errfile[0] = 0;
+    cpdir[0] = 0;
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-r"))
             run = 1;
+        else if (!strcmp(argv[i], "-O") && i + 1 < argc) {
+            if (strlen(argv[i + 1]) < NAMELEN)
+                strcpy(outfile, argv[i + 1]);
+            i++;
+        } else if (!strcmp(argv[i], "-R"))
+            run = runonly = 1;           /* Java: run the classes built earlier, do not compile */
         else if (!strcmp(argv[i], "-c"))
             compile_only = 1;
         else if (!strcmp(argv[i], "-E") && i + 1 < argc) {
@@ -236,11 +367,13 @@ int main(int argc, char **argv)
         } else if (!strcmp(argv[i], "-I") && i + 1 < argc && ninc < 2) {
             incs[ninc++] = "-I";
             incs[ninc++] = argv[++i];
+            if (strlen(argv[i]) < NAMELEN)
+                strcpy(cpdir, argv[i]);
         } else if (strlen(argv[i]) < NAMELEN - 8)
             strcpy(name, argv[i]);
     }
     if (!name[0]) {
-        printf("usage: cc [-c] [-r] [-E errfile] [-I dir] name[.c|.prj]\n");
+        printf("usage: cc [-c] [-r] [-E errfile] [-I dir] name[.c|.java|.prj]\n");
         return 2;
     }
     /* what was asked for: a project, or one source file */
@@ -256,8 +389,20 @@ int main(int argc, char **argv)
             fclose(f);
         else
             prj[0] = 0;
-        if (!strrchr(name, '.') || strchr(strrchr(name, '.'), '\\'))
+        if (!strrchr(name, '.') || strchr(strrchr(name, '.'), '\\')) {
             strcat(name, ".c");
+            f = fopen(name, "r");
+            if (f)
+                fclose(f);
+            else {
+                strcpy(name + strlen(name) - 2, ".java");
+                f = fopen(name, "r");
+                if (f)
+                    fclose(f);
+                else
+                    strcpy(name + strlen(name) - 5, ".c");
+            }
+        }
     }
     if (prj[0]) {
         nsrc = read_project(prj, names);
@@ -277,16 +422,20 @@ int main(int argc, char **argv)
         nsrc = 1;
         set_ext(program, name, ".exe");
     }
+    {
+        int nj = 0;
+        for (i = 0; i < nsrc; i++)
+            if (ends_with(names[i], ".JAVA"))
+                nj++;
+        if (nj) {
+            if (nj != nsrc) {
+                report("a project cannot mix Java and C sources");
+                return 4;
+            }
+            return java_build(names, nsrc, run, cpdir, runonly);
+        }
+    }
     for (i = 0; i < nsrc; i++) {
-        if (ends_with(names[i], ".CPP") || ends_with(names[i], ".CXX") || ends_with(names[i], ".CC") ||
-            ends_with(names[i], ".HPP")) {
-            report("C++ source: the C++ front end (sh4cpp) is not on the device yet; compile it on the PC");
-            return 3;
-        }
-        if (ends_with(names[i], ".JAVA")) {
-            report("Java source: SH4JC runs on the PC (sh4jc) and is not on the device yet");
-            return 3;
-        }
         f = fopen(names[i], "r");
         if (!f) {
             char text[NAMELEN + 24];
@@ -337,12 +486,27 @@ int main(int argc, char **argv)
     /* compile every source */
     for (i = 0; i < nsrc; i++) {
         nw = 0;
-        w[nw++] = names[i];
+        if (is_cpp(names[i])) {                  /* C++: SH4CPP.EXE lowers it to C (CC$$$.C), SH4CC compiles that */
+            w[nw++] = names[i];
+            w[nw++] = "-o";
+            w[nw++] = "CC$$$.C";
+            for (n = 0; n < ninc; n++)
+                w[nw++] = incs[n];
+            status = run_rsp("\\TC\\BIN\\SH4CPP.EXE", "sh4cpp", 0, w, nw);
+            if (status != 0)
+                return 1;
+            nw = 0;
+            w[nw++] = "CC$$$.C";
+            has_cpp = 1;
+        } else
+            w[nw++] = names[i];
         w[nw++] = "-o";
         w[nw++] = objs[i];
         for (n = 0; n < ninc; n++)
             w[nw++] = incs[n];
         status = run_rsp("\\TC\\BIN\\SH4CC.EXE", "sh4cc", 0, w, nw);
+        if (is_cpp(names[i]))
+            remove("CC$$$.C");
         if (status != 0)
             return 1;
     }
@@ -359,6 +523,8 @@ int main(int argc, char **argv)
         w[nw++] = objs[i];
     if (has_rc)
         w[nw++] = rcobj;
+    if (has_cpp)
+        w[nw++] = "\\TC\\LIB\\IOSTREAM.OBJ";       /* cout / cin */
     status = run_rsp("\\TC\\BIN\\SHLINK.EXE", "shlink", gui ? "@\\TC\\LIB\\WINRT.RSP" : "@\\TC\\LIB\\NTRT.RSP", w, nw);
     if (status != 0)
         return 1;

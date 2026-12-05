@@ -1,0 +1,7 @@
+empty loop 199990000
+static call 399980000
+virtual call 599970000
+field 799960000
+static field 999950000
+array 1199680091
+new 1199680091

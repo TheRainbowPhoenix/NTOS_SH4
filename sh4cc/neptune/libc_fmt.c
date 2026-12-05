@@ -386,6 +386,14 @@ static int format_to_file(FILE *file, const char *f, const int *args)
 int printf_args(const int *a) { return format_to_file(stdout, (const char *)a[0], a + 1); }
 int fprintf_args(const int *a) { return format_to_file((FILE *)a[0], (const char *)a[1], a + 2); }
 int sprintf_args(const int *a) { return format_to_buffer((char *)a[0], -1, (const char *)a[1], a + 2); }
+static int scan_text(const char *text, const char *f, const int *args);
+#ifdef __GNUC__   /* gcc builds (JAVA.EXE): lib/jrt/jrt_fmt.c has the real va_list forms and calls these */
+#define vprintf _neptune_vprintf
+#define vfprintf _neptune_vfprintf
+#define vsprintf _neptune_vsprintf
+#define vsnprintf _neptune_vsnprintf
+#define vsscanf _neptune_vsscanf
+#endif
 /* the v... forms take the va_list of a "..." function: a pointer to its argument words */
 int vprintf(const char *f, char *ap) { return format_to_file(stdout, f, (const int *)ap); }
 int vfprintf(FILE *fp, const char *f, char *ap) { return format_to_file(fp, f, (const int *)ap); }

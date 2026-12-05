@@ -79,6 +79,7 @@ static void exword_poll(const USHORT *now)
         }
         IoPostInput(c);
     }
+    if (shift && down(now, 6, 6) && pressed(now, 8, 4)) { PsRequestKill(PS_KILL_ALL); memcpy(previous, now, sizeof(previous)); return; }   /* Shift + EXE + DEL: soft reboot */
     if (shift && pressed(now, 8, 4)) { PsRequestKill(0); return; }       /* Shift + DEL */
     for (ULONG i = 0; i < ARRAYSIZE(exwordKeys); i++)
         if (pressed(now, exwordKeys[i].row, exwordKeys[i].col)) IoPostInput(exwordKeys[i].code);
@@ -98,6 +99,11 @@ static void poll(void)
     if (HalGetBoard()->Keys == KEYS_EXWORD) exword_poll(now);
     else {
         int shift = down(now, CP_SHIFT_ROW, CP_SHIFT_COL);
+        if (shift && down(now, 1, 2) && pressed(now, 2, 7)) {          /* Shift + EXE (code 31: row 1, column 2) + Clear: soft reboot */
+            PsRequestKill(PS_KILL_ALL);
+            memcpy(previous, now, sizeof(previous));
+            return;
+        }
         if (shift && pressed(now, 2, 7)) {                  /* Shift + Clear (code 82: row 2, column 7): end the running program */
             PsRequestKill(0);
             memcpy(previous, now, sizeof(previous));

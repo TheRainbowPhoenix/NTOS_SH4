@@ -1,0 +1,17 @@
+#include "conhost.h"
+
+IDR_MAIN MENU BEGIN
+    POPUP "&Console" BEGIN
+        MENUITEM "&Break (Ctrl+C)", IDM_BREAK
+        MENUITEM SEPARATOR
+        MENUITEM "&Close", IDM_CLOSE
+    END
+    POPUP "&Window" BEGIN
+        MENUITEM "&Swap", IDM_SWAP
+        MENUITEM "&Resize", IDM_RESIZE
+        MENUITEM "&Keyboard", IDM_KEYBD
+    END
+    POPUP "&Help" BEGIN
+        MENUITEM "&About", IDM_ABOUT
+    END
+END

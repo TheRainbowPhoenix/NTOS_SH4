@@ -1,0 +1,4 @@
+Hello from the BTU JVM!
+6 * 7 = 42
+sum of squares below 1000 = 332833500
+0
