@@ -122,8 +122,17 @@ java-test: build/sh4jvm build/sh4jc java/lib/classes/java/lang/Iterable.class
 build/sh4jvm-soft: $(JVMSRC) java/vm/jvm.h java/vm/jsoft.c java/vm/jsoftm.c java/vm/jlib2.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) -fno-strict-aliasing -DSH4JVM_SINGLE -DJ_SOFT64 -DJ_NOMATH -o $@ java/vm/sh4jvm.c
-java/lib/classes/java/lang/Iterable.class: $(wildcard java/lib/src/java/*/*.java)
-	rm -rf java/lib/classes && mkdir -p java/lib/classes && javac --release 8 -nowarn -d java/lib/classes $(find java/lib/src -name '*.java')
+# Discover the inputs in Make once, using the same list for dependencies and javac.
+# A shell substitution in a recipe would need $, not $.
+JAVA_LIB_SRC := $(sort $(wildcard java/lib/src/java/*/*.java))
+JAVAC ?= javac
+java/lib/classes/java/lang/Iterable.class: $(JAVA_LIB_SRC)
+	@test -n "$(JAVA_LIB_SRC)" || { echo "ERROR: Java class library sources missing" >&2; exit 1; }
+	rm -rf java/lib/classes
+	mkdir -p java/lib/classes
+	$(JAVAC) --release 8 -nowarn -d java/lib/classes $(JAVA_LIB_SRC)
+	test -s java/lib/classes/java/lang/Iterable.class
+	test -s java/lib/classes/java/io/File.class
 
 neptune-tools: all build/rc
 	@mkdir -p build/nt build/tc/BIN build/tc/INCLUDE build/tc/LIB build/tc/EXAMPLES
