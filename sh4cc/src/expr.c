@@ -327,7 +327,7 @@ struct Node *parse_call(struct Sym *function, struct Node *pointer, struct Type 
         call->lhs = last = arg;
         call->value = 1;
     }
-    while (!accept(")")) {
+    for (int pg = -1; !accept(")"); need_progress(&pg)) {
         value = parse_assignment();
         if (value->type->kind == TSTRUCT) {     /* by value: a copy in a temporary, passed by address */
             struct Node *t = new_temp(value->type);

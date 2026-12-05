@@ -1269,191 +1269,65 @@ static int run_tool(char *exe, char **argv)
     status = spawnv(P_WAIT, exe, argv);
     return status;
 }
-/* The kernel keeps 127 characters of a command line, so the arguments go through a response file (@name):
- * long paths (and the extra resource object) used to be cut off in the middle, and the tool failed before it
- * could even open its diagnostics file. */
-static int run_rsp(char *exe, char *name, char *first, char **w, int n)
+/* Everything goes through CC.EXE (compile, RC, link, projects): the same result as typing cc at the prompt.
+ * compile_only: -c.  Its diagnostics land in TCERR.TXT and are shown as messages. */
+static int build(int compile_only)
 {
-    char rsp[NAME_MAX + 16], at[NAME_MAX + 20];
-    char *argv[4];
-    FILE *f;
-    int i;
-    strcpy(rsp, work);
-    strcat(rsp, "TCTOOL.RSP");
-    f = fopen(rsp, "wb");
-    if (!f)
-        return -1;
-    for (i = 0; i < n; i++) {
-        fputc('"', f);
-        fputs(w[i], f);
-        fputs("\"\n", f);
-    }
-    fclose(f);
-    sprintf(at, "@%s", rsp);
-    i = 0;
-    argv[i++] = name;
-    if (first)
-        argv[i++] = first;
-    argv[i++] = at;
-    argv[i] = 0;
-    i = run_tool(exe, argv);
-    remove(rsp);
-    return i;
-}
-/* resource file names: 8.3, first six letters of the program name then RC (WINHELLO -> WINHERC.C) */
-static void rc_name(char *dst, char *ext)
-{
-    int i, base = 0, dot = -1;
-    strcpy(dst, path);
-    for (i = 0; dst[i]; i++) {
-        if (dst[i] == '\\' || dst[i] == '/') { base = i + 1; dot = -1; }
-        else if (dst[i] == '.') dot = i;
-    }
-    if (dot < 0) dot = i;
-    if (dot - base > 6) dot = base + 6;
-    dst[dot] = 0;
-    strcat(dst, "RC");
-    strcat(dst, ext);
-}
-static int compile_resources(char *obj, int *have)
-{
-    char rcsrc[NAME_MAX], rcc[NAME_MAX];
-    char *a[6];
-    FILE *f;
-    int status;
-    *have = 0;
-    with_ext(rcsrc, ".RC");
-    f = fopen(rcsrc, "rb");
-    if (!f)
-        return 0;
-    fclose(f);
-    rc_name(rcc, ".C");
-    rc_name(obj, ".OBJ");
-    a[0] = "rc"; a[1] = rcsrc; a[2] = "-o"; a[3] = rcc; a[4] = 0;
-    status = spawnv(P_WAIT, "\\TC\\BIN\\RC.EXE", a);
-    if (status != 0)
-        return status;
-    a[0] = "sh4cc"; a[1] = rcc; a[2] = "-o"; a[3] = obj; a[4] = 0;
-    status = spawnv(P_WAIT, "\\TC\\BIN\\SH4CC.EXE", a);
-    if (status == 0)
-        *have = 1;
-    return status;
-}
-static int compile_source(void)
-{
-    char obj[NAME_MAX];
     char err[NAME_MAX + 16];
-    char *argv[10];
-    int status;
+    char *argv[6];
+    int status, n = 0;
     if (!path[0] || dirty)
         if (!save_current())
             return 0;
-    with_ext(obj, ".OBJ");
     strcpy(err, work);
     strcat(err, "TCERR.TXT");
     clear_messages();
     msg_rows = 0;
-    sprintf(status_text, "Compiling %s ...", path);
+    sprintf(status_text, compile_only ? "Compiling %s ..." : "Building %s ...", path);
     redraw();
-    argv[0] = path;
-    argv[1] = "-o";
-    argv[2] = obj;
-    argv[3] = "-E";
-    argv[4] = err;
+    argv[n++] = "cc";
+    if (compile_only)
+        argv[n++] = "-c";
+    argv[n++] = "-E";
+    argv[n++] = err;
+    argv[n++] = path;
+    argv[n] = 0;
     remove(err);
-    status = run_rsp("\\TC\\BIN\\SH4CC.EXE", "sh4cc", 0, argv, 5);
+    status = run_tool("\\TC\\BIN\\CC.EXE", argv);
     tool_status = status;
-    if (status == 0) {
-        char robj[NAME_MAX];
-        int have;
-        status = compile_resources(robj, &have);
-        tool_status = status;
-    }
     status_text[0] = 0;
     if (status != 0) {
-        add_message("Compile failed:", 0);
-        read_diagnostics(err, "sh4cc");
+        add_message(status == 3 ? "Not supported:" : "Build failed:", 0);
+        read_diagnostics(err, "cc");
         msg_rows = msg_height();
         msg_focus = 1;
         msg_sel = msg_count > 1 ? 1 : 0;
         return 0;
     }
-    add_message("Compile: no errors.", 0);
-    strcpy(status_text, "Compile: no errors.");
+    add_message(compile_only ? "Compile: no errors." : "Build: success.", 0);
+    read_diagnostics(err, "cc");               /* a remark, e.g. "no main(): compiled as a module" */
+    strcpy(status_text, compile_only ? "Compile: no errors." : "Build: success.");
     return 1;
 }
-/* A program that defines WinMain is a GUI program: it links the Windows runtime (WINRT.RSP), which brings
- * the _main shim that calls WinMain; everything else links the console runtime. */
-static int source_is_gui(char *file)
-{
-    char line[200];
-    FILE *f = fopen(file, "r");
-    int gui = 0;
-    if (!f)
-        return 0;
-    while (!gui && fgets(line, sizeof line, f))
-        if (strstr(line, "WinMain") || strstr(line, "windows.h"))
-            gui = 1;
-    fclose(f);
-    return gui;
-}
-static int link_program(void)
-{
-    char obj[NAME_MAX], exe[NAME_MAX];
-    char err[NAME_MAX + 16];
-    char *argv[12];
-    char robj[NAME_MAX];
-    int status, n, have;
-    FILE *rf;
-    with_ext(obj, ".OBJ");
-    with_ext(exe, ".EXE");
-    with_ext(robj, ".RC");
-    rf = fopen(robj, "rb");
-    have = rf != 0;
-    if (rf) fclose(rf);
-    rc_name(robj, ".OBJ");
-    strcpy(err, work);
-    strcat(err, "TCERR.TXT");
-    sprintf(status_text, "Linking %s ...", exe);
-    redraw();
-    argv[0] = "-o";
-    argv[1] = exe;
-    argv[2] = obj;
-    n = 3;
-    if (have) argv[n++] = robj;
-    argv[n++] = "-E";
-    argv[n++] = err;
-    remove(err);
-    status = run_rsp("\\TC\\BIN\\SHLINK.EXE", "shlink", source_is_gui(path) ? "@\\TC\\LIB\\WINRT.RSP" : "@\\TC\\LIB\\NTRT.RSP", argv, n);
-    tool_status = status;
-    status_text[0] = 0;
-    if (status != 0) {
-        add_message("Link failed:", 0);
-        read_diagnostics(err, "shlink");
-        msg_rows = msg_height();
-        msg_focus = 1;
-        return 0;
-    }
-    add_message("Link: success.", 0);
-    strcpy(status_text, "Link: success.");
-    return 1;
-}
-static void do_make(void)
-{
-    if (compile_source())
-        link_program();
-}
+static int compile_source(void) { return build(1); }
+static void do_make(void) { build(0); }
 static void do_run(void)
 {
     char exe[NAME_MAX];
     char *argv[2];
     int status;
     struct con_info info;
-    if (!compile_source())
-        return;
-    if (!link_program())
+    if (!build(0))
         return;
     with_ext(exe, ".EXE");
+    {
+        FILE *probe = fopen(exe, "rb");        /* a module without main() builds no program */
+        if (!probe) {
+            add_message("Nothing to run: this file has no main().", 0);
+            return;
+        }
+        fclose(probe);
+    }
     gettext(1, 1, W, H, saved);
     textattr(7);
     clrscr();
@@ -1503,10 +1377,7 @@ static void command(int c)
     case C_RUN: do_run(); break;
     case C_COMPILE: compile_source(); break;
     case C_MAKE: do_make(); break;
-    case C_LINK:
-        if (compile_source())
-            link_program();
-        break;
+    case C_LINK: build(0); break;
     case C_MESSAGES:
         if (msg_rows)
             msg_rows = 0;

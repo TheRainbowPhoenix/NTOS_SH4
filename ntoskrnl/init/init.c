@@ -62,7 +62,7 @@ void KiSystemStartup(const LOADER_PARAMETER_BLOCK *block)
     free += PAGE_ALIGN_UP(BV_BUFFER_BYTES(HalBoard));
     if (copy.DebugBoot) {
         char line[64];
-        InbvDisplayString("Neptune OS 0.2.10\n");
+        InbvDisplayString("Neptune OS 0.2.11\n");
         rtl_snprintf(line, sizeof(line), "HAL: %s %ux%u", HalBoard->Name, HalBoard->Width, HalBoard->Height);
         step(line);
     }
@@ -96,6 +96,7 @@ void KiSystemStartup(const LOADER_PARAMETER_BLOCK *block)
     if (!t) KeBugCheck(0x31, 1, 0, 0);
     KiReadyThread(t);
     ObDereferenceObject(t);
+    PsStartReaper();
     HalStartClock(100);
     KiIdleLoop();
 }

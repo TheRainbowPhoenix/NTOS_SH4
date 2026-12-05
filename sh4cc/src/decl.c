@@ -105,7 +105,7 @@ struct Type *parse_struct(int is_union)
     if (!accept("{"))
         return type;
     type->align = 1;
-    while (!accept("}")) {
+    for (int pg = -1; !accept("}"); need_progress(&pg)) {
         base = parse_base_type();
         do {
             member_type = parse_declarator(base, member_name);
@@ -144,7 +144,7 @@ void parse_enum(void)
         return;
     if (in_function)
         compile_error("declare enums at file scope");
-    while (!accept("}")) {
+    for (int pg = -1; !accept("}"); need_progress(&pg)) {
         s = add_global(token_text, SENUM, type_int);
         next_token();
         if (accept("="))
@@ -377,7 +377,7 @@ int init_value(struct Type *type, int offset)
     }
     if (accept("{")) {
         member = type->members;
-        while (!accept("}")) {
+        for (int pg = -1; !accept("}"); need_progress(&pg)) {
             if (accept(".")) {
                 member = find_in_list(type->members, token_text);
                 next_token();
@@ -453,7 +453,7 @@ void parse_local_declaration(struct Node **head, struct Node **tail)
     }
     base = parse_base_type();
     is_static = declared_static;
-    while (!accept(";")) {
+    for (int pg = -1; !accept(";"); need_progress(&pg)) {
         type = parse_declarator(base, name);
         if (is_static) {
             s = new_symbol(name, SGLOBAL, type);
@@ -504,7 +504,7 @@ struct Node *parse_block(void)
     struct Node *head = 0;
     struct Node *tail = 0;
     struct Sym *mark = locals;
-    while (!accept("}")) {
+    for (int pg = -1; !accept("}"); need_progress(&pg)) {
         if (starts_type())
             parse_local_declaration(&head, &tail);
         else
@@ -672,7 +672,7 @@ struct Node *parse_asm_body(void)
     struct Node *n = new_node(SASM, 0, 0);
     asm_line_count = 0;
     n->value = 0;
-    while (!accept("}")) {
+    for (int pg = -1; !accept("}"); need_progress(&pg)) {
         if (token_kind != KSTR)
             compile_error("__asm__ bodies contain only strings");
         if (asm_line_count >= ASM_LINE_MAX - 1)
@@ -732,7 +732,7 @@ int parse_function(struct Type *result, char *name, int is_static)
         params = last = v;
         sig[sig_length++] = 'i';
     }
-    while (!accept(")")) {
+    for (int pg = -1; !accept(")"); need_progress(&pg)) {
         if (accept("...")) {
             sig[sig_length++] = '.';
             continue;
@@ -868,7 +868,7 @@ void parse_toplevel(void)
     if (declared_static)
         is_static = 1;
     is_extern = saw_extern;
-    while (!accept(";")) {
+    for (int pg = -1; !accept(";"); need_progress(&pg)) {
         type = parse_declarator(base, name);
         if (is_typedef) {
             add_global(name, STYPEDEF, type);

@@ -80,6 +80,8 @@ void KeSetEvent(PKEVENT Event);
 NTSTATUS KeWaitForSingleObject(PVOID Object, ULONG TimeoutTicks); /* ~0u: forever */
 void KeRegisterTickCallback(void (*Callback)(void));
 ULONG KeQueryTickCount(void);
+void PsRequestKill(ULONG Pid);                  /* end a process: Pid, or 0 for the youngest that is not smss/cmd */
+ULONG PsCurrentProcessId(void);
 void PsRegisterThreadExit(void (*Callback)(ULONG Tid));   /* called for each thread as it is terminated */
 ULONG PsGetCurrentThreadId(void);              /* a unique value per thread */
 

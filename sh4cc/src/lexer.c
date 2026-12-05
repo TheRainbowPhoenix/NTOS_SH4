@@ -50,6 +50,20 @@ void error_detail(char *s)
         error_text[error_length++] = *s++;
     error_text[error_length] = 0;
 }
+/* A loop that reads declarations or statements must eat at least one token per round; if one does not, the input is
+ * something this parser does not understand (C++ in a .C file, a stray character, a cut-off file) and it would
+ * spin forever. Stop with a message instead. */
+int token_serial;
+void compile_error(char *message);
+void need_progress(int *mark)
+{
+    if (*mark == token_serial) {
+        if (token_kind == KEOF)
+            compile_error("unexpected end of file (missing } or ; ?)");
+        compile_error("syntax not supported here (C++ source needs sh4cpp, or the file is damaged)");
+    }
+    *mark = token_serial;
+}
 void compile_error(char *message)
 {
     char digits[12];
@@ -250,9 +264,6 @@ void skip_line(void)
 
 /* ----- #if expressions: integers, defined, object-like macros, the usual operators ----- */
 int pp_ternary(void);
-/* Literal helpers are defined below, but also used by #if expressions. */
-int digit_value(int c);
-int read_char(void);
 void pp_space(void)
 {
     while (*cursor == ' ' || *cursor == '\t' || *cursor == '\r')
@@ -966,6 +977,7 @@ void read_float_literal(void)
 void next_token(void)
 {
     int c;
+    token_serial++;
     int i;
     int length;
     int macro;

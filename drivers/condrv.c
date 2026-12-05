@@ -187,7 +187,14 @@ static int edit(EDITOR *e, int tabReturns)
             InbvShowCursor(0);
             InbvDisplayString("^C\n");
             e->length = e->cursor = 0;
+            PsRequestKill(PsCurrentProcessId());     /* a program reading its input ends; the shell ignores it */
             return '\n';
+        case 26:                                    /* Ctrl+Z: end of input (DOS), when the line is empty */
+            if (e->length) break;
+            unselect(e);
+            InbvShowCursor(0);
+            InbvDisplayString("^Z\n");
+            return 26;
         case NKEY_LEFT: move(e, e->cursor ? e->cursor - 1 : 0); break;
         case NKEY_RIGHT: move(e, e->cursor < e->length ? e->cursor + 1 : e->length); break;
         case NKEY_HOME: move(e, 0); break;
@@ -242,7 +249,7 @@ static NTSTATUS con_read(PDEVICE_OBJECT d, PIRP irp)
     if (!irp->Length) return IoCompleteRequest(irp, STATUS_SUCCESS, 0);
     EDITOR e = { .text = line, .anchor = -1 };
     e.capacity = irp->Length - 1 < sizeof(line) - 1 ? irp->Length - 1 : sizeof(line) - 1;
-    edit(&e, 0);
+    if (edit(&e, 0) == 26) return IoCompleteRequest(irp, STATUS_SUCCESS, 0);      /* EOF */
     memcpy(irp->Buffer, line, e.length);
     ((char *)irp->Buffer)[e.length] = '\n';
     return IoCompleteRequest(irp, STATUS_SUCCESS, e.length + 1);

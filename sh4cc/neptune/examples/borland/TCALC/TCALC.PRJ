@@ -1,0 +1,7 @@
+# the Turbo C++ calculator: six modules
+TCALC.C
+TCDISPLY.C
+TCINPUT.C
+TCOMMAND.C
+TCPARSER.C
+TCUTIL.C

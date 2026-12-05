@@ -27,3 +27,31 @@ compatibility of shape.
 The flash cluster notes in `drivers/fugue.c` come from the `fygue` add-in's
 source; no code was copied. `tools/bcc.py` calls SH4CC, which is not included.
 `sdk/conio/conio.h` follows the names of Borland's API; the code is new.
+
+## 0.2.6 additions
+
+* `drivers/fugue_map.h`, `tools/mkfugue.py`: the Fugue flash geometry and record format come from wince-classpad
+  (read-only reimplementation; the user's supplied copy).
+* `sh4cc/neptune/examples/borland/*`: Borland Turbo C++ 1.01 sample sources, unmodified, from the TurboCPP4Linux
+  collection the user supplied. Borland's copyright; included only to demonstrate source compatibility.
+  Remove the folder if redistribution is a concern: nothing else depends on it.
+* IBM XGA-AI 12x20 key font: int10h Oldschool PC Font Pack v2.2, CC BY-SA 4.0 (as in 0.2.5).
+
+## 0.2.9 / 0.2.10
+
+* `win32k/winfont.h` is generated (`tools/mkwinfon.py`) from the Windows NT 3.5 `.FON` bitmap fonts in the NT 3.5
+  source drop supplied by the project owner. Microsoft's, not freely redistributable: remove the generated header
+  (the code falls back to the built-in console font) before publishing.
+* The Windows NT 3.5 / BRC32 / BRCC32 / BRCWIN files were only read as references for the resource compiler
+  (`sh4cc/neptune/tc/RC.C` is new code, not derived from them).
+
+## 0.2.8
+
+* `sh4cc/neptune/examples/borland/WHELLO/WHELLO.CPP` is Borland International's sample from Borland C++ 4.5, supplied
+  by the project owner, unmodified; kept only to show that sh4cpp takes it as shipped. Borland's, not freely
+  redistributable: remove before publishing.
+* `sh4cc/neptune/examples/borland/TCALC/*` is Borland's Turbo C++ calculator sample (TurboCPP4Linux collection), same terms.
+* `sdk/include/windows.h`, `winconst.h`: written for Neptune with Win16/Win32 names and values (facts about the API);
+  no Microsoft headers were copied. `win32k/`, `lib/w32/` are new code. The Windows 3.1 look (colours, caption,
+  3D button shading) follows the published appearance. WinCE, OpenNT, ReactOS and the seL4 NeptuneOS were consulted
+  as references for structure only.

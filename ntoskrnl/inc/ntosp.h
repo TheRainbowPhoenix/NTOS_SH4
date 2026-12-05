@@ -116,6 +116,7 @@ void PsInitSystem(void);
 NTSTATUS PsCreateProcess(const char *imagePath, const char *commandLine, const char *currentDir,
                          EPROCESS **process, KTHREAD **thread);
 void PsTerminateProcess(EPROCESS *p, NTSTATUS status);
+void PsStartReaper(void);
 void CmInitSystem(const void *hive, ULONG size);
 NTSTATUS CmReadString(const char *key, const char *value, char *out, ULONG cap);
 void LdrInitSystem(const LOADER_PARAMETER_BLOCK *block);

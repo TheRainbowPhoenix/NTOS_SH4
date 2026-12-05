@@ -29,7 +29,8 @@ static void w32_thread_exit(ULONG tid)
 {
     int any = 0;
     if (!w32_started) return;
-    KeWaitForSingleObject(&big_lock, ~0u);
+    /* the dying thread may have been inside a service holding the lock: wait a little, then go on without it */
+    int locked = KeWaitForSingleObject(&big_lock, 20) == STATUS_SUCCESS;
     for (int guard = 0; guard < MAX_WND; guard++) {
         int found = NONE;
         for (int i = wnd[DESKTOP].child; i != NONE; i = wnd[i].next)
@@ -44,6 +45,7 @@ static void w32_thread_exit(ULONG tid)
     for (int k = 0; k < MAX_TIMER; k++) if (timers[k].used && timers[k].tid == tid) timers[k].used = 0;
     for (int k = 0; k < MAX_Q; k++) if (queues[k].used && queues[k].tid == tid) queues[k].used = 0;
     if (any) { w32_release_screen(); flush_dirty(); }
+    (void)locked;
     KeSetEvent(&big_lock);
 }
 static NTSTATUS w32_control(PDEVICE_OBJECT dev, PIRP irp)

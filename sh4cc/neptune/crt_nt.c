@@ -318,6 +318,8 @@ static int wild(const char *p, const char *name)
                     return 1;
             return wild(p, name);
         }
+        if (!*name && p[0] == '.' && p[1] == '*' && !p[2])      /* DOS: "*.*" and "name.*" also match names without an extension */
+            return 1;
         if (!*name || !*p)
             return *name == *p;
         if (*p != '?' && upper(*p) != upper(*name))
@@ -371,6 +373,50 @@ void sys_find_close(struct sys_find *f)
     f->handle = 0;
 }
 
+/* ---- "> file" and ">> file" on a command line: standard output (and error) go to the file, as in DOS.
+ * The shell does not do it; every program does it for itself when it starts, so an IDE can run a program
+ * with its output captured (prog > OUT.TXT). ---- */
+static void redirect_output(char *line)
+{
+    char *p = line;
+    int quote = 0;
+    for (; *p; p++) {
+        if (*p == '"')
+            quote = !quote;
+        else if (*p == '>' && !quote)
+            break;
+    }
+    if (*p == '>') {
+        char name[80];
+        char *start = p;
+        char *q = p + 1;
+        int append = 0, n = 0, h;
+        if (*q == '>') {
+            append = 1;
+            q++;
+        }
+        while (*q == ' ' || *q == '\t')
+            q++;
+        while (*q && *q != ' ' && *q != '\t' && n < 79)
+            name[n++] = *q++;
+        name[n] = 0;
+        strcpy(start, q);                    /* the rest of the line stays */
+        if (name[0]) {
+            h = sys_open(name, append ? SYS_APPEND : SYS_WRITE);
+            if (h >= 0) {
+                console_out = handles[h];
+                if (append) {
+                    int info[3];
+                    struct iosb io;
+                    if (ok(NtQueryInformationFile(console_out, &io, info, 12, 5))) {
+                        int end = info[1];
+                        NtSetInformationFile(console_out, &io, &end, 4, 14);
+                    }
+                }
+            }
+        }
+    }
+}
 /* ---- processes, memory, time ---- */
 void sys_exit(int status)
 {
@@ -612,6 +658,7 @@ void ntos_entry(struct peb *peb)
     for (i = 0; i < 259 && peb->command[i]; i++)
         line[i] = peb->command[i];
     line[i] = 0;
+    redirect_output(line);
     split_arguments(line, 0);
     if (!argument_count)
         add_argument("program", 7);

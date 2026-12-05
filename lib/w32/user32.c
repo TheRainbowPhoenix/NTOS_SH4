@@ -338,6 +338,10 @@ LRESULT DispatchMessage(const MSG *m)
 {
     WNDPROC p;
     if (!m->hwnd) return 0;
+    /* A window procedure is an address in the process that owns the window.  A message for a window that
+     * belongs to another thread (a stale handle after a window slot was reused, say) must never be called
+     * here: that jumps into the middle of this program's data. */
+    if ((unsigned)CALL1(W32_WindowThread, m->hwnd) != my_tid) return 0;
     if (m->message == WM_TIMER && m->lParam) {
         TIMERPROC t = (TIMERPROC)m->lParam;
         t(m->hwnd, WM_TIMER, m->wParam, m->time);

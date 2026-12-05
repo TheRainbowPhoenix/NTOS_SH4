@@ -226,7 +226,7 @@ void compile_unit(void)
     signed_div = new_global_symbol("__sdiv", SFUNC, type_int);
     unsigned_div = new_global_symbol("__udiv", SFUNC, type_int);
     next_token();
-    while (token_kind != KEOF)
+    for (int pg = -1; token_kind != KEOF; need_progress(&pg))
         parse_toplevel();
     file_name = 0;
     line = 0;

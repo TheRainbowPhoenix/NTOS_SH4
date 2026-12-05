@@ -53,3 +53,5 @@ rtl_snprintf
 InbvSetGraphics
 PsGetCurrentThreadId
 PsRegisterThreadExit
+PsRequestKill
+PsCurrentProcessId

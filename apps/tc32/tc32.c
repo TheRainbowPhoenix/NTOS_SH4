@@ -37,7 +37,7 @@ static char clip[2048];
 static char findtext[40];
 static char status[80];
 static HWND hmain, hed;
-static int msg_n, msg_sel = -1, msg_open;
+static int msg_n, msg_sel = -1;
 static char msgs[MAXMSG][MSGLEN];
 static int msgline[MAXMSG];
 static int tracking;
@@ -680,19 +680,6 @@ static void with_ext(char *dst, const char *ext)
     if (dot && !strchr(dot, '\\')) *dot = 0;
     strcat(dst, ext);
 }
-/* the resource file's names: 8.3, the first six letters of the program name then RC (WINHELLO -> WINHERC.C) */
-static void rc_name(char *dst, const char *ext)
-{
-    char *slash, *dot;
-    strcpy(dst, path);
-    slash = strrchr(dst, '\\');
-    dot = strrchr(dst, '.');
-    if (!dot || (slash && dot < slash)) dot = dst + strlen(dst);
-    if (dot - (slash ? slash + 1 : dst) > 6) dot = (slash ? slash + 1 : dst) + 6;
-    *dot = 0;
-    strcat(dst, "RC");
-    strcat(dst, ext);
-}
 static int uses_winmain(void)
 {
     int i;
@@ -709,136 +696,203 @@ static int run_tool(const char *exe, char **argv)
     return 1;                      /* the host simulator has no compiler to start */
 #endif
 }
-/* The kernel keeps 127 characters of a command line, so the arguments go through a response file (@name);
- * with full paths and the resource object a direct command line was cut in the middle of an argument. */
-static int run_rsp(const char *exe, const char *name, const char *first, char **w, int n)
+static void msg_window(const char *title);
+static void show_messages(void) { msg_window(lang == 0 ? "Messages" : "Messages"); }
+static void busy(const char *s) { set_status(s); refresh_status(); UpdateWindow(hmain); }
+/* Everything goes through CC.EXE, the same driver as the TC editor and the command line: projects, resources,
+ * modules without main(), and the refusal of C++ and Java sources all happen there, in one place. */
+static int build(int compile_only)
 {
-    char rsp[84], at[88];
-    char *argv[4];
-    int i, status;
-    FILE *f;
-    with_ext(rsp, ".TCR");
-    f = fopen(rsp, "wb");
-    if (!f) return -1;
-    for (i = 0; i < n; i++) { fputc('"', f); fputs(w[i], f); fputs("\"\n", f); }
-    fclose(f);
-    wsprintf(at, "@%s", rsp);
-    i = 0;
-    argv[i++] = (char *)name;
-    if (first) argv[i++] = (char *)first;
-    argv[i++] = at;
-    argv[i] = 0;
-    status = run_tool(exe, argv);
-    last_status = status;
-    remove(rsp);
-    return status;
-}
-static void show_messages(void)
-{
-    msg_open = msg_n > 0;
-    msg_sel = msg_n > 1 ? 1 : 0;
-    relayout();
-    InvalidateRect(hmain, 0, TRUE);
-}
-static int compile_source(void)
-{
-    char obj[80], err[80], rcsrc[80];
-    char *argv[10];
-    int status;
+    char err[84];
+    char *argv[6];
+    int status, n = 0;
     msg_n = 0;
-    if (lang == 3) { add_msg("SH4JC (Java) is a draft: no compiler on the device yet.", 0); show_messages(); return 0; }
-    if (lang == 2) { add_msg("C++ is translated on the PC (sh4cxx); compile C here.", 0); show_messages(); return 0; }
-    if (lang != 1) { add_msg("Open a .C file to compile.", 0); show_messages(); return 0; }
+    if (lang == 0) { add_msg("Open a C source file to compile.", 0); show_messages(); return 0; }
     if (dirty && !save_file()) return 0;
-    with_ext(obj, ".OBJ");
     with_ext(err, ".ERR");
-    with_ext(rcsrc, ".RC");
-    {   /* a resource script next to the source is compiled first */
-        FILE *f = fopen(rcsrc, "rb");
-        if (f) {
-            char rcc[80];
-            fclose(f);
-            rc_name(rcc, ".C");
-            argv[0] = "rc"; argv[1] = rcsrc; argv[2] = "-o"; argv[3] = rcc; argv[4] = 0;
-            set_status("Compiling resources ...");
-            status = run_tool("\\TC\\BIN\\RC.EXE", argv);
-            if (status != 0) { add_msg("rc: the resource script did not compile", 0); show_messages(); return 0; }
-            strcpy(err, rcc);
-            {
-                char robj[80];
-                strcpy(robj, rcc);
-                strcpy(strrchr(robj, '.'), ".OBJ");
-                argv[0] = rcc; argv[1] = "-o"; argv[2] = robj;
-                status = run_rsp("\\TC\\BIN\\SH4CC.EXE", "sh4cc", 0, argv, 3);
-                if (status != 0) { add_msg("sh4cc: the resource file did not compile", 0); show_messages(); return 0; }
-            }
-        }
-    }
-    with_ext(err, ".ERR");
-    set_status("Compiling ...");
-    argv[0] = path; argv[1] = "-o"; argv[2] = obj; argv[3] = "-E"; argv[4] = err;
+    busy(compile_only ? "Compiling ..." : "Building ...");
+    argv[n++] = "cc";
+    if (compile_only) argv[n++] = "-c";
+    argv[n++] = "-E"; argv[n++] = err; argv[n++] = path; argv[n] = 0;
     remove(err);
-    status = run_rsp("\\TC\\BIN\\SH4CC.EXE", "sh4cc", 0, argv, 5);
+    status = run_tool("\\TC\\BIN\\CC.EXE", argv);
+    last_status = status;
     if (status != 0) {
-        add_msg("Compile failed:", 0);
-        read_diagnostics(err, "sh4cc");
-        set_status("Compile failed");
+        add_msg(status == 3 ? "Not supported:" : "Build failed:", 0);
+        read_diagnostics(err, "cc");
+        remove(err);
+        set_status(status == 3 ? "Not supported" : "Build failed");
         show_messages();
         return 0;
     }
-    add_msg("Compile: no errors.", 0);
-    set_status("Compile: no errors.");
+    add_msg(compile_only ? "Compile: no errors." : "Build: success.", 0);
+    read_diagnostics(err, "cc");
+    remove(err);
+    set_status(compile_only ? "Compile: no errors." : "Build: success.");
     show_messages();
     return 1;
 }
-static int link_program(void)
-{
-    char obj[80], exe[80], err[80], rcobj[80], rcsrc[80];
-    char *argv[12];
-    int status, n = 0;
-    FILE *f;
-    with_ext(obj, ".OBJ"); with_ext(exe, ".EXE"); with_ext(err, ".ERR"); with_ext(rcsrc, ".RC");
-    argv[n++] = "-o"; argv[n++] = exe; argv[n++] = obj;
-    f = fopen(rcsrc, "rb");
-    if (f) { fclose(f); rc_name(rcobj, ".OBJ"); argv[n++] = rcobj; }
-    argv[n++] = "-E"; argv[n++] = err; argv[n] = 0;
-    set_status("Linking ...");
-    remove(err);
-    status = run_rsp("\\TC\\BIN\\SHLINK.EXE", "shlink", uses_winmain() ? "@\\TC\\LIB\\WINRT.RSP" : "@\\TC\\LIB\\NTRT.RSP", argv, n);
-    if (status != 0) {
-        msg_n = 0;
-        add_msg("Link failed:", 0);
-        read_diagnostics(err, "shlink");
-        show_messages();
-        return 0;
-    }
-    {
-        char t[100];
-        wsprintf(t, "%s built", exe);
-        set_status(t);
-    }
-    return 1;
-}
+static int compile_source(void) { return build(1); }
+static int link_program(void) { return 1; }      /* build(0) already compiled and linked */
+/* Run: a console program has its standard output redirected to a file, which is then shown in the message
+ * window; a Windows program (WinMain) just starts.  Shift+Clear or Ctrl+C kills a program that hangs. */
 static void run_program(void)
 {
-    char exe[80];
-    char *argv[2];
+    char exe[84], out[84], *argv[4];
+    int status;
     with_ext(exe, ".EXE");
-    set_status("Running ...");
-    argv[0] = exe; argv[1] = 0;
+    if (uses_winmain()) {
 #ifdef __NEPTUNE__
-    if (WinExec(exe, SW_SHOWNORMAL) <= 31) set_status("Cannot run the program");
-#else
-    (void)argv;
+        set_status("Running ...");
+        if (WinExec(exe, SW_SHOWNORMAL) <= 31) set_status("Cannot run the program");
 #endif
+        return;
+    }
+    with_ext(out, ".OUT");
+    remove(out);
+    argv[0] = exe; argv[1] = ">"; argv[2] = out; argv[3] = 0;
+    busy("Running (Shift+Clear stops it) ...");
+    status = run_tool(exe, argv);
+    msg_n = 0;
+    {
+        FILE *f = fopen(out, "rb");
+        char line[MSGLEN];
+        int n = 0, c;
+        if (f) {
+            for (;;) {
+                c = fgetc(f);
+                if (c == EOF || c == '\n') {
+                    if (n || c == '\n') { line[n] = 0; add_msg(line, 0); }
+                    n = 0;
+                    if (c == EOF) break;
+                } else if (c == '\t') { if (n < MSGLEN - 5) { do line[n++] = ' '; while (n & 3); } }
+                else if (c != '\r' && c >= 32 && n < MSGLEN - 1) line[n++] = (char)c;
+            }
+            fclose(f);
+            remove(out);
+        }
+    }
+    {
+        char t[MSGLEN];
+        if (msg_n == 0) add_msg("(the program wrote nothing)", 0);
+        wsprintf(t, "Exit code %d", status);
+        add_msg(t, 0);
+        set_status(t);
+    }
+    msg_window("Output");
+}
+
+/* ------------------------------------------------------------------ the message subwindow
+ * A subwindow is a small window that cannot be resized but can be closed (its close box, or the Close key):
+ * a popup with a caption, like a dialog, but it stays open next to the editor while you work. */
+#define MSGVIS 7
+static HWND hmsg;
+static int msg_top;
+static LRESULT FAR PASCAL MsgProc(HWND h, UINT msg, WPARAM w, LPARAM l)
+{
+    switch (msg) {
+    case WM_ERASEBKGND: return 1;
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        RECT c, r, a;
+        int k, x;
+        HDC dc = BeginPaint(h, &ps);
+        GetClientRect(h, &c);
+        SelectObject(dc, GetStockObject(ANSI_FIXED_FONT));
+        FillRect(dc, &c, GetStockObject(WHITE_BRUSH));
+        SetBkMode(dc, OPAQUE);
+        for (k = 0; k < MSGVIS && msg_top + k < msg_n; k++) {
+            int i = msg_top + k;
+            r.left = 0; r.right = c.right - 14; r.top = 2 + k * CH; r.bottom = r.top + CH;
+            SetTextColor(dc, i == msg_sel ? GetSysColor(COLOR_HIGHLIGHTTEXT) : 0);
+            SetBkColor(dc, i == msg_sel ? GetSysColor(COLOR_HIGHLIGHT) : GetSysColor(COLOR_WINDOW));
+            FillRect(dc, &r, CreateSolidBrush(i == msg_sel ? GetSysColor(COLOR_HIGHLIGHT) : GetSysColor(COLOR_WINDOW)));
+            TextOut(dc, 3, r.top, msgs[i], (int)strlen(msgs[i]));
+        }
+        a.left = c.right - 14; a.right = c.right; a.top = 0; a.bottom = c.bottom;      /* the scroll strip: up / down */
+        FillRect(dc, &a, CreateSolidBrush(GetSysColor(COLOR_BTNFACE)));
+        r = a; r.right = r.left + 1; FillRect(dc, &r, GetStockObject(BLACK_BRUSH));
+        for (x = 0; x < 4; x++) {
+            r.left = a.left + 7 - x; r.right = a.left + 8 + x; r.top = 8 + x; r.bottom = r.top + 1;
+            FillRect(dc, &r, GetStockObject(BLACK_BRUSH));
+            r.top = c.bottom - 12 - x; r.bottom = r.top + 1;
+            FillRect(dc, &r, GetStockObject(BLACK_BRUSH));
+        }
+        EndPaint(h, &ps);
+        return 0;
+    }
+    case WM_LBUTTONDOWN: {
+        RECT c;
+        int x = (short)LOWORD(l), y = (short)HIWORD(l);
+        GetClientRect(h, &c);
+        if (x >= c.right - 14) {
+            msg_top += y < c.bottom / 2 ? -(MSGVIS - 1) : MSGVIS - 1;
+            if (msg_top > msg_n - MSGVIS) msg_top = msg_n - MSGVIS;
+            if (msg_top < 0) msg_top = 0;
+        } else {
+            int k = msg_top + (y - 2) / CH;
+            if (k >= 0 && k < msg_n) { msg_sel = k; if (msgline[k] > 0) goto_line(msgline[k]); }
+        }
+        InvalidateRect(h, 0, TRUE);
+        return 0;
+    }
+    case WM_KEYDOWN:
+        if (w == VK_ESCAPE) { DestroyWindow(h); return 0; }
+        if (w == VK_UP && msg_sel > 0) msg_sel--;
+        else if (w == VK_DOWN && msg_sel < msg_n - 1) msg_sel++;
+        else break;
+        if (msg_sel < msg_top) msg_top = msg_sel;
+        if (msg_sel >= msg_top + MSGVIS) msg_top = msg_sel - MSGVIS + 1;
+        if (msgline[msg_sel] > 0) goto_line(msgline[msg_sel]);
+        InvalidateRect(h, 0, TRUE);
+        return 0;
+    case WM_CLOSE:
+        DestroyWindow(h);
+        return 0;
+    case WM_DESTROY:
+        if (h == hmsg) hmsg = 0;
+        return 0;
+    }
+    return DefWindowProc(h, msg, w, l);
+}
+static void msg_window(const char *title)
+{
+    int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
+    int W, H;
+    msg_top = 0;
+    msg_sel = msg_n > 1 ? 1 : 0;
+    if (hmsg) {                                   /* the same window, new contents */
+        SetWindowText(hmsg, title);
+        InvalidateRect(hmsg, 0, TRUE);
+        return;
+    }
+    W = sw;
+    H = MSGVIS * CH + 4 + GetSystemMetrics(SM_CYCAPTION) + 2 * GetSystemMetrics(SM_CYDLGFRAME);
+    hmsg = CreateWindowEx(WS_EX_DLGMODALFRAME, "TC32Msg", title, WS_POPUP | WS_CAPTION | WS_SYSMENU,
+                          0, sh - H, W, H, 0, 0, 0, 0);
+    if (!hmsg) return;
+    ShowWindow(hmsg, SW_SHOWNORMAL);
+    UpdateWindow(hmsg);
+    if (hed) SetFocus(hed);
 }
 
 /* ------------------------------------------------------------------ the main window: speed bar, editor, messages, status */
-typedef struct { const char *label; int cmd; } Tool;
+/* 12 x 12 monochrome toolbar glyphs: '#' is a pixel of the button text colour (sharp pixels, no scaling) */
+#define ICW 12
+static const char *const ico_new[12] = { "  #####     ", "  #   ##    ", "  #   #.#   ", "  #   ####  ", "  #      #  ", "  #      #  ", "  #      #  ", "  #      #  ", "  #      #  ", "  #      #  ", "  ########  ", "            " };
+static const char *const ico_open[12] = { "            ", " ####       ", " #  #       ", " #  ######  ", " #       #  ", " #  #######  ", " # #      #  ", " ##      #   ", " #      #    ", " ########    ", "            ", "            " };
+static const char *const ico_save[12] = { " ########   ", " # #### ##  ", " # #### # # ", " # #### ### ", " #      ##  ", " #      ##  ", " # #### ##  ", " # #  # ##  ", " # #### ##  ", " ########## ", "            ", "            " };
+static const char *const ico_cut[12] = { "  #    #    ", "  #    #    ", "   #  #     ", "   ## #     ", "    ##      ", "    ##      ", "   #  #     ", "  ##  ##    ", " #  ##  #   ", " #  ##  #   ", "  ##  ##    ", "            " };
+static const char *const ico_copy[12] = { " #####      ", " #   #      ", " # #######  ", " # #     #  ", " # #     #  ", " ### #   #  ", "   # #   #  ", "   # #   #  ", "   #######  ", "            ", "            ", "            " };
+static const char *const ico_paste[12] = { "    ####    ", "  ## ## ##  ", "  #  ##  #  ", "  #      #  ", "  # #### #  ", "  #      #  ", "  # #### #  ", "  #      #  ", "  # ###  #  ", "  #      #  ", "  ########  ", "            " };
+static const char *const ico_cmp[12] = { "            ", "            ", "          # ", "         ## ", "        ##  ", " #     ##   ", " ##   ##    ", "  ## ##     ", "   ###      ", "    #       ", "            ", "            " };
+static const char *const ico_make[12] = { "     ##     ", "     ##     ", "     ##     ", "  ## ## ##  ", "   ##  ##   ", "    ####    ", "     ##     ", "            ", " ########## ", " #        # ", " ########## ", "            " };
+static const char *const ico_run[12] = { "            ", "   #        ", "   ##       ", "   ####     ", "   ######   ", "   ########  ", "   ######   ", "   ####     ", "   ##       ", "   #        ", "            ", "            " };
+typedef struct { const char *label; int cmd; const char *const *icon; } Tool;
 static const Tool tools[] = {
-    { "New", IDM_NEW }, { "Open", IDM_OPEN }, { "Save", IDM_SAVE }, { 0, 0 },
-    { "Cut", IDM_CUT }, { "Copy", IDM_COPY }, { "Paste", IDM_PASTE }, { 0, 0 },
-    { "Cmp", IDM_COMPILE }, { "Make", IDM_MAKE }, { "Run", IDM_RUN },
+    { "New", IDM_NEW, ico_new }, { "Open", IDM_OPEN, ico_open }, { "Save", IDM_SAVE, ico_save }, { 0, 0, 0 },
+    { "Cut", IDM_CUT, ico_cut }, { "Copy", IDM_COPY, ico_copy }, { "Paste", IDM_PASTE, ico_paste }, { 0, 0, 0 },
+    { "Cmp", IDM_COMPILE, ico_cmp }, { "Make", IDM_MAKE, ico_make }, { "Run", IDM_RUN, ico_run },
 };
 #define NTOOLS 11
 static int tool_x[NTOOLS + 1];
@@ -853,7 +907,7 @@ static void tool_layout(HDC dc)
         tool_x[i] = x;
         if (!tools[i].label) { x += 8; continue; }
         GetTextExtentPoint(dc, tools[i].label, (int)strlen(tools[i].label), &z);
-        x += z.cx + 10;
+        x += z.cx + 10 + ICW + 2;
     }
     tool_x[NTOOLS] = x;
     SelectObject(dc, old);
@@ -886,21 +940,28 @@ static void draw_tool(HDC dc, int i)
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, GetSysColor(COLOR_BTNTEXT));
     if (i == tool_down) OffsetRect(&r, 1, 1);
+    if (tools[i].icon) {
+        HBRUSH ink = CreateSolidBrush(GetSysColor(COLOR_BTNTEXT));
+        int y, x, oy = r.top + (r.bottom - r.top - ICW) / 2, ox = r.left + 3;
+        for (y = 0; y < ICW; y++)
+            for (x = 0; x < ICW; x++)
+                if (tools[i].icon[y][x] == '#') { RECT p; p.left = ox + x; p.top = oy + y; p.right = p.left + 1; p.bottom = p.top + 1; FillRect(dc, &p, ink); }
+        DeleteObject(ink);
+        r.left += ICW + 3;
+    }
     DrawText(dc, tools[i].label, -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     SelectObject(dc, old);
 }
-static int msg_height(void) { return msg_open ? MSGROWS * CH + 2 : 0; }
 static void relayout(void)
 {
     RECT r;
-    int mh = msg_height();
     GetClientRect(hmain, &r);
-    MoveWindow(hed, 0, TOOLH, r.right, r.bottom - TOOLH - STATH - mh, TRUE);
+    MoveWindow(hed, 0, TOOLH, r.right, r.bottom - TOOLH - STATH, TRUE);
 }
 static void paint_main(HDC dc, const RECT *clipr)
 {
     RECT r, u, c;
-    int i, mh = msg_height();
+    int i;
     GetClientRect(hmain, &c);
     r.left = 0; r.right = c.right; r.top = 0; r.bottom = TOOLH;
     if (IntersectRect(&u, &r, clipr)) {
@@ -908,24 +969,7 @@ static void paint_main(HDC dc, const RECT *clipr)
         r.top = TOOLH - 1; FillRect(dc, &r, GetStockObject(BLACK_BRUSH));
         tool_layout(dc);
         for (i = 0; i < NTOOLS; i++) draw_tool(dc, i);
-    }
-    if (mh) {                                     /* the message pane, between editor and status line */
-        r.left = 0; r.right = c.right; r.bottom = c.bottom - STATH; r.top = r.bottom - mh;
-        if (IntersectRect(&u, &r, clipr)) {
-            int k;
-            SelectObject(dc, GetStockObject(ANSI_FIXED_FONT));
-            SetBkMode(dc, OPAQUE);
-            FillRect(dc, &r, GetStockObject(WHITE_BRUSH));
-            FillRect(dc, &r, GetStockObject(WHITE_BRUSH));
-            u = r; u.bottom = u.top + 1; FillRect(dc, &u, GetStockObject(BLACK_BRUSH));
-            for (k = 0; k < MSGROWS && k < msg_n; k++) {
-                int row = k;
-                if (row >= msg_n) break;
-                SetTextColor(dc, k == msg_sel ? GetSysColor(COLOR_HIGHLIGHTTEXT) : 0);
-                SetBkColor(dc, k == msg_sel ? GetSysColor(COLOR_HIGHLIGHT) : GetSysColor(COLOR_WINDOW));
-                TextOut(dc, 2, r.top + 2 + k * CH, msgs[k], (int)strlen(msgs[k]));
-            }
-        }
+        if (c.right > tool_x[NTOOLS] + 24) DrawIcon(dc, c.right - 20, 5, LoadIcon(0, MAKEINTRESOURCE(IDI_APP)));
     }
     r.left = 0; r.right = c.right; r.bottom = c.bottom; r.top = c.bottom - STATH;
     if (IntersectRect(&u, &r, clipr)) {
@@ -997,15 +1041,15 @@ static void command(int id)
         if (prompt("Go to line", "Line number:", t, 0)) goto_line(atoi(t));
         break;
     case IDM_COMPILE: compile_source(); break;
-    case IDM_MAKE: if (compile_source()) link_program(); break;
+    case IDM_MAKE: build(0); break;
     case IDM_RUN:
-        if (compile_source() && link_program()) run_program();
+        if (build(0)) run_program();
         break;
     case IDM_SWAP: TileCommand(TILE_SWAP); break;
     case IDM_RESIZE: TileCommand(TILE_RESIZE); break;
     case IDM_KEYBD: TileCommand(TILE_KEYBOARD); break;
     case IDM_ABOUT:
-        MessageBox(hmain, "TC32 0.2.10\nC, C++ and Java editor on the Neptune GDI.", "About TC32", MB_OK);
+        MessageBox(hmain, "TC32 0.2.11\nC, C++ and Java editor on the Neptune GDI.", "About TC32", MB_OK);
         break;
     }
     refresh_status();
@@ -1030,25 +1074,12 @@ static LRESULT FAR PASCAL MainProc(HWND h, UINT msg, WPARAM w, LPARAM l)
     case WM_LBUTTONDOWN: {
         POINT p;
         RECT r;
-        int i, mh = msg_height();
+        int i;
         p.x = (short)LOWORD(l); p.y = (short)HIWORD(l);
         for (i = 0; i < NTOOLS; i++) {
             if (!tools[i].label) continue;
             tool_rect(i, &r);
             if (PtInRect(&r, p)) { tool_down = i; InvalidateRect(h, &r, FALSE); SetCapture(h); return 0; }
-        }
-        if (mh) {
-            GetClientRect(h, &r);
-            r.bottom -= STATH; r.top = r.bottom - mh;
-            if (PtInRect(&r, p)) {
-                int k = (p.y - r.top - 2) / CH;
-                if (k >= 0 && k < msg_n) {
-                    msg_sel = k;
-                    InvalidateRect(h, &r, FALSE);
-                    if (msgline[k] > 0) goto_line(msgline[k]);
-                }
-                if (p.x > r.right - 14 && p.y < r.top + 14) { msg_open = 0; relayout(); InvalidateRect(h, 0, TRUE); }
-            }
         }
         return 0;
     }
@@ -1073,6 +1104,7 @@ static LRESULT FAR PASCAL MainProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         if (confirm_discard()) DestroyWindow(h);
         return 0;
     case WM_DESTROY:
+        if (hmsg) DestroyWindow(hmsg);
         PostQuitMessage(0);
         return 0;
     }
@@ -1088,6 +1120,8 @@ int WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     wc.hIcon = 0; wc.hCursor = 0; wc.hbrBackground = COLOR_BTNFACE + 1; wc.lpszMenuName = 0; wc.lpszClassName = "TC32";
     RegisterClass(&wc);
     wc.lpfnWndProc = EdProc; wc.hbrBackground = COLOR_WINDOW + 1; wc.lpszClassName = "TC32Edit";
+    RegisterClass(&wc);
+    wc.lpfnWndProc = MsgProc; wc.hbrBackground = COLOR_WINDOW + 1; wc.lpszClassName = "TC32Msg";
     RegisterClass(&wc);
     new_file("NONAME.C");
     if (cmd && cmd[0]) load_file(cmd);

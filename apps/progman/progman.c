@@ -139,7 +139,7 @@ static LRESULT FAR PASCAL PmProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         case IDM_SWAP: TileCommand(TILE_SWAP); break;
         case IDM_RESIZE: TileCommand(TILE_RESIZE); break;
         case IDM_KEYBD: TileCommand(TILE_KEYBOARD); break;
-        case IDM_ABOUT: MessageBox(h, "Neptune Program Manager 0.2.10", "Program Manager", MB_OK); break;
+        case IDM_ABOUT: MessageBox(h, "Neptune Program Manager 0.2.11", "Program Manager", MB_OK); break;
         }
         return 0;
     case WM_DESTROY:

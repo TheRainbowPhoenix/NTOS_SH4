@@ -587,6 +587,17 @@ static int get_message(W32_MSG *out, HND filter, unsigned lo, unsigned hi, int w
         for (int k = 0; k < q->count; k++) {
             W32_MSG m = q->m[(q->head + k) % Q_MSGS];
             if (!rect_in_msg_filter(&m, filter, lo, hi)) continue;
+            if (m.hwnd) {                     /* a message for a window that is gone, or that another thread owns now
+                                               * (its slot was reused): drop it, never hand it to a foreign window procedure */
+                Wnd *mw = W(m.hwnd);
+                if (!mw || mw->tid != tid) {
+                    for (int j = k; j > 0; j--) q->m[(q->head + j) % Q_MSGS] = q->m[(q->head + j - 1) % Q_MSGS];
+                    q->head = (q->head + 1) % Q_MSGS;
+                    q->count--;
+                    k = -1;                   /* rescan from the head */
+                    continue;
+                }
+            }
             if (remove) {
                 for (int j = k; j > 0; j--) q->m[(q->head + j) % Q_MSGS] = q->m[(q->head + j - 1) % Q_MSGS];
                 q->head = (q->head + 1) % Q_MSGS;

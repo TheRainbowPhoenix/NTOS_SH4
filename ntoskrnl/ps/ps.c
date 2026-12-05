@@ -84,6 +84,45 @@ NTSTATUS PsCreateProcess(const char *imagePath, const char *commandLine, const c
     *thread = t;
     return STATUS_SUCCESS;
 }
+/* ---- the task killer: Shift+Clear, Ctrl+C in a program's line input ----
+ * Asked from a key handler (tick context) or from a driver, done by a system thread: the youngest process that is
+ * not part of the system (smss, cmd) or one given pid is terminated, whatever it is doing. */
+static KEVENT killEvent;
+static volatile ULONG killPid, killPending;
+static int is_shell(EPROCESS *p)
+{
+    const char *n = p->ImageName, *base = n, *s;
+    for (s = n; *s; s++) if (*s == '\\' || *s == '/') base = s + 1;
+    return !rtl_stricmp(base, "cmd.exe") || !rtl_stricmp(base, "smss.exe") || p == PsInitialSystemProcess;
+}
+void PsRequestKill(ULONG pid)
+{
+    killPid = pid;
+    killPending = 1;
+    KeSetEvent(&killEvent);
+}
+ULONG PsCurrentProcessId(void) { return PsGetCurrentProcess()->ProcessId; }
+static void reaper(void *a, void *b)
+{
+    for (;;) {
+        KeWaitForSingleObject(&killEvent, ~0u);
+        if (!killPending) continue;
+        killPending = 0;
+        EPROCESS *victim = 0;
+        for (LIST_ENTRY *e = processes.Blink; e != &processes; e = e->Blink) {
+            EPROCESS *p = CONTAINING_RECORD(e, EPROCESS, AllEntry);
+            if (p->Exiting || is_shell(p)) continue;
+            if (killPid ? p->ProcessId == killPid : 1) { victim = p; break; }
+        }
+        if (victim) PsTerminateProcess(victim, 0xC000013A);       /* STATUS_CONTROL_C_EXIT */
+    }
+}
+void PsStartReaper(void)
+{
+    KeInitializeEvent(&killEvent, SynchronizationEvent, 0);
+    KTHREAD *t = KiCreateThread(PsInitialSystemProcess, reaper, 0, 0, 4);
+    if (t) { KiReadyThread(t); ObDereferenceObject(t); }
+}
 /* a driver (win32k) learns when a thread ends, in the context of whoever ends it, before the thread is gone */
 static void (*threadExit)(ULONG);
 void PsRegisterThreadExit(void (*cb)(ULONG Tid)) { threadExit = cb; }

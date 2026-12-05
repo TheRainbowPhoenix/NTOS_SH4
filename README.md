@@ -1,4 +1,4 @@
-# Neptune OS 0.2.10
+# Neptune OS 0.2.11
 
 A small NT-shaped operating system prototype for SH4A calculators and
 dictionaries: one `NTKRNL.BIN`, loadable `.sys` drivers, `ntdll.dll`,
@@ -131,7 +131,7 @@ Neptune never holds a host file open. Every request is open, transfer, close
 (`host/gate.c`). A close that fails stops all further host I/O. Add-ins,
 `.hh3` files and `NEPTUNE.IMG` cannot be written through `H:`.
 
-## GUI (0.2.10)
+## GUI (0.2.11)
 
 NT 3.5-style windows with proportional fonts, a tiled window manager (two cells, swap, full screen), resources
 (`RC.EXE`), a file browser, TC32 (GDI editor) and PROGMAN (launcher). The GUI shares the console's on-screen keyboard:

@@ -509,8 +509,14 @@ int main(int argc, char **argv)
     int i, bad;
     in[0] = oname[0] = 0;
     for (i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "-o") && i + 1 < argc) strcpy(oname, argv[++i]);
-        else strcpy(in, argv[i]);
+        if (!strcmp(argv[i], "-E") && i + 1 < argc) { freopen(argv[i + 1], "w", stderr); i++; }
+        else if (!strcmp(argv[i], "-o") && i + 1 < argc) {
+            if (strlen(argv[i + 1]) > 70) { fprintf(stderr, "rc: output name too long\n"); return 2; }
+            strcpy(oname, argv[++i]);
+        } else {
+            if (strlen(argv[i]) > 70) { fprintf(stderr, "rc: input name too long\n"); return 2; }
+            strcpy(in, argv[i]);
+        }
     }
     if (!in[0]) { printf("usage: rc name[.rc] [-o out.c]\n"); return 2; }
     dot = strrchr(in, '.');
