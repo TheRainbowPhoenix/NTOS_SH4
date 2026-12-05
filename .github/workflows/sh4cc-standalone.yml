@@ -24,9 +24,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Install bootstrap tools
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends build-essential python3
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends build-essential python3 gcc-sh4-linux-gnu binutils-sh4-linux-gnu openjdk-17-jdk-headless
       - name: Build full native TC tree
-        run: make -C sh4cc neptune-tools
+        run: |
+          make -C sh4cc clean
+          rm -f sh4cc/sh4cpp
+          make -C sh4cc neptune-tools
       - name: Validate and stage native package
         run: python3 sh4cc/tools/package_tc.py native --target sh4cc/build/tc --out standalone/TC
       - uses: actions/upload-artifact@v7

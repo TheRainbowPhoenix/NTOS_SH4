@@ -264,6 +264,9 @@ void skip_line(void)
 
 /* ----- #if expressions: integers, defined, object-like macros, the usual operators ----- */
 int pp_ternary(void);
+/* Literal helpers are defined below and also used in #if expressions. */
+int digit_value(int c);
+int read_char(void);
 void pp_space(void)
 {
     while (*cursor == ' ' || *cursor == '\t' || *cursor == '\r')

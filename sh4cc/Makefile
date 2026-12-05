@@ -49,7 +49,7 @@ test: all sh4cc-big build/simrt.obj build/softfp.obj
 	  $$cc -I tests tests/$$b.c -o build/$$b.obj && $(SIM) -o build/$$b.bin build/simrt.obj build/softfp.obj build/$$b.obj && \
 	  ./sh4sim build/$$b.bin > build/$$b.out && cmp -s build/$$b.out build/$$b.expected && echo "PASS tests/$$b.c" || { echo "FAIL tests/$$b.c"; exit 1; }; done
 	@g++ -w -o build/cxx1.host tests/cxx1.cpp && ./build/cxx1.host > build/cxx1.expected && ./sh4cpp -I tests tests/cxx1.cpp -o build/cxx1.c && ./sh4cc -I neptune/include build/cxx1.c -o build/cxx1.obj && ./sh4cc tests/malloc_stub.c -o build/mstub.obj && $(SIM) -o build/cxx1.bin build/simrt.obj build/softfp.obj build/mstub.obj build/cxx1.obj && ./sh4sim build/cxx1.bin > build/cxx1.out && cmp -s build/cxx1.out build/cxx1.expected && echo "PASS tests/cxx1.cpp (sh4cpp, == g++)" || { echo "FAIL tests/cxx1.cpp"; exit 1; }
-	@S=build/win; mkdir -p $$S; R="$$(for m in crt_nt nsys libc_str libc_fmt libc_io libm dos_emul conio; do echo build/nt/$$m.obj; done) rt/softfp.c"; [ -f build/nt/crt_nt.obj ] && ./cpp/sh4cxx $(W32I) neptune/examples/borland/WHELLO/WHELLO.CPP -o $$S/whello.obj && ./shlink -f exe -e _ntos_entry -o $$S/WHELLO.EXE $$(for m in crt_nt nsys libc_str libc_fmt libc_io libm dos_emul conio softfp user32 gdi32 ctl menu w32call crt_win; do echo build/nt/$$m.obj; done) $$S/whello.obj && echo "PASS Borland WHELLO.CPP (Windows 3.1 C++ sample): sh4cxx + user32/gdi32 link" || echo "SKIP WHELLO (run make neptune-tools first)"
+	@S=build/win; mkdir -p $$S; R="$$(for m in crt_nt nsys libc_str libc_fmt libc_io libm dos_emul conio; do echo build/nt/$$m.obj; done) rt/softfp.c"; [ -f build/nt/crt_nt.obj ] && sh ./cpp/sh4cxx $(W32I) neptune/examples/borland/WHELLO/WHELLO.CPP -o $$S/whello.obj && ./shlink -f exe -e _ntos_entry -o $$S/WHELLO.EXE $$(for m in crt_nt nsys libc_str libc_fmt libc_io libm dos_emul conio softfp user32 gdi32 ctl menu w32call crt_win; do echo build/nt/$$m.obj; done) $$S/whello.obj && echo "PASS Borland WHELLO.CPP (Windows 3.1 C++ sample): sh4cxx + user32/gdi32 link" || echo "SKIP WHELLO (run make neptune-tools first)"
 	@./sh4cc tests/asm.c -o build/asm.obj && $(SIM) -o build/asm.bin build/simrt.obj build/asm.obj && ./sh4sim build/asm.bin | cmp - tests/asm.ref && echo "PASS tests/asm.c"
 	@python3 tools/test_toolchain.py
 	@$(MAKE) --no-print-directory libc-test
@@ -68,7 +68,7 @@ bootstrap: all build/simrt.obj build/sh4cc.obj
 	cmp build/sh4cc.obj build/stage2.obj && cmp build/stage2.obj build/stage3.obj && echo FIXPOINT
 
 clean:
-	rm -rf build sh4cc sh4cc-big shlink asmsh_lite sh4sim
+	rm -rf build sh4cc sh4cc-big shlink asmsh_lite sh4sim sh4cpp
 
 # the NTOS tools (8.3 names), built by sh4cc and linked by shlink
 ntos: build/ntos/SH4CC.EXE build/ntos/SHLINK.EXE build/ntos/ASMSH.EXE build/ntos/NTRT.OBJ
@@ -118,12 +118,12 @@ build/sh4jc: $(JCSRC) $(JVMSRC) java/vm/jvm.h java/vm/jsoft.c java/vm/jlib2.c ja
 	@mkdir -p build
 	$(CC) $(CFLAGS) -fno-strict-aliasing -DSH4JVM_SINGLE -DSH4JVM_NOMAIN -o $@ java/vm/sh4jvm.c $(JCSRC) -lm
 java-test: build/sh4jvm build/sh4jc java/lib/classes/java/lang/Iterable.class
-	java/run-tests.sh
+	bash java/run-tests.sh
 build/sh4jvm-soft: $(JVMSRC) java/vm/jvm.h java/vm/jsoft.c java/vm/jsoftm.c java/vm/jlib2.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) -fno-strict-aliasing -DSH4JVM_SINGLE -DJ_SOFT64 -DJ_NOMATH -o $@ java/vm/sh4jvm.c
 java/lib/classes/java/lang/Iterable.class: $(wildcard java/lib/src/java/*/*.java)
-	rm -rf java/lib/classes && mkdir -p java/lib/classes && javac --release 8 -nowarn -d java/lib/classes $$(find java/lib/src -name '*.java') 2>&1 | grep -v '^Picked up\|^Note' ; true
+	rm -rf java/lib/classes && mkdir -p java/lib/classes && javac --release 8 -nowarn -d java/lib/classes $(find java/lib/src -name '*.java')
 
 neptune-tools: all build/rc
 	@mkdir -p build/nt build/tc/BIN build/tc/INCLUDE build/tc/LIB build/tc/EXAMPLES

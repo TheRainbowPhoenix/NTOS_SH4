@@ -1,6 +1,7 @@
 build/
 sh4cc
 sh4cc-big
+/sh4cpp
 shlink
 asmsh_lite
 sh4sim

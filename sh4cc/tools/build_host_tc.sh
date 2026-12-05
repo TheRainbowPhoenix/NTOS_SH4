@@ -19,7 +19,10 @@ build asmsh_lite asm/asmsh_lite.c
 cp "../host-bin/asmsh_lite$ext" "../host-bin/asmsh$ext"
 build sh4sim sh4sim.c
 build sh4cpp cpp/sh4cpp.c
-build sh4jc java/sh4jc.c
+# Use the full 0.3.x Java compiler/VM, not the old declaration scanner.
+build sh4jvm -fno-strict-aliasing -DSH4JVM_SINGLE java/vm/sh4jvm.c -lm
+build sh4jc -fno-strict-aliasing -DSH4JVM_SINGLE -DSH4JVM_NOMAIN java/vm/sh4jvm.c java/jc/*.c -lm
+cp "../host-bin/sh4jvm$ext" "../host-bin/java$ext"
 build rc -x c neptune/tc/RC.C
 build cc tools/host_cc.c
 build sh4cxx -DSH4CXX tools/host_cc.c

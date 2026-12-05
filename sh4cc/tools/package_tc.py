@@ -8,9 +8,10 @@ import struct
 import sys
 
 NATIVE = ('SH4CC.EXE', 'SHLINK.EXE', 'ASMSH.EXE', 'TC.EXE', 'CC.EXE',
-          'RC.EXE', 'TC32.EXE', 'PROGMAN.EXE', 'OSK32.EXE')
+          'RC.EXE', 'TC32.EXE', 'PROGMAN.EXE', 'JB32.EXE', 'CONHOST.EXE',
+          'SH4CPP.EXE', 'SH4JVM.EXE', 'SH4JCC.EXE', 'JAVA.EXE', 'SH4JC.EXE')
 HOST = ('sh4cc', 'shlink', 'asmsh', 'asmsh_lite', 'sh4sim', 'sh4cpp',
-        'sh4cxx', 'sh4jc', 'rc', 'cc')
+        'sh4cxx', 'sh4jc', 'sh4jvm', 'java', 'rc', 'cc')
 
 
 def need(condition, message):
@@ -29,8 +30,14 @@ def pe_machine(path):
 
 def validate_target(target):
     for name in NATIVE:
-        p = target / 'BIN' / name
-        need(pe_machine(p) == 0x1a8, f'{p}: expected SH4BE PE32')
+        need((target / 'BIN' / name).is_file(), f'missing native TC executable: {name}')
+    for p in (target / 'BIN').iterdir():
+        if p.suffix.upper() == '.EXE':
+            need(pe_machine(p) == 0x1a8, f'{p}: expected SH4BE PE32')
+    for name in ('java/lang/Iterable.class', 'java/io/File.class'):
+        p = target / 'JAVA' / 'LIB' / name
+        need(p.is_file() and p.read_bytes()[:4] == b'\xca\xfe\xba\xbe',
+             f'{p}: missing or invalid Java class library')
     for name in ('NTRT.RSP', 'WINRT.RSP'):
         rsp = target / 'LIB' / name
         for line in rsp.read_text().splitlines():
@@ -101,7 +108,8 @@ def main():
         'BIN/shlink @LIB/NTRT.RSP -o HELLO.EXE HELLO.OBJ from TC.\n'
         'CC accepts one source, -I, -D, -o; no -r (a PC cannot execute SH4 PE).\n'
         'For resource scripts use RC, compile generated C, then link the resource object too.\n'
-        'SH4CXX emits an object via the experimental C++ front end; SH4JC scans Java declarations only.\n'
+        'SH4CXX emits an object via the experimental C++ front end; SH4JC compiles Java class files; JAVA/SH4JVM runs them.\n'
+        'Set SH4JVM_LIB to the absolute path of TC/JAVA/LIB before using the PC Java tools.\n'
         'TARGET-NTRT.RSP and TARGET-WINRT.RSP retain the native Neptune paths.\n'
         'Linux binaries require 32-bit x86 glibc support. Windows executables are statically linked MinGW builds.\n',
         encoding='utf-8')

@@ -1,10 +1,13 @@
 /* jfile.c (included by jlib.c): java.io.OutputStream / InputStream bases, System.in, and the file natives of java.lang.Jvm
  * (FileInputStream, FileOutputStream, File are Java source in java/lib). */
-#if defined(__linux__) && !defined(__sh__)
+#if (defined(__linux__) || defined(_WIN32)) && !defined(__sh__)
 #define J_POSIX 1
 #include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef _WIN32
+#include <direct.h>
+#endif
 #else
 #include <dir.h>
 #endif
@@ -192,7 +195,9 @@ static void n_jvm_mkdir(JVM *vm, int *a)
 {
     char p[300];
     if (!j_path(vm, a[0], p, sizeof p)) return;
-#ifdef J_POSIX
+#ifdef _WIN32
+    a[0] = _mkdir(p) == 0;
+#elif defined(J_POSIX)
     a[0] = mkdir(p, 0777) == 0;
 #else
     a[0] = mkdir(p) == 0;
@@ -220,7 +225,7 @@ static void n_jvm_list(JVM *vm, int *a)
         while ((e = readdir(d)) != 0) {
             if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
             if (n == cap) { cap = cap ? cap * 2 : 16; names = (char **)realloc(names, cap * sizeof(char *)); }
-            names[n++] = strdup(e->d_name);
+            names[n++] = jstrdup(e->d_name);
         }
         closedir(d);
     }

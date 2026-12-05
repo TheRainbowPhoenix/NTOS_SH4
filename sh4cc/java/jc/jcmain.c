@@ -3,6 +3,9 @@
 #ifdef __SH4CC__
 #include <dir.h>
 #define MKDIR(p) mkdir(p)
+#elif defined(_WIN32)
+#include <direct.h>
+#define MKDIR(p) _mkdir(p)
 #else
 #include <sys/stat.h>
 #include <sys/types.h>
