@@ -14,7 +14,7 @@ void MmFreePages(void *p, ULONG pages);
 void MmQueryStatistics(ULONG *total, ULONG *freePages);
 void *MmAllocatePageColoured(ULONG colour);
 struct _EPROCESS;
-void *MmAllocateImage(struct _EPROCESS *p, ULONG pages);
+void *MmAllocateImage(struct _EPROCESS *p, ULONG pages, const UCHAR *map);
 void MmProtectImageRange(void *base, ULONG length, ULONG protect);
 
 /* ---- Ob ---- */
@@ -68,7 +68,7 @@ typedef struct _KTHREAD {
     LIST_ENTRY AllEntry;
     ULONG State, WakeTick, TimedWait;
     NTSTATUS WaitStatus, ExitStatus;
-    void *Stack;
+    void *Stack, *StackAlloc;                  /* StackAlloc: Stack and the guard zone below it */
     ULONG StackPages;
     ULONG ThreadId;
 } KTHREAD;
@@ -94,6 +94,7 @@ extern EPROCESS *PsInitialSystemProcess;
 #define PsGetCurrentProcess() (KiCurrentThread->Process)
 
 void KiInitScheduler(void);
+int KiStackOverflow(ULONG sp);                 /* the interrupted thread's stack pointer is in its guard zone */
 void KiReadyThread(KTHREAD *t);
 void KiSchedule(void);                         /* interrupts must be off */
 void KiIdleLoop(void);
@@ -122,6 +123,7 @@ NTSTATUS CmReadString(const char *key, const char *value, char *out, ULONG cap);
 void LdrInitSystem(const LOADER_PARAMETER_BLOCK *block);
 ULONG_PTR LdrKernelExport(const char *name);
 /* owner 0: untranslated memory (drivers, ntdll); else the pager window */
+extern ULONG LdrStackReserve;
 NTSTATUS LdrLoadImage(const char *path, struct _EPROCESS *owner, void **base, ULONG *pages, ULONG_PTR *entry);
 ULONG_PTR LdrNtdllExport(const char *name);
 int LdrIsNtdllAddress(ULONG_PTR address);

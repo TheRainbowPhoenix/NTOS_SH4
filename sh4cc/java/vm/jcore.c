@@ -405,6 +405,50 @@ static int read_file(const char *path, unsigned char **out, int *len)
     return 1;
 }
 
+/* A class archive (java/mkpak.py): the index is read once, a class is then one seek. */
+static struct { char path[200]; unsigned char *idx; int n, size; } pak_cache;
+static unsigned pak_u32(const unsigned char *p) { return (unsigned)p[0] << 24 | (unsigned)p[1] << 16 | (unsigned)p[2] << 8 | p[3]; }
+static int pak_find(const char *path, const char *name, unsigned char **out, int *len)
+{
+    FILE *f;
+    int nl = (int)strlen(name), i, pos = 0;
+    if (strcmp(pak_cache.path, path)) {
+        unsigned char h[12];
+        if (pak_cache.idx) { free(pak_cache.idx); pak_cache.idx = 0; }
+        pak_cache.path[0] = 0; pak_cache.n = 0;
+        f = fopen(path, "rb");
+        if (!f) return 0;
+        if (fread(h, 1, 12, f) != 12 || memcmp(h, "JPK1", 4) || pak_u32(h + 8) > 200000) { fclose(f); return 0; }
+        pak_cache.n = (int)pak_u32(h + 4);
+        pak_cache.size = (int)pak_u32(h + 8);
+        pak_cache.idx = (unsigned char *)malloc(pak_cache.size + 1);
+        if (!pak_cache.idx || fread(pak_cache.idx, 1, pak_cache.size, f) != (size_t)pak_cache.size) { fclose(f); return 0; }
+        fclose(f);
+        strncpy(pak_cache.path, path, sizeof pak_cache.path - 1);
+    }
+    for (i = 0; i < pak_cache.n && pos < pak_cache.size; i++) {
+        int l = pak_cache.idx[pos];
+        const unsigned char *e = pak_cache.idx + pos + 1;
+        if (l == nl && !memcmp(e, name, nl)) {
+            unsigned off = pak_u32(e + l), size = pak_u32(e + l + 4);
+            unsigned char *b;
+            f = fopen(path, "rb");
+            if (!f) return 0;
+            b = (unsigned char *)malloc(size + 1);
+            if (!b || fseek(f, (long)off, SEEK_SET) || fread(b, 1, size, f) != size) { if (b) free(b); fclose(f); return 0; }
+            fclose(f);
+            *out = b; *len = (int)size;
+            return 1;
+        }
+        pos += 1 + l + 8;
+    }
+    return 0;
+}
+static int is_pak(const char *d, int n)
+{
+    return n > 4 && d[n - 4] == '.' && (d[n - 3] | 32) == 'p' && (d[n - 2] | 32) == 'a' && (d[n - 1] | 32) == 'k';
+}
+
 static int find_in_path(JVM *vm, const char *name, unsigned char **out, int *len)
 {
     char path[300], dir[200];
@@ -415,6 +459,7 @@ static int find_in_path(JVM *vm, const char *name, unsigned char **out, int *len
         dir[n] = 0;
         if (*p) p++;
         if (!n) continue;
+        if (is_pak(dir, n)) { if (pak_find(dir, name, out, len)) return 1; continue; }
         if (n + (int)strlen(name) + 8 > 295) continue;
         strcpy(path, dir);
         if (path[n - 1] != '/' && path[n - 1] != '\\') strcat(path, "/");

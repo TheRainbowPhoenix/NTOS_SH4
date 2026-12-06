@@ -20,6 +20,18 @@ extern int jc_bail;
 static Cls *src_classes[MAXSRC];
 static int nsrc;
 
+/* file names may be upper-case only (Neptune volumes are case-folding): compare the .java name ignoring case */
+static int same_name(const char *a, const char *b)
+{
+    for (; *a && *b; a++, b++) {
+        int x = *a, y = *b;
+        if (x >= 'A' && x <= 'Z') x += 32;
+        if (y >= 'A' && y <= 'Z') y += 32;
+        if (x != y) return 0;
+    }
+    return *a == *b;
+}
+
 static char *read_source(const char *path, int *len)
 {
     FILE *f = fopen(path, "rb");
@@ -98,7 +110,7 @@ static int register_unit(Node *u, const char *fname)
         if ((d->flags & M_PUBLIC)) {
             char want[300];
             sprintf(want, "%s.java", d->name);
-            if (strcmp(base_of(fname), want)) jc_error(d->line, "class %s is public, should be declared in a file named %s", d->name, want);
+            if (!same_name(base_of(fname), want)) jc_error(d->line, "class %s is public, should be declared in a file named %s", d->name, want);
         }
         c = cls_new_source(internal, d, 0);
         fix_unit(c, u, pkg);

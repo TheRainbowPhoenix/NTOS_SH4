@@ -26,11 +26,21 @@ builds both with the host `cc`. `sh4jc` can run inside other programs: `sh4jc_ma
     sh4jc [-cp path] [-d outdir] [-E errfile] File.java ...        (@file takes arguments from a response file)
     sh4jvm [-cp path] [-Xmx<bytes>] Class [args ...]
 
-* The library classes are looked up in `SH4JVM_LIB` (PC) or `\TC\JAVA\LIB` (device); `-cp` adds directories.
+* The library classes are looked up in `SH4JVM_LIB` (PC) or `\TC\JAVA\RT.PAK` (device; one archive made by `java/mkpak.py`, because the image keeps 56-byte names); `-cp` adds directories.
 * Exit codes of sh4jc: 0 ok, 1 errors in the source (messages `File.java:12: error: ...`, no class file is written),
   2 usage or I/O problems. Bad input must never crash it; `tests/` has damaged-source cases.
 * On the device: `cc -r HELLOJ.PRJ`, `cc -r Foo.java`, or open a `.java` file or a `.PRJ` listing `.java` files in TC,
   TC32 or JB32 and press F8. `\TC\EXAMPLES\JBUILDER` is the JB32 sample project (the cpjvm-rs examples).
+
+## Library added in 0.3.2
+
+`java.net` (InetAddress, URI, URL, Socket, ServerSocket, DatagramSocket, HttpURLConnection over plain HTTP,
+URLEncoder/Decoder; HTTPS and channels throw `UnsupportedOperationException`), `java.nio` and `java.nio.file`,
+`java.util.regex`, reflection, `ProcessBuilder`, `BigInteger`/`BigDecimal`. The socket natives are in `vm/jnet.c`
+(class `java.net.Net`): on the PC they use the host's sockets, on the device `net.sys` (see the top README).
+Blocking and timeouts are built in the VM over non-blocking back ends. The VM has one thread, so `write` blocks until
+everything is queued: read and write alternately when both ends are in the same program. Tests: `tests2/T17Nio`,
+`T18Net`, `T19Uri` and `nettest/HttpTest` (`java/net-test.sh`, a Python HTTP server).
 
 ## What sh4jc accepts (Java 1.3 .. 1.7 source)
 

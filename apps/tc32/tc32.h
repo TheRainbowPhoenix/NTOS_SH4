@@ -1,6 +1,7 @@
 #define IDR_MAIN     1
 #define IDD_PROMPT   2
 #define IDI_APP      3
+#define IDB_TOOLS    4
 #define IDC_LABEL    300
 #define IDC_TEXT     301
 #define IDC_NEXT     302

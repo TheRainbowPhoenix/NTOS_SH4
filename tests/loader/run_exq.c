@@ -1,0 +1,55 @@
+/* ExQlem (the EX-word QEMU machine): boot/ntldr/exword/stage1.c as it ships (real SH7305 hardware path: LCD, touch,
+ * keys, timers) over a fake firmware file system that holds NEPTUNE.IMG, given the 3 MiB A8500 arena.
+ * Run:  qemu-system-sh4eb -machine exword -kernel build/exq.elf   (linked at 0x8CB00000, outside the arena) */
+#include "fakefs.h"
+#include "../../boot/ntldr/exword/exword.h"
+#include "../../host/stage.h"
+#include <rtl.h>
+
+const char *stage1_main(const EXWORD_ARGS *args);
+
+int fw_create(const char *path, int type) { return FakeCreate(path); }
+int fw_delete(const char *path) { return FakeRemove(path); }
+int fw_open(const char *path, int mode) { return FakeOpen(path, mode == 2); }
+int fw_close(int fd) { return FakeClose(fd); }
+int fw_filesize(int fd) { return FakeSize(fd); }
+int fw_seek(int fd, int offset, int whence) { return whence ? -1 : FakeSeek(fd, offset); }
+int fw_read(int fd, void *buffer, int n) { return FakeRead(fd, buffer, n); }
+int fw_write(int fd, const void *buffer, int n) { return FakeWrite(fd, buffer, n) == n ? 0 : -1; }
+int fw_findfirst(const char *pattern, int *handle, char *name, ULONG *kind)
+{
+    const char *leaf;
+    ULONG size;
+    if (FakeFindFirst(pattern, handle, &leaf, &size)) return -1;
+    rtl_strcpy(name, leaf, EXWORD_NAME_CAP);
+    *kind = 1;
+    return 0;
+}
+int fw_findnext(int handle, char *name, ULONG *kind)
+{
+    const char *leaf;
+    ULONG size;
+    if (FakeFindNext(handle, &leaf, &size)) return -1;
+    rtl_strcpy(name, leaf, EXWORD_NAME_CAP);
+    *kind = 1;
+    return 0;
+}
+int fw_findclose(int handle) { return FakeFindClose(handle); }
+
+static char path[160], name[EXWORD_NAME_CAP];
+static UCHAR bounce[1024];
+static void say(int row, const char *text) { (void)row; (void)text; }
+
+void stage_main(void)
+{
+    FakeAdd("\\\\drv0\\NEPTU\\_CONTENT\\neptune.img", boot_image, (ULONG)(boot_image_end - boot_image));
+#ifndef EXQ_ARENA_START
+#define EXQ_ARENA_START 0x8C700000u     /* the A8500's arena: 0x8C700000-0x8C9FFFFF */
+#endif
+#ifndef EXQ_ARENA_END
+#define EXQ_ARENA_END 0x8CA00000u       /* the A8500's 3 MiB */
+#endif
+    EXWORD_ARGS a = { BOARD_EXWORD_A8500, EXQ_ARENA_START, EXQ_ARENA_END, path, bounce, name, say };
+    stage1_main(&a);
+    for (;;) __asm__ volatile("sleep");
+}

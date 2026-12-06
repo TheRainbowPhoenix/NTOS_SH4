@@ -19,6 +19,24 @@ int HalDebugGetc(void)
     R16(s + 0x10) &= (USHORT)~0x03;
     return c;
 }
+/* The PPP link: a SCIF other than the debug one, set up by whoever owns that board's pins. 0 = none. */
+int HalLinkPresent(void) { return HalBoard->LinkBase != 0; }
+void HalLinkPutc(unsigned char c)
+{
+    ULONG s = HalBoard->LinkBase;
+    if (!s) return;
+    while (!(R16(s + 0x10) & 0x20)) ;
+    R8(s + 0x0C) = c;
+    R16(s + 0x10) &= (USHORT)~0x60;
+}
+int HalLinkGetc(void)
+{
+    ULONG s = HalBoard->LinkBase;
+    if (!s || !(R16(s + 0x1C) & 0x1F)) return -1;
+    int c = R8(s + 0x14);
+    R16(s + 0x10) &= (USHORT)~0x03;
+    return c;
+}
 void HalSweepCache(void *base, ULONG length)
 {
     ULONG_PTR a = (ULONG_PTR)base & ~31u, end = (ULONG_PTR)base + length;
@@ -115,10 +133,21 @@ void HalVideoPresentRect(const USHORT *fb, int x0, int y0, int x1, int y1)
 
 /* ---- KEYSC: 96-bit key image ---- */
 #define KEYSC 0xA44B0000u
+#define EXQ_KEYS 0xACFF0000u            /* test key image for the EX-word QEMU machine, see HalKeyScan */
 void HalKeyScan(USHORT words[6])
 {
     int sh7305 = HalBoard->Keys == KEYS_CP400 || HalBoard->Keys == KEYS_EXWORD;
     for (int i = 0; i < 6; i++) words[i] = sh7305 ? R16(KEYSC + 2 * i) : 0;
+    if (HalBoard->Keys == KEYS_EXWORD) {
+        /* ExQlem has no key input: tools/exq.py writes a key image here over the gdb stub. Two magic words that
+         * must match (and a checksum) keep stray firmware data from ever looking like a key press. */
+        volatile const unsigned *m = (volatile const unsigned *)EXQ_KEYS;
+        if (m[0] == 0x45585131u && m[1] == 0xBA7A7ECEu) {
+            unsigned a = m[2], b = m[3], c = m[4];
+            if (m[5] == (a ^ b ^ c ^ 0x5A5A5A5Au))
+                for (int i = 0; i < 6; i++) words[i] |= (USHORT)(((i < 2 ? a : i < 4 ? b : c) >> ((i & 1) * 16)) & 0xFFFF);
+        }
+    }
 }
 
 /* ---- ClassPad touch: controller on IIC0, address 0x40 ---- */
@@ -214,6 +243,9 @@ static int ex_word(int *out)
                 ICCR = 0xC0;
                 ICSR &= (UCHAR)~2;
                 if (ex_wait(1)) {
+                    /* let the controller act on the STOP request before ICDR is read: reading the last byte
+                     * starts the next receive in ExQlem's I2C model if the stop has not been taken yet */
+                    for (int d = 0; d < 300; d++) (void)ICSR;
                     *out = (high << 8) | ICDR;
                     while (ex_budget > 0 && (ICSR & 0x10)) ex_budget--;
                     ok = ex_budget > 0;
@@ -256,7 +288,7 @@ static int ex_touch(int *x, int *y)
     static int ready, backoff, lastX, lastY, lastGood;
     if (!ready) {
         int discard;
-        ex_budget = 20000;
+        ex_budget = 60000;
         ex_command(0x72);
         ex_command(0xC0);
         ex_word(&discard);
@@ -267,10 +299,10 @@ static int ex_touch(int *x, int *y)
     /* a controller that does not answer must not cost a timeout every tick */
     if (backoff) { backoff--; return 0; }
     int rawx, rawy, discard;
-    ex_budget = 20000;
+    ex_budget = 60000;
     int ok = ex_axis(0xC4, 0x50, &rawx) && ex_axis(0xD4, 0x70, &rawy);
     int dead = ex_budget <= 0;
-    ex_budget = 4000;
+    ex_budget = 100000;
     if (ex_command(0xC0)) ex_word(&discard);    /* power down between reads */
     if (!ex_pen_down()) return lastGood = 0;
     if (!ok) {

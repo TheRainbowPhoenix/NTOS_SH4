@@ -18,6 +18,7 @@ typedef struct {
     ULONG PeripheralHz;              /* nominal; calibrate against the RTC later */
     ULONG ScifBase;                  /* 0: no debug serial */
     ULONG RtcBase;                   /* 0: no real-time clock driver */
+    ULONG LinkBase;                  /* 0: no second UART for the PPP link (net.sys then has loopback only) */
 } HAL_BOARD;
 
 const HAL_BOARD *HalQueryBoard(ULONG id);
@@ -42,6 +43,9 @@ void HalIdle(void);                  /* enable interrupts, wait for a tick */
 void HalHalt(ULONG action);          /* does not return */
 void HalDebugPutc(char c);
 int HalDebugGetc(void);              /* -1 if nothing */
+int HalLinkPresent(void);            /* a byte link for PPP (second UART, USB CDC-ACM, or the simulator's pty) */
+void HalLinkPutc(unsigned char c);
+int HalLinkGetc(void);               /* -1 if nothing */
 void HalTouchRelease(void);          /* wait for pen up, report consumed */
 #ifdef NEPTUNE_DIAG
 void HalMark(int stage);             /* EX-word: boot stage on the panel */

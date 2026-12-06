@@ -9,6 +9,10 @@
 #include <string.h>
 #include <ucontext.h>
 #include <time.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <errno.h>
+#include <termios.h>
 #include <hal.h>
 #include "sim.h"
 
@@ -91,6 +95,32 @@ int HalDebugGetc(void)
     return (unsigned char)typed[typedAt++];
 }
 void HalDebugPutc(char c) { putchar(c); }
+/* The PPP link of the simulator is a character device named by NEPTUNE_LINK (a pty from socat, or one end
+ * of a pppd run on the host); without it there is no link. */
+static int linkFd = -2;
+static int link_open(void)
+{
+    if (linkFd == -2) {
+        const char *p = getenv("NEPTUNE_LINK");
+        linkFd = -1;
+        if (p) {
+            linkFd = open(p, O_RDWR | O_NOCTTY | O_NONBLOCK);
+            if (linkFd >= 0) {
+                struct termios t;
+                if (tcgetattr(linkFd, &t) == 0) { cfmakeraw(&t); tcsetattr(linkFd, TCSANOW, &t); }
+            }
+        }
+    }
+    return linkFd >= 0;
+}
+int HalLinkPresent(void) { return link_open(); }
+void HalLinkPutc(unsigned char c) { if (link_open()) { while (write(linkFd, &c, 1) < 0 && errno == EAGAIN) ; } }
+int HalLinkGetc(void)
+{
+    unsigned char c;
+    if (!link_open() || read(linkFd, &c, 1) != 1) return -1;
+    return c;
+}
 int HalTouchRead(int *x, int *y)
 {
     *x = touchX;

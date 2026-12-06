@@ -41,6 +41,9 @@ HalKeyScan
 HalTouchRead
 HalDebugGetc
 HalDebugPutc
+HalLinkPresent
+HalLinkPutc
+HalLinkGetc
 memcpy
 memmove
 memset

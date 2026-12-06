@@ -88,6 +88,15 @@ static void exword_poll(const USHORT *now)
         IoPostInput(NKEY_RESIZE);
     }
 }
+/* ExQlem has no key input: tools/exq.py queues characters here over the gdb stub (two magic words must match, so
+ * stray firmware data is never taken for input) */
+typedef struct { unsigned magic1, magic2, head, tail; unsigned char buf[128]; } EXQ_CHARS;
+static void exq_chars(void)
+{
+    volatile EXQ_CHARS *q = (volatile EXQ_CHARS *)0xACFF0100u;
+    if (q->magic1 != 0x45585132u || q->magic2 != 0xC4A25EEDu) return;
+    for (int n = 0; q->tail != q->head && n < 16; n++, q->tail++) IoPostInput(q->buf[q->tail & 127]);
+}
 static void poll(void)
 {
     static int started;
@@ -96,7 +105,7 @@ static void poll(void)
     HalKeyScan(now);
     /* what is down, or stuck, at the first look is not a press */
     if (!started) memcpy(previous, now, sizeof(previous)), started = 1;
-    if (HalGetBoard()->Keys == KEYS_EXWORD) exword_poll(now);
+    if (HalGetBoard()->Keys == KEYS_EXWORD) { exword_poll(now); exq_chars(); }
     else {
         int shift = down(now, CP_SHIFT_ROW, CP_SHIFT_COL);
         if (shift && down(now, 1, 2) && pressed(now, 2, 7)) {          /* Shift + EXE (code 31: row 1, column 2) + Clear: soft reboot */

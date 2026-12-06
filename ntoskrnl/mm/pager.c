@@ -27,7 +27,8 @@ void MiInitializePager(void)
 int MiRefill(ULONG address)
 {
     if (address < MI_BASE || address >= MI_LIMIT) return 0;
-    ULONG pte = MiPte[(address - MI_BASE) / PAGE_SIZE];
+    ULONG index = (address - MI_BASE) / PAGE_SIZE, pte = MiPte[index];
+    if ((pte & (PTE_COMMITTED | PTE_DEMAND)) == PTE_DEMAND && MiCommitDemand(index)) pte = MiPte[index];
     if (!(pte & PTE_COMMITTED) || !(pte & PTE_VALID)) return 0;
     PTEH = address & ~(PAGE_SIZE - 1);
     PTEL = pte & 0x1FFFFDFFu;

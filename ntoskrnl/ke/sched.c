@@ -3,6 +3,7 @@
  * only places they open are program code and the idle loop. */
 #include <ntosp.h>
 
+#define STACK_GUARD_PAGES 4
 KTHREAD *KiCurrentThread;
 static KTHREAD idleThread;
 static LIST_ENTRY ready, reaper, allThreads;
@@ -51,8 +52,8 @@ void KiReapThreads(void)
         if (t == KiCurrentThread) continue;     /* still on its stack */
         RemoveEntryList(&t->ReadyEntry);
         RemoveEntryList(&t->AllEntry);
-        MmFreePages(t->Stack, t->StackPages);
-        t->Stack = 0;
+        MmFreePages(t->StackAlloc, t->StackPages + STACK_GUARD_PAGES);
+        t->Stack = t->StackAlloc = 0;
         ObDereferenceObject(t);
     }
 }
@@ -67,12 +68,20 @@ void KiIdleLoop(void)
         } else HalIdle();
     }
 }
+int KiStackOverflow(ULONG sp)
+{
+    KTHREAD *t = KiCurrentThread;
+    return t != &idleThread && t->Stack && sp < (ULONG)(ULONG_PTR)t->Stack + 256;
+}
 KTHREAD *KiCreateThread(EPROCESS *p, void (*start)(void *, void *), void *a, void *b, ULONG stackPages)
 {
     KTHREAD *t;
     if (!NT_SUCCESS(ObCreateObject(&PsThreadType, sizeof(*t), (void **)&t))) return 0;
     KiInitializeDispatcher(&t->Header, NotificationEvent, 0);
-    t->Stack = MmAllocatePages(stackPages);
+    /* the programs run on this stack and nothing stops them at its end: a guard zone below it is checked by the clock
+     * and the system call path (KiStackOverflow) before a deep recursion reaches another allocation */
+    t->StackAlloc = MmAllocatePages(stackPages + STACK_GUARD_PAGES);
+    t->Stack = t->StackAlloc ? (char *)t->StackAlloc + STACK_GUARD_PAGES * PAGE_SIZE : 0;
     if (!t->Stack) {
         ObDereferenceObject(t);
         return 0;

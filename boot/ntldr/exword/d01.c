@@ -18,7 +18,7 @@ extern const UCHAR stage1_a8500[], stage1_a8500_end[], stage1_d6600[], stage1_d6
 typedef struct { ULONG address; UCHAR bytes[16]; } SIGNATURE;
 typedef struct { ULONG board, start, end; SIGNATURE checks[3]; } PROFILE;
 static const PROFILE profiles[2] = {
-    { BOARD_EXWORD_A8500, 0x8c700000u, 0x8c800000u,
+    { BOARD_EXWORD_A8500, 0x8c700000u, 0x8ca00000u,   /* 3 MiB (reported free by the owner; the D6600 has the same size) */
       { { 0x8004634cu, { 0x4f,0x22,0x7f,0xc0,0x1f,0x7a,0x1f,0x69,0x1f,0x58,0xe1,0,0x35,0x10,0x8f,2 } },
         { 0x802d89bcu, { 0x4f,0x22,0x7f,0xfc,0xd1,0x96,0x2f,0x52,0xd5,0x96,0x41,0x0b,0xe6,8,0xd7,0x94 } },
         { 0x80025514u, { 0x2f,0xc6,0x2f,0xd6,0x2f,0xe6,0x4f,0x22,0xb0,0x15,0xec,1,0x6d,0x0d,0xd2,0x4a } } } },
@@ -155,7 +155,7 @@ void d01_main(void)
 {
     MARK(1);                                    /* the add-in is running */
     const PROFILE *p = matches(&profiles[0]) ? &profiles[0] : matches(&profiles[1]) ? &profiles[1] : 0;
-    say(0, "Neptune OS 0.3.1 loader (these lines show how far it got)");
+    say(0, "Neptune OS 0.3.2 loader (these lines show how far it got)");
     MARK(2);                                    /* ROM looked at, text drawn */
     if (!p) { refuse("this ROM is not a known XD-A8500 or XD-D6600"); return; }
     int upper = p->board == BOARD_EXWORD_D6600;

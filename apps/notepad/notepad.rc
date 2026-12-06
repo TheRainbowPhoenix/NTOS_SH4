@@ -1,0 +1,37 @@
+#include "notepad.h"
+
+IDR_MAIN MENU BEGIN
+    POPUP "&File" BEGIN
+        MENUITEM "&New", IDM_NEW
+        MENUITEM "&Open...", IDM_OPEN
+        MENUITEM "&Save", IDM_SAVE
+        MENUITEM "Save &As...", IDM_SAVEAS
+        MENUITEM SEPARATOR
+        MENUITEM "E&xit", IDM_EXIT
+    END
+    POPUP "&Edit" BEGIN
+        MENUITEM "Cu&t", IDM_CUT
+        MENUITEM "&Copy", IDM_COPY
+        MENUITEM "&Paste", IDM_PASTE
+        MENUITEM "De&lete", IDM_DELETE
+        MENUITEM SEPARATOR
+        MENUITEM "Select &All", IDM_SELALL
+        MENUITEM "Time/&Date", IDM_DATE
+    END
+    POPUP "&Search" BEGIN
+        MENUITEM "&Find...", IDM_FIND
+        MENUITEM "Find &Next", IDM_FINDNEXT
+    END
+    POPUP "&Help" BEGIN
+        MENUITEM "&About Notepad", IDM_ABOUT
+    END
+END
+
+IDD_FIND DIALOG 0, 0, 320, 100 CAPTION "Find" HEIGHT 35 ALIGN TOP BEGIN
+    LTEXT "Find what:", -1, 8, 8, 200, 14
+    EDITTEXT IDC_FIND, 8, 26, 290, 20
+    DEFPUSHBUTTON "Find Next", 1, 60, 60, 90, 26
+    PUSHBUTTON "Cancel", 2, 170, 60, 80, 26
+END
+
+IDI_APP ICON "notepad.ico"

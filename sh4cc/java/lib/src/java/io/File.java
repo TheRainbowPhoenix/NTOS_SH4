@@ -31,4 +31,15 @@ public class File implements Comparable<File>, Serializable {
     public boolean equals(Object o) { return o instanceof File && ((File) o).path.equals(path); }
     public int hashCode() { return path.hashCode() ^ 1234321; }
     public String toString() { return path; }
+    /** file:/abs/path (with a trailing slash for a directory), as the JDK writes it */
+    public java.net.URI toURI() {
+        try {
+            String p = getAbsoluteFile().getPath().replace(separatorChar, '/');
+            if (!p.startsWith("/")) p = "/" + p;
+            if (!p.endsWith("/") && isDirectory()) p = p + "/";
+            if (p.startsWith("//")) p = "//" + p;
+            return new java.net.URI("file", null, p, null);
+        } catch (java.net.URISyntaxException x) { throw new Error(x); }
+    }
+    public java.net.URL toURL() throws java.net.MalformedURLException { return toURI().toURL(); }
 }

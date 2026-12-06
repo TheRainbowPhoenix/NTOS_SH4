@@ -48,6 +48,7 @@ typedef struct { unsigned Type, Key; int X, Y; } CONSOLE_EVENT;   /* X, Y: cells
 #define IOCTL_CONSOLE_HOST_KEY     0x0001000Du  /* in: unsigned key (the input queue encoding) */
 #define IOCTL_CONSOLE_HOST_CLOSE   0x0001000Eu  /* no input: ends the clients, frees the console */
 #define IOCTL_CONSOLE_HOST_BREAK   0x0001000Fu  /* Ctrl+C: the programs running in the console are ended (the shell stays) */
+#define IOCTL_CONSOLE_HOST_RESIZE  0x00010010u  /* in: CONSOLE_HOST_SIZE; the window changed size: the grid follows, the text is kept */
 typedef struct { int Columns, Rows; } CONSOLE_HOST_SIZE;
 typedef struct { unsigned Version; int Columns, Rows, CursorX, CursorY, CursorVisible, Clients, Changed; } CONSOLE_HOST_VIEW;
 
@@ -63,3 +64,29 @@ typedef struct { unsigned Version; int Columns, Rows, CursorX, CursorY, CursorVi
 typedef struct { unsigned Width, Height, BitsPerPixel; } LCD_INFO;
 typedef struct { int X, Y, Width, Height; const unsigned short *Pixels; } LCD_BLIT;
 typedef struct { int X, Y, Pressed; } TOUCH_STATE;   /* \Device\Touch0 read */
+
+/* net.sys: \Device\Net0 (\??\NET). One IOCTL; every operation is non-blocking and returns NS_AGAIN (-1) while it
+ * would wait, so the caller sleeps and tries again. Results < 0 are the NS_* codes of drivers/net/netstack.h. */
+#define IOCTL_NET_CALL 0x00070001u
+enum {
+    NETOP_SOCKET = 1,   /* A: 1 tcp, 2 udp -> Result: socket */
+    NETOP_BIND,         /* Sock, A: ip, B: port (0: pick one) */
+    NETOP_LISTEN,       /* Sock, A: backlog */
+    NETOP_ACCEPT,       /* Sock -> Result: new socket, A: peer ip, B: peer port */
+    NETOP_CONNECT,      /* Sock, A: ip, B: port (TCP starts the handshake) */
+    NETOP_CSTATUS,      /* Sock -> Result: 0 connected, -1 pending, or an error */
+    NETOP_SEND,         /* Sock, Length, Data -> Result: bytes taken */
+    NETOP_RECV,         /* Sock, Length (max) -> Result: bytes (0: closed by the peer), Data */
+    NETOP_SENDTO,       /* Sock, A: ip, B: port, Length, Data */
+    NETOP_RECVFROM,     /* Sock, Length (max) -> Result, A: ip, B: port, Data */
+    NETOP_AVAIL,        /* Sock -> Result: bytes that can be read now */
+    NETOP_SHUTDOWN,     /* Sock: no more sending */
+    NETOP_CLOSE,        /* Sock */
+    NETOP_INFO,         /* Sock -> A: local ip, B: local port, C: peer ip, D: peer port */
+    NETOP_RESOLVE,      /* Data: host name (zero-terminated) -> Result 0 and A: ip, or -1 pending, or an error */
+    NETOP_STATUS,       /* -> A: 1 when the link is up, B: our ip, C: dns, D: 1 when a link device exists */
+    NETOP_CONFIG,       /* A: our ip, B: the peer's ip (0: take what the peer assigns), C: dns */
+    NETOP_PING          /* A: ip, B: sequence -> Result; Length: echo replies seen so far */
+};
+#define NET_DATA_MAX 1024
+typedef struct { int Op, Sock, Result; unsigned A, B, C, D; int Length; unsigned char Data[NET_DATA_MAX]; } NET_CALL;

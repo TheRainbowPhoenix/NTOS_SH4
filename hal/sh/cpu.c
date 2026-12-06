@@ -98,8 +98,19 @@ void PspUserThreadStart(void *start, void *argument)
     NtTerminateThread(NtCurrentThread(), 0);
 }
 
+static void stack_overflow(KTRAP_FRAME *f)
+{
+    EPROCESS *p = PsGetCurrentProcess();
+    if (p != PsInitialSystemProcess && KiStackOverflow(f->r[15])) {
+        char line[96];
+        rtl_snprintf(line, sizeof(line), "\n%s: stack overflow at PC %08X\n", p->ImageName, f->spc);
+        InbvDisplayString(line);
+        PsTerminateProcess(p, 0xC00000FDu);     /* STATUS_STACK_OVERFLOW; does not return */
+    }
+}
 static void system_call(KTRAP_FRAME *f)
 {
+    stack_overflow(f);
     ULONG number = f->r[0], count = KiServiceArguments(number);
     ULONG_PTR args[11] = { f->r[4], f->r[5], f->r[6], f->r[7] };
     const ULONG *stack = (const ULONG *)f->r[15]; /* SH ABI: args 5.. on the stack */
@@ -133,6 +144,7 @@ void KiTrapDispatch(KTRAP_FRAME *f, ULONG vector)
         ULONG event = INTEVT;
         if (event == 0x400) {                   /* TMU0 underflow */
             TMU_TCR0 &= (USHORT)~0x100;
+            stack_overflow(f);
             KiClockInterrupt();
             return;
         }

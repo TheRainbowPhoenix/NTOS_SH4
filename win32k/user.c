@@ -263,6 +263,19 @@ static void desktop_init(void)
     rtl_strcpy(d->text, "Desktop", sizeof d->text);
 }
 
+/* A class of the calling program first (every program registers its own, whose window procedure is in its own image);
+ * else one of another program, which only works while that program lives (the system's controls). */
+static int cls_lookup(const char *name)
+{
+    unsigned tid = PsGetCurrentThreadId();
+    int other = -1;
+    for (int i = 0; i < MAX_CLS; i++) {
+        if (!classes[i].used || rtl_stricmp(classes[i].c.Name, name)) continue;
+        if (classes[i].tid == tid) return i;
+        if (other < 0) other = i;
+    }
+    return other;
+}
 static HND create_window(W32_CREATE *c)
 {
     int cls = (int)c->ClassAtom - 1;
@@ -799,14 +812,14 @@ static W32_RES user_service(unsigned svc, W32_ARG *a, int *handled)
     case W32_RegisterClass: {
         const W32_CLASS *c = (const W32_CLASS *)a[0];
         for (int i = 0; i < MAX_CLS; i++)
-            if (classes[i].used && !rtl_stricmp(classes[i].c.Name, c->Name) && (c->Instance == classes[i].c.Instance || (classes[i].c.Style & CS_GLOBALCLASS))) return 0;
+            if (classes[i].used && classes[i].tid == PsGetCurrentThreadId() && !rtl_stricmp(classes[i].c.Name, c->Name)) return 0;
         for (int i = 0; i < MAX_CLS; i++)
-            if (!classes[i].used) { classes[i].used = 1; classes[i].c = *c; return i + 1; }
+            if (!classes[i].used) { classes[i].used = 1; classes[i].tid = PsGetCurrentThreadId(); classes[i].c = *c; return i + 1; }
         return 0;
     }
     case W32_UnregisterClass: {
-        for (int i = 0; i < MAX_CLS; i++)
-            if (classes[i].used && !rtl_stricmp(classes[i].c.Name, (const char *)a[0])) {
+        for (int i = cls_lookup((const char *)a[0]); i >= 0; i = -1)
+            {
                 for (int w = 1; w < MAX_WND; w++) if (wnd[w].used && wnd[w].cls == i) return 0;
                 classes[i].used = 0;
                 return 1;
@@ -814,8 +827,8 @@ static W32_RES user_service(unsigned svc, W32_ARG *a, int *handled)
         return 0;
     }
     case W32_FindClass: {                /* name, W32_CLASS out (optional) -> atom */
-        for (int i = 0; i < MAX_CLS; i++)
-            if (classes[i].used && !rtl_stricmp(classes[i].c.Name, (const char *)a[0])) {
+        for (int i = cls_lookup((const char *)a[0]); i >= 0; i = -1)
+            {
                 if (a[1]) *(W32_CLASS *)a[1] = classes[i].c;
                 return i + 1;
             }

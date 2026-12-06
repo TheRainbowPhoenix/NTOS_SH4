@@ -104,6 +104,34 @@ void UpdateWindow(HWND h);
 BOOL MoveWindow(HWND h, int x, int y, int w, int hh, BOOL repaint);
 BOOL SetWindowPos(HWND h, HWND after, int x, int y, int w, int hh, UINT flags);
 void GetWindowRect(HWND h, RECT *r);
+/* scroll bars of a window with WS_VSCROLL / WS_HSCROLL. The window gets WM_VSCROLL / WM_HSCROLL with the code in
+ * LOWORD(wParam) and, for the thumb, the position in HIWORD(wParam); it then calls SetScrollPos to move the thumb. */
+#define SB_HORZ 0
+#define SB_VERT 1
+#define SB_CTL 2
+#define SB_BOTH 3
+#define SB_LINEUP 0
+#define SB_LINEDOWN 1
+#define SB_PAGEUP 2
+#define SB_PAGEDOWN 3
+#define SB_THUMBPOSITION 4
+#define SB_THUMBTRACK 5
+#define SB_TOP 6
+#define SB_BOTTOM 7
+#define SB_ENDSCROLL 8
+#define SIF_RANGE 1
+#define SIF_PAGE 2
+#define SIF_POS 4
+#define SIF_DISABLENOSCROLL 8
+#define SIF_TRACKPOS 16
+#define SIF_ALL 23
+typedef struct tagSCROLLINFO { UINT cbSize, fMask; int nMin, nMax; UINT nPage; int nPos, nTrackPos; } SCROLLINFO, *LPSCROLLINFO;
+int SetScrollInfo(HWND h, int bar, const SCROLLINFO *si, BOOL redraw);
+BOOL GetScrollInfo(HWND h, int bar, SCROLLINFO *si);
+int SetScrollPos(HWND h, int bar, int pos, BOOL redraw);
+int GetScrollPos(HWND h, int bar);
+BOOL SetScrollRange(HWND h, int bar, int min, int max, BOOL redraw);
+BOOL GetScrollRange(HWND h, int bar, int *min, int *max);
 void GetClientRect(HWND h, RECT *r);
 void SetWindowText(HWND h, LPCSTR s);
 int GetWindowText(HWND h, LPSTR s, int max);
@@ -164,12 +192,15 @@ typedef struct MENUITEMRES { short kind, id, flags; const char *text; const stru
 typedef struct { const char *cls, *text; short id, x, y, cx, cy; long style; } DLGCTLRES;
 typedef struct { const char *caption; short x, y, cx, cy, height, align, nctl; const DLGCTLRES *ctl; } DLGRES;
 typedef struct { short w, h; const unsigned short *bits; } ICONRES;
+typedef struct { short cell, n; const unsigned short *bits; } BITMAPRES;     /* a strip of n square cells, cell after cell */
 typedef struct { short type, id; const void *data; short n; } RESENTRY;      /* type: 1 menu, 2 dialog, 3 string, 4 icon; the table ends with type 0 */
 void RegisterResources(const RESENTRY *table);
 int LoadString(HINSTANCE inst, UINT id, LPSTR buf, int max);
 HMENU LoadMenu(HINSTANCE inst, LPCSTR name);
 HICON LoadIcon(HINSTANCE i, LPCSTR name);
 BOOL DrawIcon(HDC dc, int x, int y, HICON icon);
+BOOL DrawStripImage(HDC dc, int x, int y, int bitmap_id, int index);   /* cell `index` of a BITMAP resource */
+int GetStripCells(int bitmap_id);
 int DialogBox(HINSTANCE inst, LPCSTR name, HWND owner, DLGPROC proc);
 int WinExec(LPCSTR path, UINT show);        /* returns > 31 when the program was started */
 BOOL EndDialog(HWND dlg, int result);
@@ -196,6 +227,9 @@ int RotateDisplay(void);
 #define TILE_SWAP 1
 #define TILE_RESIZE 2
 /* the file browser: path in/out (full path), filter like "*.c;*.h" or 0, save: 1 allows a new name */
+/* the clipboard (text only), shared by every program */
+BOOL SetClipboardText(const char *text, int n);
+int GetClipboardText(char *buf, int max);       /* the number of characters, 0 when it is empty */
 BOOL FileDialog(HWND owner, LPCSTR title, LPSTR path, int max, LPCSTR filter, int save);
 #define TILE_KEYBOARD 3   /* show or hide the on-screen keyboard (the one the console uses too) */
 int TileCommand(int cmd);
@@ -214,6 +248,7 @@ HGDIOBJ GetStockObject(int i);
 HPEN CreatePen(int style, int width, COLORREF c);
 HBRUSH CreateSolidBrush(COLORREF c);
 HBRUSH CreateHatchBrush(int style, COLORREF c);
+HBRUSH CreatePatternBrush(HBITMAP b);          /* the bitmap must outlive the brush */
 HFONT CreateFont(int h, int w, int esc, int orient, int weight, DWORD italic, DWORD underline, DWORD strike, DWORD charset, DWORD outp, DWORD clipp, DWORD quality, DWORD pitch, LPCSTR face);
 HFONT CreateFontIndirect(const LOGFONT *f);
 HBITMAP CreateCompatibleBitmap(HDC dc, int w, int h);
@@ -282,6 +317,7 @@ UINT SetTextAlign(HDC dc, UINT mode);
 #define MF_SEPARATOR 0x0800
 HMENU CreateMenu(void);
 HMENU CreatePopupMenu(void);
+BOOL TrackPopupMenu(HMENU m, UINT flags, int x, int y, int reserved, HWND owner, const RECT *r);
 BOOL AppendMenu(HMENU m, UINT flags, UINT id, LPCSTR text);
 BOOL SetMenu(HWND h, HMENU m);
 HMENU GetMenu(HWND h);

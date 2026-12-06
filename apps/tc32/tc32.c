@@ -67,6 +67,10 @@ static int count_lines(void)
 static int next_line(int o) { o = le(o); return o < len ? o + 1 : o; }
 static int prev_line(int o) { o = ls(o); return o > 0 ? ls(o - 1) : 0; }
 
+#ifdef __NEPTUNE__
+extern int sys_spawn_status;
+extern int sys_free_kib(void);
+#endif
 static void set_lang(void)
 {
     char *dot = strrchr(path, '.');
@@ -581,6 +585,13 @@ static int load_file(const char *name)
     set_lang();
     return 1;
 }
+static int file_exists(const char *name)
+{
+    FILE *f = fopen(name, "rb");
+    if (!f) return 0;
+    fclose(f);
+    return 1;
+}
 static int save_file(void)
 {
     FILE *f = fopen(path, "wb");
@@ -651,8 +662,16 @@ static void read_diagnostics(const char *file, const char *tool)
     int n = 0, c;
     if (!f) {
         char why[MSGLEN];
-        wsprintf(why, "%s ended with %d and wrote no diagnostics%s", tool, last_status, last_status < 0 ? " (could not start: memory or disk space?)" : "");
+        if (last_status == 0) return;                  /* it worked and had nothing to say */
+        wsprintf(why, "%s ended with %d and wrote no diagnostics%s", tool, last_status, last_status < 0 ? " (could not start)" : "");
         add_msg(why, 0);
+#ifdef __NEPTUNE__
+        if (last_status < 0) {
+            wsprintf(why, "Start failed: status %08X, %d KiB of memory free", sys_spawn_status, sys_free_kib());
+            add_msg(why, 0);
+            add_msg("0xC0000017 / 0xC000007F: out of memory or disk space. Close programs (Shift+Clear) and try again.", 0);
+        }
+#endif
         return;
     }
     for (;;) {
@@ -735,7 +754,7 @@ static int build(int compile_only)
     int status, n = 0;
     msg_n = 0;
     if (lang == 0) { add_msg("Open a C or Java source file to compile.", 0); show_messages(); return 0; }
-    if (dirty && !save_file()) return 0;
+    if ((dirty || !file_exists(path)) && !save_file()) return 0;      /* the new NONAME file is not on disk yet */
     with_ext(err, ".ERR");
     busy(compile_only ? "Compiling ..." : "Building ...");
     argv[n++] = "cc";
@@ -900,21 +919,32 @@ static LRESULT FAR PASCAL MsgProc(HWND h, UINT msg, WPARAM w, LPARAM l)
     }
     return DefWindowProc(h, msg, w, l);
 }
+/* the subwindow sits along the bottom of its editor window (one tile of a split screen), not of the whole screen */
+static void msg_place(int *x, int *y, int *W, int *H)
+{
+    RECT o;
+    int sh = GetSystemMetrics(SM_CYSCREEN);
+    *H = MSGVIS * CH + 4 + GetSystemMetrics(SM_CYCAPTION) + 2 * GetSystemMetrics(SM_CYDLGFRAME);
+    GetWindowRect(hmain, &o);
+    if (o.right <= o.left) { o.left = 0; o.right = GetSystemMetrics(SM_CXSCREEN); o.bottom = sh; }
+    *x = o.left; *W = o.right - o.left;
+    *y = o.bottom - *H;
+    if (*y < 0) *y = 0;
+}
 static void msg_window(const char *title)
 {
-    int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
-    int W, H;
+    int x, y, W, H;
     msg_top = 0;
     msg_sel = msg_n > 1 ? 1 : 0;
+    msg_place(&x, &y, &W, &H);
     if (hmsg) {                                   /* the same window, new contents */
         SetWindowText(hmsg, title);
+        MoveWindow(hmsg, x, y, W, H, TRUE);
         InvalidateRect(hmsg, 0, TRUE);
         return;
     }
-    W = sw;
-    H = MSGVIS * CH + 4 + GetSystemMetrics(SM_CYCAPTION) + 2 * GetSystemMetrics(SM_CYDLGFRAME);
     hmsg = CreateWindowEx(WS_EX_DLGMODALFRAME, "TC32Msg", title, WS_POPUP | WS_CAPTION | WS_SYSMENU,
-                          0, sh - H, W, H, 0, 0, 0, 0);
+                          x, y, W, H, 0, 0, 0, 0);
     if (!hmsg) return;
     ShowWindow(hmsg, SW_SHOWNORMAL);
     UpdateWindow(hmsg);
@@ -922,44 +952,203 @@ static void msg_window(const char *title)
 }
 
 /* ------------------------------------------------------------------ the main window: speed bar, editor, messages, status */
-/* 12 x 12 monochrome toolbar glyphs: '#' is a pixel of the button text colour (sharp pixels, no scaling) */
-#define ICW 12
-static const char *const ico_new[12] = { "  #####     ", "  #   ##    ", "  #   #.#   ", "  #   ####  ", "  #      #  ", "  #      #  ", "  #      #  ", "  #      #  ", "  #      #  ", "  #      #  ", "  ########  ", "            " };
-static const char *const ico_open[12] = { "            ", " ####       ", " #  #       ", " #  ######  ", " #       #  ", " #  #######  ", " # #      #  ", " ##      #   ", " #      #    ", " ########    ", "            ", "            " };
-static const char *const ico_save[12] = { " ########   ", " # #### ##  ", " # #### # # ", " # #### ### ", " #      ##  ", " #      ##  ", " # #### ##  ", " # #  # ##  ", " # #### ##  ", " ########## ", "            ", "            " };
-static const char *const ico_cut[12] = { "  #    #    ", "  #    #    ", "   #  #     ", "   ## #     ", "    ##      ", "    ##      ", "   #  #     ", "  ##  ##    ", " #  ##  #   ", " #  ##  #   ", "  ##  ##    ", "            " };
-static const char *const ico_copy[12] = { " #####      ", " #   #      ", " # #######  ", " # #     #  ", " # #     #  ", " ### #   #  ", "   # #   #  ", "   # #   #  ", "   #######  ", "            ", "            ", "            " };
-static const char *const ico_paste[12] = { "    ####    ", "  ## ## ##  ", "  #  ##  #  ", "  #      #  ", "  # #### #  ", "  #      #  ", "  # #### #  ", "  #      #  ", "  # ###  #  ", "  #      #  ", "  ########  ", "            " };
-static const char *const ico_cmp[12] = { "            ", "            ", "          # ", "         ## ", "        ##  ", " #     ##   ", " ##   ##    ", "  ## ##     ", "   ###      ", "    #       ", "            ", "            " };
-static const char *const ico_make[12] = { "     ##     ", "     ##     ", "     ##     ", "  ## ## ##  ", "   ##  ##   ", "    ####    ", "     ##     ", "            ", " ########## ", " #        # ", " ########## ", "            " };
-static const char *const ico_run[12] = { "            ", "   #        ", "   ##       ", "   ####     ", "   ######   ", "   ########  ", "   ######   ", "   ####     ", "   ##       ", "   #        ", "            ", "            " };
-typedef struct { const char *label; int cmd; const char *const *icon; } Tool;
+/* 16 x 16 toolbar glyphs in the 16-colour style of Windows 3.1 / NT 3.5 buttons, drawn pixel for pixel (no scaling):
+ * ' ' transparent, # black, w white, g grey, l light grey, y yellow, o olive, b blue, n navy, r red, G green, d dark green */
+#define ICW 16
+static const char *const ico_new[16] = {
+    "                ",
+      "   ######       ",
+      "   #wwwww##     ",
+      "   #wwwww#w#    ",
+      "   #wwwww###    ",
+      "   #wwwwwww#    ",
+      "   #wgggggw#    ",
+      "   #wwwwwww#    ",
+      "   #wgggggw#    ",
+      "   #wwwwwww#    ",
+      "   #wgggggw#    ",
+      "   #wwwwwww#    ",
+      "   #wwwwwww#    ",
+      "   #########    ",
+      "                ",
+      "                " };
+static const char *const ico_open[16] = {
+    "                ",
+      "                ",
+      " ####           ",
+      " #yyy#          ",
+      " #yyy###########",
+      " #ooooooooooooo#",
+      " #ooooooooooooo#",
+      " #ooooooooooooo#",
+      " ###############",
+      " #yyyyyyyyyyyyy#",
+      " #yyyyyyyyyyyyy#",
+      " #yyyyyyyyyyyyy#",
+      " #yyyyyyyyyyyyy#",
+      " ###############",
+      "                ",
+      "                " };
+static const char *const ico_save[16] = {
+    "                ",
+      "                ",
+      " ############## ",
+      " #nnlllllllnnn# ",
+      " #nnlllllllnnn# ",
+      " #nnllllllgnnn# ",
+      " #nnlllllllnnn# ",
+      " #nnnnnnnnnnnn# ",
+      " #nwwwwwwwwwwn# ",
+      " #nwggggggggwn# ",
+      " #nwwwwwwwwwwn# ",
+      " #nwggggggggwn# ",
+      " #nwwwwwwwwwwn# ",
+      " #nwggggggggwn# ",
+      " ############## ",
+      "                " };
+static const char *const ico_cut[16] = {
+    "                ",
+      "   #       #    ",
+      "    #     #     ",
+      "     #   #      ",
+      "      # #       ",
+      "       #        ",
+      "      # #       ",
+      "     #   #      ",
+      "    #     #     ",
+      "   #       #    ",
+      " #rrr#   #rrr#  ",
+      " #r#r#   #r#r#  ",
+      " #rrr#   #rrr#  ",
+      "  ###     ###   ",
+      "                ",
+      "                " };
+static const char *const ico_copy[16] = {
+    "                ",
+      " #########      ",
+      " #wwwwwww#      ",
+      " #wwwwwww#      ",
+      " #www#########  ",
+      " #www#wwwwwww#  ",
+      " #www#wgggggw#  ",
+      " #www#wwwwwww#  ",
+      " #www#wgggggw#  ",
+      " #www#wwwwwww#  ",
+      " #####wgggggw#  ",
+      "     #wwwwwww#  ",
+      "     #wgggggw#  ",
+      "     #wwwwwww#  ",
+      "     #########  ",
+      "                " };
+static const char *const ico_paste[16] = {
+    "                ",
+      "     #####      ",
+      "   ##lllll##    ",
+      "  #ooo###ooo#   ",
+      "  #ooooooooo#   ",
+      "  #oo#########  ",
+      "  #oo#wwwwwww#  ",
+      "  #oo#wgggggw#  ",
+      "  #oo#wwwwwww#  ",
+      "  #oo#wgggggw#  ",
+      "  #oo#wwwwwww#  ",
+      "  #oo#wgggggw#  ",
+      "  #oo#wwwwwww#  ",
+      "  ############  ",
+      "                ",
+      "                " };
+static const char *const ico_cmp[16] = {
+    "                ",
+      "                ",
+      "                ",
+      "                ",
+      "            dd  ",
+      "           ddd  ",
+      "          ddd   ",
+      "  d      ddd    ",
+      "  dd    ddd     ",
+      "  ddd  ddd      ",
+      "   dddddd       ",
+      "    dddd        ",
+      "     dd         ",
+      "                ",
+      "                ",
+      "                " };
+static const char *const ico_make[16] = {
+    "                ",
+      "      bbbb      ",
+      "      bbbb      ",
+      "      bbbb      ",
+      "      bbbb      ",
+      "  bbbbbbbbbbbb  ",
+      "   bbbbbbbbbb   ",
+      "    bbbbbbbb    ",
+      "     bbbbbb     ",
+      "      bbbb      ",
+      "       bb       ",
+      " #            # ",
+      " #            # ",
+      " ############## ",
+      "                ",
+      "                " };
+static const char *const ico_run[16] = {
+    "                ",
+      "                ",
+      "   ##           ",
+      "   #G##         ",
+      "   #GGG##       ",
+      "   #GGGGG##     ",
+      "   #GGGGGGG##   ",
+      "   #GGGGGGGGG#  ",
+      "   #GGGGGGG##   ",
+      "   #GGGGG##     ",
+      "   #GGG##       ",
+      "   #G##         ",
+      "   ##           ",
+      "                ",
+      "                ",
+      "                " };
+typedef struct { const char *label; int cmd; const char *const *icon; int img; } Tool;      /* img: cell of the IDB_TOOLS strip, or -1 to draw the glyph */
 static const Tool tools[] = {
-    { "New", IDM_NEW, ico_new }, { "Open", IDM_OPEN, ico_open }, { "Save", IDM_SAVE, ico_save }, { 0, 0, 0 },
-    { "Cut", IDM_CUT, ico_cut }, { "Copy", IDM_COPY, ico_copy }, { "Paste", IDM_PASTE, ico_paste }, { 0, 0, 0 },
-    { "Cmp", IDM_COMPILE, ico_cmp }, { "Make", IDM_MAKE, ico_make }, { "Run", IDM_RUN, ico_run },
+    { "New", IDM_NEW, ico_new, 0 }, { "Open", IDM_OPEN, ico_open, 1 }, { "Save", IDM_SAVE, ico_save, 2 }, { 0, 0, 0, -1 },
+    { "Cut", IDM_CUT, ico_cut, 6 }, { "Copy", IDM_COPY, ico_copy, 7 }, { "Paste", IDM_PASTE, ico_paste, 8 }, { 0, 0, 0, -1 },
+    { "Cmp", IDM_COMPILE, ico_cmp, -1 }, { "Make", IDM_MAKE, ico_make, -1 }, { "Run", IDM_RUN, ico_run, -1 },
 };
 #define NTOOLS 11
 static int tool_x[NTOOLS + 1];
 static int tool_down = -1;
 
+#define TAW 14                            /* width of a speed bar scroll arrow */
+static int tool_off, tool_lim;            /* first button shown; right edge of the button area */
 static void tool_layout(HDC dc)
 {
-    int i, x = 3;
-    SIZE z;
-    HFONT old = SelectObject(dc, GetStockObject(ANSI_VAR_FONT));
-    for (i = 0; i < NTOOLS; i++) {
+    int i, x = 3, shift;
+    RECT c;
+    (void)dc;
+    for (i = 0; i < NTOOLS; i++) {            /* icons only: every button is the same size */
         tool_x[i] = x;
-        if (!tools[i].label) { x += 8; continue; }
-        GetTextExtentPoint(dc, tools[i].label, (int)strlen(tools[i].label), &z);
-        x += z.cx + 10 + ICW + 2;
+        x += tools[i].label ? ICW + 8 : 8;
     }
     tool_x[NTOOLS] = x;
-    SelectObject(dc, old);
+    GetClientRect(hmain, &c);
+    if (x <= c.right) tool_off = 0;           /* it fits: no arrows */
+    if (tool_off > NTOOLS - 1) tool_off = NTOOLS - 1;
+    shift = tool_x[tool_off] - 3;
+    for (i = 0; i <= NTOOLS; i++) tool_x[i] -= shift;
+    tool_lim = x <= c.right ? c.right : c.right - 2 * TAW;
 }
+static int tool_shown(int i)               /* wholly inside the button area */
+{
+    return i >= tool_off && tool_x[i + 1] - 2 <= tool_lim;
+}
+static int tool_scrolls(void) { RECT c; GetClientRect(hmain, &c); return tool_lim != c.right; }
 static void tool_rect(int i, RECT *r)
 {
     r->left = tool_x[i]; r->right = tool_x[i + 1] - 2; r->top = 2; r->bottom = TOOLH - 3;
+}
+static void tool_arrow_rect(int right, RECT *r)
+{
+    r->left = tool_lim + right * TAW; r->right = r->left + TAW; r->top = 2; r->bottom = TOOLH - 3;
 }
 static void bevel(HDC dc, const RECT *k, int down)
 {
@@ -974,28 +1163,38 @@ static void bevel(HDC dc, const RECT *k, int down)
     FrameRect(dc, &r, fr);
     DeleteObject(face); DeleteObject(hi); DeleteObject(lo); DeleteObject(fr);
 }
+typedef struct { char c; COLORREF rgb; } PalEnt;
+/* COLORREF 0xBBGGRR */
+static const PalEnt pal[] = {
+    { '#', 0x000000 }, { 'w', 0xFFFFFF }, { 'g', 0x808080 }, { 'l', 0xC0C0C0 },
+    { 'y', 0x00FFFF }, { 'o', 0x008080 }, { 'b', 0xFF0000 }, { 'n', 0x800000 },
+    { 'r', 0x0000FF }, { 'G', 0x00FF00 }, { 'd', 0x008000 } };
 static void draw_tool(HDC dc, int i)
 {
     RECT r;
-    HFONT old;
-    if (!tools[i].label) return;
+    if (!tools[i].label || !tool_shown(i)) return;
     tool_rect(i, &r);
     bevel(dc, &r, i == tool_down);
-    old = SelectObject(dc, GetStockObject(ANSI_VAR_FONT));
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, GetSysColor(COLOR_BTNTEXT));
     if (i == tool_down) OffsetRect(&r, 1, 1);
-    if (tools[i].icon) {
-        HBRUSH ink = CreateSolidBrush(GetSysColor(COLOR_BTNTEXT));
-        int y, x, oy = r.top + (r.bottom - r.top - ICW) / 2, ox = r.left + 3;
-        for (y = 0; y < ICW; y++)
-            for (x = 0; x < ICW; x++)
-                if (tools[i].icon[y][x] == '#') { RECT p; p.left = ox + x; p.top = oy + y; p.right = p.left + 1; p.bottom = p.top + 1; FillRect(dc, &p, ink); }
-        DeleteObject(ink);
-        r.left += ICW + 3;
+    if (tools[i].img >= 0) {
+        DrawStripImage(dc, r.left + (r.right - r.left - ICW) / 2, r.top + (r.bottom - r.top - ICW) / 2, IDB_TOOLS, tools[i].img);
+    } else if (tools[i].icon) {
+        static HBRUSH pb[128];
+        int y, x, k, oy = r.top + (r.bottom - r.top - ICW) / 2, ox = r.left + (r.right - r.left - ICW) / 2;
+        for (y = 0; y < ICW; y++)                 /* one fill per run of equal pixels */
+            for (x = 0; x < ICW; x++) {
+                char c = tools[i].icon[y][x];
+                RECT p;
+                int e = x;
+                if (c == ' ') continue;
+                while (e + 1 < ICW && tools[i].icon[y][e + 1] == c) e++;
+                if (!pb[(int)c & 127])
+                    for (k = 0; k < (int)(sizeof pal / sizeof pal[0]); k++) if (pal[k].c == c) pb[(int)c & 127] = CreateSolidBrush(pal[k].rgb);
+                p.left = ox + x; p.top = oy + y; p.right = ox + e + 1; p.bottom = p.top + 1;
+                if (pb[(int)c & 127]) FillRect(dc, &p, pb[(int)c & 127]);
+                x = e;
+            }
     }
-    DrawText(dc, tools[i].label, -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-    SelectObject(dc, old);
 }
 static void relayout(void)
 {
@@ -1014,7 +1213,28 @@ static void paint_main(HDC dc, const RECT *clipr)
         r.top = TOOLH - 1; FillRect(dc, &r, GetStockObject(BLACK_BRUSH));
         tool_layout(dc);
         for (i = 0; i < NTOOLS; i++) draw_tool(dc, i);
-        if (c.right > tool_x[NTOOLS] + 24) DrawIcon(dc, c.right - 20, 5, LoadIcon(0, MAKEINTRESOURCE(IDI_APP)));
+        if (tool_scrolls()) {
+            int k, more = 0;
+            for (i = 0; i < NTOOLS; i++) if (tools[i].label && !tool_shown(i) && i >= tool_off) more = 1;
+            for (k = 0; k < 2; k++) {
+                RECT ar;
+                POINT t[3];
+                HBRUSH ink = CreateSolidBrush((k ? more : tool_off > 0) ? GetSysColor(COLOR_BTNTEXT) : GetSysColor(COLOR_BTNSHADOW));
+                HGDIOBJ ob, op;
+                int cx, cy;
+                tool_arrow_rect(k, &ar);
+                bevel(dc, &ar, 0);
+                cx = (ar.left + ar.right) / 2; cy = (ar.top + ar.bottom) / 2;
+                t[0].y = cy - 4; t[1].y = cy + 4; t[2].y = cy;
+                t[0].x = t[1].x = k ? cx - 2 : cx + 2;
+                t[2].x = k ? cx + 3 : cx - 3;
+                ob = SelectObject(dc, ink); op = SelectObject(dc, GetStockObject(NULL_PEN));
+                Polygon(dc, t, 3);
+                SelectObject(dc, op); SelectObject(dc, ob);
+                DeleteObject(ink);
+            }
+        }
+        if (c.right > tool_x[NTOOLS] + 24 && tool_lim == c.right) DrawIcon(dc, c.right - 20, 5, LoadIcon(0, MAKEINTRESOURCE(IDI_APP)));
     }
     r.left = 0; r.right = c.right; r.bottom = c.bottom; r.top = c.bottom - STATH;
     if (IntersectRect(&u, &r, clipr)) {
@@ -1094,7 +1314,7 @@ static void command(int id)
     case IDM_RESIZE: TileCommand(TILE_RESIZE); break;
     case IDM_KEYBD: TileCommand(TILE_KEYBOARD); break;
     case IDM_ABOUT:
-        MessageBox(hmain, APPNAME " 0.3.1\nC, C++ and Java editor on the Neptune GDI.\nJava: SH4JC + JAVA.EXE (Java 1.3-1.7 source).", "About " APPNAME, MB_OK);
+        MessageBox(hmain, APPNAME " 0.3.2\nC, C++ and Java editor on the Neptune GDI.\nJava: SH4JC + JAVA.EXE (Java 1.3-1.7 source).", "About " APPNAME, MB_OK);
         break;
     }
     refresh_status();
@@ -1105,6 +1325,7 @@ static LRESULT FAR PASCAL MainProc(HWND h, UINT msg, WPARAM w, LPARAM l)
     switch (msg) {
     case WM_SIZE:
         if (hed) relayout();
+        if (hmsg) { int mx, my, mw, mh; msg_place(&mx, &my, &mw, &mh); MoveWindow(hmsg, mx, my, mw, mh, TRUE); }
         InvalidateRect(h, 0, TRUE);
         return 0;
     case WM_SETFOCUS: if (hed) SetFocus(hed); return 0;
@@ -1121,10 +1342,26 @@ static LRESULT FAR PASCAL MainProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         RECT r;
         int i;
         p.x = (short)LOWORD(l); p.y = (short)HIWORD(l);
+        tool_layout(0);
+        if (tool_scrolls()) {
+            int k;
+            for (k = 0; k < 2; k++) {
+                tool_arrow_rect(k, &r);
+                if (PtInRect(&r, p)) {
+                    int j, more = 0;
+                    for (j = 0; j < NTOOLS; j++) if (tools[j].label && !tool_shown(j) && j >= tool_off) more = 1;
+                    if (k == 0 && tool_off > 0) tool_off--;
+                    else if (k == 1 && more) tool_off++;
+                    r.left = 0; r.right = 4000; r.top = 0; r.bottom = TOOLH;
+                    InvalidateRect(h, &r, FALSE);
+                    return 0;
+                }
+            }
+        }
         for (i = 0; i < NTOOLS; i++) {
-            if (!tools[i].label) continue;
+            if (!tools[i].label || !tool_shown(i)) continue;
             tool_rect(i, &r);
-            if (PtInRect(&r, p)) { tool_down = i; InvalidateRect(h, &r, FALSE); SetCapture(h); return 0; }
+            if (PtInRect(&r, p)) { tool_down = i; set_status(tools[i].label); InvalidateRect(h, &r, FALSE); SetCapture(h); return 0; }
         }
         return 0;
     }

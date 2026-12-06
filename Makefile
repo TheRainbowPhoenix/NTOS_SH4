@@ -22,7 +22,7 @@ LINKPE   = $(LD) -EB --emit-relocs -z noexecstack --no-warn-rwx-segments -T conf
 ULINKPE  = $(LD) -EB --emit-relocs -z noexecstack --no-warn-rwx-segments -z max-page-size=4096 -T config/user.ld
 PE       = $(PYTHON) tools/elf2ntx.py
 
-DRIVERS  = hostfs ramfs condrv null lcd serial keypad touch osk flash fugue accel win32k
+DRIVERS  = hostfs ramfs condrv null lcd serial keypad touch osk flash fugue accel win32k net
 KSRC     = ntoskrnl/init/init.c ntoskrnl/ke/sched.c ntoskrnl/ke/syscall.c ntoskrnl/ke/bugcheck.c \
            ntoskrnl/mm/pfn.c ntoskrnl/mm/virtual.c ntoskrnl/mm/pager.c ntoskrnl/ex/pool.c ntoskrnl/ex/event.c \
            ntoskrnl/ob/ob.c ntoskrnl/io/io.c ntoskrnl/ldr/ldr.c ntoskrnl/ps/ps.c ntoskrnl/cm/cm.c \
@@ -171,9 +171,22 @@ XFILES = $(patsubst %,$(B)/exword/%.exe,$(NTOSTESTS) $(OWNTESTS))
 $(XFILES): $(B)/exword/%.exe: $(B)/pe/tests/%.exe
 	@mkdir -p $(@D)
 	cp $< $@
-$(B)/exword/NEPTUNE.IMG: $(PEFILES) $(TESTEXES) $(B)/pe/testdll.dll $(APPEXES) config/SYSTEM config/readme.txt tools/mkimage.py
+# The C toolchain on the EX-word (A8500/D6600, 3 MiB arena): the console tools without the GUI libraries, the Java
+# tools and the examples that need them.  XTOOLS=0 leaves it out (the 1 MiB image of the first releases).
+XTOOLS ?= 1
+XTC = $(B)/exword/tc
+$(XTC).stamp: $(B)/tc.stamp
+	rm -rf $(XTC) && mkdir -p $(XTC)/BIN $(XTC)/LIB $(XTC)/INCLUDE $(XTC)/EXAMPLES
+	for f in CC SH4CC SH4CPP SHLINK ASMSH TC NET ECHO; do cp $(TCDIR)/BIN/$$f.EXE $(XTC)/BIN/; done
+	cp $(TCDIR)/INCLUDE/* $(XTC)/INCLUDE/ 2>/dev/null || true
+	for f in $(TCDIR)/LIB/*; do case `basename $$f` in user32*|gdi32*|ctl*|menu*|res*|filedlg*|w32call*|crt_win*) ;; *) cp $$f $(XTC)/LIB/;; esac; done
+	cp $(TCDIR)/EXAMPLES/*.C $(TCDIR)/EXAMPLES/README.TXT $(XTC)/EXAMPLES/
+	rm -f $(XTC)/EXAMPLES/WINDOWS.C $(XTC)/EXAMPLES/MENU.C
+	cp -r $(TCDIR)/EXAMPLES/borland $(TCDIR)/EXAMPLES/CPP $(XTC)/EXAMPLES/ && rm -rf $(XTC)/EXAMPLES/borland/WHELLO
+	touch $@
+$(B)/exword/NEPTUNE.IMG: $(PEFILES) $(TESTEXES) $(B)/pe/testdll.dll $(APPEXES) config/SYSTEM config/readme.txt tools/mkimage.py $(if $(filter 1,$(XTOOLS)),$(XTC).stamp)
 	@mkdir -p $(@D)
-	$(PYTHON) tools/mkimage.py $@ $(XIMAGEMAP)
+	$(PYTHON) tools/mkimage.py $@ $(XIMAGEMAP) $(if $(filter 1,$(XTOOLS)),--tree '\TC=$(XTC)')
 	$(PYTHON) tools/check_drivers.py $@ config/SYSTEM exword,a8500 exword,d6600
 $(B)/sh/image_exword.o: boot/ntldr/image.S $(B)/exword/NEPTUNE.IMG
 	@mkdir -p $(@D)
@@ -184,7 +197,7 @@ $(B)/sh/image_exword.o: boot/ntldr/image.S $(B)/exword/NEPTUNE.IMG
 # (the EX-word image stays lean).  TOOLCHAIN=0 leaves it out.
 TOOLCHAIN ?= 1
 TCDIR = sh4cc/build/tc
-$(B)/tc.stamp: $(wildcard sh4cc/*.c sh4cc/src/*.c sh4cc/src/*.h sh4cc/rt/* sh4cc/asm/*.c sh4cc/neptune/*.c sh4cc/neptune/*.py sh4cc/neptune/tc/* sh4cc/neptune/include/* sh4cc/neptune/examples/* sh4cc/neptune/examples/borland/* lib/w32/* apps/winhello/* apps/tc32/* apps/progman/* sdk/include/windows.h sdk/include/winconst.h sdk/include/w32k.h) sh4cc/Makefile
+$(B)/tc.stamp: $(wildcard sh4cc/*.c sh4cc/src/*.c sh4cc/src/*.h sh4cc/rt/* sh4cc/asm/*.c sh4cc/neptune/*.c sh4cc/neptune/*.py sh4cc/neptune/tc/* sh4cc/neptune/include/* sh4cc/neptune/examples/* sh4cc/neptune/examples/borland/* lib/w32/* apps/winhello/* apps/tc32/* apps/conhost/* apps/guidemo/* apps/jb32/* apps/progman/* apps/notepad/* apps/paint/* apps/taskman/* apps/winver/* apps/logon/* sdk/res/* apps/tc32/tools.bmp sh4cc/java/vm/* sh4cc/java/jc/* sh4cc/java/tests2/* sh4cc/java/mkpak.py $(wildcard sh4cc/java/lib/src/java/*/*.java sh4cc/java/lib/src/java/*/*/*.java sh4cc/java/lib/src/java/*/*/*/*.java) sdk/include/windows.h sdk/include/winconst.h sdk/include/w32k.h) sh4cc/Makefile
 	$(MAKE) -C sh4cc neptune-tools
 	@mkdir -p $(@D) && touch $@
 $(B)/NEPTUNE.IMG: $(PEFILES) $(TESTEXES) $(B)/pe/testdll.dll $(APPEXES) config/SYSTEM config/readme.txt tools/mkimage.py $(if $(filter 1,$(TOOLCHAIN)),$(B)/tc.stamp)
@@ -247,6 +260,11 @@ $(B)/test-%.elf:
 	$(LD) -EB -z noexecstack --no-warn-rwx-segments -T boot/ntldr/stage.ld --defsym LOAD=0x8C800000 --defsym LIMIT=0x8D000000 -o $@ $(filter %.o,$^)
 $(B)/test-%.bin: $(B)/test-%.elf
 	$(OBJCOPY) -O binary $< $@
+# ExQlem: the same loader, real EX-word hardware, the image the A8500 gets
+$(B)/exq.elf: $(call obj,$(X)/stage1.c tests/loader/run_exq.c) $(TESTSTAGE) $(B)/sh/image_exword.o boot/ntldr/stage.ld
+	$(LD) -EB -z noexecstack --no-warn-rwx-segments -T boot/ntldr/stage.ld --defsym LOAD=0x8CB00000 --defsym LIMIT=0x8D000000 -o $@ $(filter %.o,$^)
+$(B)/exqfull.elf: $(call obj,$(X)/stage1.c tests/loader/run_exqfull.c) $(TESTSTAGE) $(B)/sh/image.o boot/ntldr/stage.ld
+	$(LD) -EB -z noexecstack --no-warn-rwx-segments -T boot/ntldr/stage.ld --defsym LOAD=0x8C100000 --defsym LIMIT=0x8C700000 -o $@ $(filter %.o,$^)
 loader-tests: $(B)/test-hh3.bin $(B)/test-exword.bin
 $(B)/qemu.bin: $(B)/qemu.elf
 	$(OBJCOPY) -O binary $< $@
@@ -270,6 +288,8 @@ test: tests/hostfs_test.c host/gate.c sdk/include/hostfs.h
 	@mkdir -p $(B)
 	cc -Wall -Wextra -Werror -fsanitize=address,undefined -g -idirafter sdk/include -o $(B)/hostfs_test tests/hostfs_test.c host/gate.c
 	$(B)/hostfs_test
+	cc -Wall -Wextra -Werror -Wno-unused-function -fsanitize=address,undefined -g -o $(B)/net_test tests/net_test.c
+	$(B)/net_test
 	python3 tools/mkfugue.py -o $(B)/fugue.img "a.txt=tests/data/a.txt" "Long File Name.txt=tests/data/a.txt" "Neptune/readme.txt=tests/data/a.txt" "big.bin=tests/data/big.bin" >/dev/null
 	cc -Wall -Wextra -Werror -Wno-missing-field-initializers -fsanitize=address,undefined -g -idirafter sdk/include -o $(B)/fugue_test tests/fugue_test.c
 	$(B)/fugue_test $(B)/fugue.img tests/data/big.bin

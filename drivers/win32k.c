@@ -42,6 +42,8 @@ static void w32_thread_exit(ULONG tid)
         user_service(W32_DestroyWindow, args, &handled);
         any = 1;
     }
+    for (int k = 0; k < MAX_CLS; k++) if (classes[k].used && classes[k].tid == tid) classes[k].used = 0;   /* its window procedure is gone */
+    gdi_release_thread(tid);
     for (int k = 0; k < MAX_TIMER; k++) if (timers[k].used && timers[k].tid == tid) timers[k].used = 0;
     for (int k = 0; k < MAX_Q; k++) if (queues[k].used && queues[k].tid == tid) queues[k].used = 0;
     if (any) { w32_release_screen(); flush_dirty(); }

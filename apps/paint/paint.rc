@@ -1,0 +1,21 @@
+#include "paint.h"
+
+IDR_MAIN MENU BEGIN
+    POPUP "&File" BEGIN
+        MENUITEM "&New", IDM_NEW
+        MENUITEM "&Open...", IDM_OPEN
+        MENUITEM "&Save", IDM_SAVE
+        MENUITEM "Save &As...", IDM_SAVEAS
+        MENUITEM SEPARATOR
+        MENUITEM "E&xit", IDM_EXIT
+    END
+    POPUP "&Edit" BEGIN
+        MENUITEM "&Undo", IDM_UNDO
+        MENUITEM "&Clear Image", IDM_CLEAR
+    END
+    POPUP "&Help" BEGIN
+        MENUITEM "&About Paint", IDM_ABOUT
+    END
+END
+
+IDI_APP ICON "paint.ico"

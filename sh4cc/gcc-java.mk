@@ -13,7 +13,7 @@ OLMSRC    = e_acos e_acosh e_asin e_atan2 e_atanh e_cosh e_exp e_fmod e_hypot e_
 OLMFLAGS  = -std=gnu99 -I$(JRT)/openlibm/include -I$(JRT)/openlibm/src -I$(JRT)/openlibm/bsdsrc -DASSEMBLER -D__BSD_VISIBLE '-D__weak_reference(sym,alias)=__asm__(".weak " \#alias); __asm__(".equ " \#alias ", " \#sym)'
 CRTSRC    = $(notdir $(wildcard $(JRT)/crt/*.c))
 RTOBJ     = $(addprefix $(GJ)/,crt_nt.o libc_str.o libc_io.o libc_fmt.o jrt_fmt.o jrt_misc.o jrt_sys.o sh_math.o) $(GJ)/libm.a $(GJ)/libcrt.a
-JVMDEF    = -DSH4JVM_DEFLIB='"\\TC\\JAVA\\LIB"'
+JVMDEF    = -DSH4JVM_DEFLIB='"\\TC\\JAVA\\RT.PAK"'
 
 $(GJ)/.dir:
 	mkdir -p $(GJ)/olm $(GJ)/crt $(GJ)/jc && touch $@
@@ -42,11 +42,11 @@ $(GJ)/jrt_sys.o: $(GJ)/jrt_sys.S
 	$(XCC) -mb -m4a-nofpu -c $< -o $@
 $(GJ)/sh_math.o: ../lib/sh_math.S $(GJ)/.dir
 	$(XCC) -mb -m4a-nofpu -c $< -o $@
-$(GJ)/vm.o: java/vm/*.c java/vm/jvm.h $(GJ)/.dir
+$(GJ)/vm.o: gcc-java.mk java/vm/*.c java/vm/jvm.h $(GJ)/.dir
 	$(XCC) $(XFLAGS) -Ijava/vm -DSH4JVM_SINGLE $(JVMDEF) -c java/vm/sh4jvm.c -o $@
-$(GJ)/vm_nm.o: java/vm/*.c java/vm/jvm.h $(GJ)/.dir
+$(GJ)/vm_nm.o: gcc-java.mk java/vm/*.c java/vm/jvm.h $(GJ)/.dir
 	$(XCC) $(XFLAGS) -Ijava/vm -DSH4JVM_SINGLE -DSH4JVM_NOMAIN $(JVMDEF) -c java/vm/sh4jvm.c -o $@
-$(GJ)/jc/%.o: java/jc/%.c java/jc/jc.h java/jc/jc2.h java/vm/jvm.h $(GJ)/.dir
+$(GJ)/jc/%.o: java/jc/%.c java/jc/jc.h java/jc/jc2.h java/vm/jvm.h $(GJ)/.dir gcc-java.mk
 	$(XCC) $(XFLAGS) -Ijava/vm -Ijava/jc $(JVMDEF) -c $< -o $@
 $(GJ)/JAVA.EXE: $(GJ)/vm.o $(RTOBJ) ../tools/elf2ntx.py
 	$(XLD) $(XLDF) -o $(GJ)/java.elf $(GJ)/vm.o $(RTOBJ)

@@ -9,11 +9,12 @@
 #include <ntdef.h>
 
 #define MI_BASE   0x08000000u
-#define MI_PAGES  1024u
+#define MI_PAGES  2048u
 #define MI_LIMIT  (MI_BASE + MI_PAGES * PAGE_SIZE)
 
 #define PTE_RESERVED  0x80000000u
 #define PTE_COMMITTED 0x40000000u
+#define PTE_DEMAND    0x20000000u   /* reserved, not committed: a first touch commits a zeroed read-write page (image .bss) */
 #define PTE_PHYSICAL  0x1FFFF000u
 #define PTE_RW        0x0000017Cu
 #define PTE_RO        0x0000015Cu
@@ -23,5 +24,6 @@ extern ULONG MiPte[MI_PAGES];
 
 void MiInitializePager(void);
 void MiFlushTlb(void);
+int MiCommitDemand(ULONG index);          /* virtual.c: commit one zero page of a demand range; 0 when memory is short */
 int MiRefill(ULONG address);              /* 1: mapping loaded, retry */
 void MiTlbStatistics(ULONG *refills);

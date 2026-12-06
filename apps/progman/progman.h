@@ -2,6 +2,7 @@
 #define IDD_RUN    2
 #define IDM_RUN    100
 #define IDM_EXIT   101
+#define IDM_LOGOFF 102
 #define IDM_SWAP   110
 #define IDM_RESIZE 111
 #define IDM_KEYBD  120

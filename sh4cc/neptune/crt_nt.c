@@ -494,7 +494,16 @@ static void to_wide(const char *s, unsigned short *w, int cap)
         w[n] = (unsigned char)s[n];
     w[n] = 0;
 }
-int sys_spawn(const char *path, const char *command_line, int wait)
+int sys_spawn_status;          /* the NTSTATUS of the last failed sys_spawn (what a program that cannot start can tell the user) */
+int sys_free_kib(void)         /* free physical memory in KiB, or -1 */
+{
+    int info[16];
+    int length = 0;
+    memset(info, 0, sizeof(info));
+    if (!ok(NtQuerySystemInformation(0, info, sizeof(info), &length))) return -1;
+    return (int)((unsigned)info[2] * (unsigned)info[0] / 1024u);      /* FreePages * PageSize */
+}
+static int spawn_common(const char *path, const char *command_line, int *pprocess, int *pthread, int *ppid)
 {
     static unsigned short image_text[200];
     static unsigned short command_text[200];
@@ -505,11 +514,6 @@ int sys_spawn(const char *path, const char *command_line, int wait)
     struct process_parameters parameters;
     char full[200];
     char text[210];
-    int process = 0;
-    int thread = 0;
-    int pid = 0;
-    int info[3];
-    int length;
     normalize(path, full, sizeof(full));
     strcpy(text, "\\??\\");
     strcat(text, full);
@@ -532,7 +536,13 @@ int sys_spawn(const char *path, const char *command_line, int wait)
     parameters.image = &image;
     parameters.command = &command;
     parameters.directory = &directory;
-    if (!ok(NtCreateUserProcess(&process, &thread, &parameters, &pid)))
+    sys_spawn_status = NtCreateUserProcess(pprocess, pthread, &parameters, ppid);
+    return ok(sys_spawn_status);
+}
+int sys_spawn(const char *path, const char *command_line, int wait)
+{
+    int process = 0, thread = 0, pid = 0, info[3], length;
+    if (!spawn_common(path, command_line, &process, &thread, &pid))
         return -1;
     NtResumeThread(thread, 0);
     if (!wait) {
@@ -546,6 +556,60 @@ int sys_spawn(const char *path, const char *command_line, int wait)
     NtClose(thread);
     NtClose(process);
     return info[0];
+}
+/* a process that runs while the caller goes on: the handle comes back and stays open until sys_proc_close */
+int sys_spawn_h(const char *path, const char *command_line)
+{
+    int process = 0, thread = 0, pid = 0;
+    if (!spawn_common(path, command_line, &process, &thread, &pid))
+        return -1;
+    NtResumeThread(thread, 0);
+    NtClose(thread);
+    return process;
+}
+/* the exit code of a process started by sys_spawn_h; with wait == 0 and the process still running: -2000000 */
+int sys_proc_exit(int handle, int wait)
+{
+    int info[3], length, st;
+    int zero[2];
+    zero[0] = 0; zero[1] = 0;
+    st = NtWaitForSingleObject(handle, 0, wait ? 0 : zero);
+    if (!wait && st != 0)
+        return -2000000;
+    info[0] = 0;
+    NtQueryInformationProcess(handle, 0, info, sizeof(info), &length);
+    return info[0];
+}
+void sys_proc_kill(int handle) { NtTerminateProcess(handle, 1); }
+void sys_proc_close(int handle) { NtClose(handle); }
+/* ---- the network driver (\??\NET): one ioctl per call, see NET_CALL in sdk/include/neptuneio.h ---- */
+static int net_handle;
+int sys_net_call(void *call, int size)
+{
+    unsigned short wide[16];
+    struct unicode name;
+    struct attributes oa;
+    struct iosb io;
+    const char *text = "\\??\\NET";
+    int i;
+    if (!net_handle) {
+        for (i = 0; text[i]; i++)
+            wide[i] = text[i];
+        wide[i] = 0;
+        name.length = i * 2;
+        name.maximum = i * 2 + 2;
+        name.buffer = wide;
+        oa.length = sizeof(oa);
+        oa.root = 0;
+        oa.name = &name;
+        oa.flags = OBJ_CI;
+        oa.security = oa.quality = 0;
+        if (!ok(NtOpenFile(&net_handle, GENERIC_RW, &oa, &io, 0, 0))) {
+            net_handle = 0;
+            return -1;
+        }
+    }
+    return ok(NtDeviceIoControlFile(net_handle, 0, 0, 0, &io, 0x00070001, call, size, call, size)) ? 0 : -1;
 }
 int wcs_length(unsigned short *w)
 {

@@ -59,6 +59,9 @@ NTSTATUS PsCreateProcess(const char *imagePath, const char *commandLine, const c
         return st;
     }
     p->ParentId = PsGetCurrentProcess()->ProcessId;
+    ULONG stack_pages = LdrStackReserve / PAGE_SIZE;
+    if (stack_pages < 12) stack_pages = 12;
+    if (stack_pages > 64) stack_pages = 64;
     PEB_LITE *peb = 0;
     SIZE_T size = sizeof(*peb);
     peb = MmAllocatePages((ULONG)(PAGE_ALIGN_UP(size) / PAGE_SIZE));
@@ -70,7 +73,7 @@ NTSTATUS PsCreateProcess(const char *imagePath, const char *commandLine, const c
         rtl_ansi_to_wide(peb->ImagePath, ARRAYSIZE(peb->ImagePath), imagePath);
         rtl_ansi_to_wide(peb->CommandLine, ARRAYSIZE(peb->CommandLine), commandLine);
         rtl_ansi_to_wide(peb->CurrentDirectory, ARRAYSIZE(peb->CurrentDirectory), currentDir);
-        t = KiCreateThread(p, thread_startup, (void *)entry, peb, 4);
+        t = KiCreateThread(p, thread_startup, (void *)entry, peb, stack_pages);
     }
     if (!t) {
         if (peb) MmFreePages(peb, (ULONG)(PAGE_ALIGN_UP(size) / PAGE_SIZE));

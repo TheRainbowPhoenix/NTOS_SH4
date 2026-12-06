@@ -1,5 +1,5 @@
 /* EX-word stage1. The firmware stays resident and keeps owning storage:
- *   - Neptune lives entirely in the 1 MiB arena the .d01 checked;
+ *   - Neptune lives entirely in the arena the .d01 checked (1 MiB, or 3 MiB on the A8500 and D6600);
  *   - the firmware's MMU entries are saved, replaced by Neptune's, and put
  *     back around every file call and on exit (host/world.c);
  *   - drive H: is the add-in's own folder, flat: no subfolders. */
@@ -120,11 +120,12 @@ static int read_image(const char *folder, char *path, UCHAR *bounce, UCHAR *buff
     return size > 0 && done == size ? size : -1;
 }
 
-/* how large NEPTUNE.IMG may be: 384 KiB in a 1 MiB arena (A8500), 1 MiB once the arena is 3 MiB (D6600) */
+/* how large NEPTUNE.IMG may be: 384 KiB in a 1 MiB arena, 1.25 MiB once the arena is 3 MiB (A8500 and D6600) */
 static ULONG image_room(const EXWORD_ARGS *a)
 {
     ULONG arena = a->ArenaEnd - a->ArenaStart;
-    if (arena >= 0x300000u) return 0x100000u;
+    if (arena >= 0x800000u) return 0x500000u;       /* ExQlem test builds: the whole development image */
+    if (arena >= 0x300000u) return 0x140000u;
     if (arena >= 0x200000u) return 0xA0000u;
     return 0x60000u;
 }

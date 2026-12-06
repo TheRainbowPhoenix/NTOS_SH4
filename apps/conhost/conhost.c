@@ -64,8 +64,17 @@ static void paint_row(HDC dc, int y)
     while (x < cols) {
         int a = row[x] >> 8, n = 0;
         while (x + n < cols && (row[x + n] >> 8) == a) { text[n] = (char)(row[x + n] & 0xFF); if (!text[n]) text[n] = ' '; n++; }
+        {   /* the cell background is painted by the program: text output skips blanks, and a cell nobody paints keeps whatever
+             * was on the screen before (the desktop, another window) */
+            static HBRUSH bg[16];
+            RECT cell;
+            int b = (a >> 4) & 15;
+            if (!bg[b]) bg[b] = CreateSolidBrush(dos[b]);
+            cell.left = x * CW; cell.right = (x + n) * CW; cell.top = y * CH; cell.bottom = (y + 1) * CH;
+            FillRect(dc, &cell, bg[b]);
+        }
+        SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, dos[a & 15]);
-        SetBkColor(dc, dos[a >> 4]);
         ExtTextOut(dc, x * CW, y * CH, 0, 0, text, n, dx);
         x += n;
     }
@@ -119,9 +128,35 @@ static LRESULT FAR PASCAL ConProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         int y;
         HDC dc = BeginPaint(h, &ps);
         SetBkMode(dc, OPAQUE);
+        SelectObject(dc, GetStockObject(ANSI_FIXED_FONT));      /* the 8 x 12 cell font: the default (System) font is taller than a row */
         for (y = 0; y < rows; y++) if (y * CH < ps.rcPaint.bottom && (y + 1) * CH > ps.rcPaint.top) paint_row(dc, y);
+        {   /* the client area beyond the character grid (the window can be larger than the console it was made for) */
+            RECT c, e;
+            GetClientRect(h, &c);
+            if (c.right > cols * CW) { e = c; e.left = cols * CW; FillRect(dc, &e, GetStockObject(BLACK_BRUSH)); }
+            if (c.bottom > rows * CH) { e = c; e.top = rows * CH; e.right = cols * CW; FillRect(dc, &e, GetStockObject(BLACK_BRUSH)); }
+        }
         paint_cursor(dc);
         EndPaint(h, &ps);
+        return 0;
+    }
+    case WM_SIZE: {                     /* tiling or dragging the frame: the character grid follows the window */
+        RECT c;
+        int nc, nr;
+        if (!cols) return 0;            /* not created yet */
+        GetClientRect(h, &c);
+        nc = c.right / CW; nr = c.bottom / CH;
+        if (nc < 20) nc = 20;
+        if (nc > 100) nc = 100;
+        if (nr < 6) nr = 6;
+        if (nr > 60) nr = 60;
+        while (nc * nr > MAXCELLS) nr--;
+        if (nc != cols || nr != rows) {
+            CONSOLE_HOST_SIZE z;
+            z.Columns = nc; z.Rows = nr;
+            if (ioctl(IOCTL_CONSOLE_HOST_RESIZE, &z, sizeof z, 0, 0)) { cols = nc; rows = nr; version = 0; poll(); }
+        }
+        InvalidateRect(h, 0, TRUE);
         return 0;
     }
     case WM_KEYDOWN:
@@ -154,7 +189,7 @@ static LRESULT FAR PASCAL ConProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         case IDM_SWAP: TileCommand(TILE_SWAP); break;
         case IDM_RESIZE: TileCommand(TILE_RESIZE); break;
         case IDM_KEYBD: TileCommand(TILE_KEYBOARD); break;
-        case IDM_ABOUT: MessageBox(h, "Neptune console window 0.3.1", "Console", MB_OK); break;
+        case IDM_ABOUT: MessageBox(h, "Neptune console window 0.3.2", "Console", MB_OK); break;
         }
         return 0;
     case WM_DESTROY:

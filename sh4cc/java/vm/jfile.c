@@ -99,6 +99,9 @@ static int j_path(JVM *vm, int s, char *buf, int cap)
     if (!OBJ(s)) { vm_throw(vm, "java/lang/NullPointerException", 0); return 0; }
     k = vm_string_utf8(vm, s, buf, cap - 1);
     buf[k] = 0;
+#ifdef J_POSIX
+    { int i; for (i = 0; i < k; i++) if (buf[i] == '\\') buf[i] = '/'; }   /* Path uses DOS separators */
+#endif
     return 1;
 }
 static void n_jvm_open(JVM *vm, int *a)           /* open(String, int mode 0 read, 1 write, 2 append) -> fd or -1 */
@@ -268,6 +271,7 @@ static void n_jvm_cwd(JVM *vm, int *a)
 #endif
     a[0] = vm_new_string(vm, b);
 }
+static NativeFn lookup4(const char *cls, const char *name, const char *desc);
 NativeFn vm_lookup_native(const char *cls, const char *name, const char *desc)
 {
     if (!strcmp(cls, "java/lang/Jvm")) {
@@ -285,5 +289,5 @@ NativeFn vm_lookup_native(const char *cls, const char *name, const char *desc)
         if (!strcmp(name, "list")) return n_jvm_list;
         if (!strcmp(name, "cwd")) return n_jvm_cwd;
     }
-    return 0;
+    return lookup4(cls, name, desc);
 }

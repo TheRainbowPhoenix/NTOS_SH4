@@ -151,22 +151,32 @@ static void n_cls_tostring(JVM *vm, int *a)
     char n[300], b[320];
     JClass *c = mirror_class(vm, a[0]);
     class_name_dots(c, n);
-    sprintf(b, "%s %s", (c->flags & ACC_INTERFACE) ? "interface" : "class", n);
+    if (!c->super && !c->data && (c->flags & ACC_ABSTRACT) && c->etype && c->name[0] != '[') strcpy(b, n);
+    else sprintf(b, "%s %s", (c->flags & ACC_INTERFACE) ? "interface" : "class", n);
     ret_str(vm, a, b);
 }
 static void n_cls_simplename(JVM *vm, int *a)
 {
-    char n[300];
+    char n[300], out[320];
     char *p;
+    int dims = 0, i;
     JClass *c = mirror_class(vm, a[0]);
     class_name_dots(c, n);
+    if (c->name[0] == '[') {
+        const char *q = c->name;
+        while (*q == '[') { dims++; q++; }
+        if (*q == 'L') { strncpy(n, q + 1, sizeof n - 1); n[sizeof n - 1] = 0; n[strlen(n) - 1] = 0; for (i = 0; n[i]; i++) if (n[i] == '/') n[i] = '.'; }
+        else { static const char *pn[] = { "B", "byte", "C", "char", "D", "double", "F", "float", "I", "int", "J", "long", "S", "short", "Z", "boolean", 0 }; n[0] = 0; for (i = 0; pn[i]; i += 2) if (pn[i][0] == *q) strcpy(n, pn[i + 1]); }
+    }
     p = strrchr(n, '.');
     p = p ? p + 1 : n;
     {
         char *d = strrchr(p, '$');
         if (d) p = d + 1;
     }
-    ret_str(vm, a, p);
+    strcpy(out, p);
+    while (dims--) strcat(out, "[]");
+    ret_str(vm, a, out);
 }
 static void n_cls_assert(JVM *vm, int *a) { a[0] = 0; }
 static void n_cls_isinterface(JVM *vm, int *a) { a[0] = (mirror_class(vm, a[0])->flags & ACC_INTERFACE) != 0; }
@@ -1483,6 +1493,7 @@ static void n_thr_false(JVM *vm, int *a) { a[0] = 0; }
 /* ---------------------------------------------------------------- the tables */
 #include "jfile.c"
 #include "jlib3.c"
+#include "jlib4.c"
 #define CD(n, s, i, e, r, f, st) { n, s, i, e, r, f, st }
 static const ClsDef clsdefs[] = {
     CD("java/lang/Object", 0, 0, 0, "", ACC_PUBLIC, 0),
@@ -1497,14 +1508,15 @@ static const ClsDef clsdefs[] = {
     CD("java/lang/StringBuilder", "java/lang/Object", "java/lang/CharSequence,java/io/Serializable", 2, "10", ACC_PUBLIC | ACC_FINAL, 0),
     CD("java/lang/StringBuffer", "java/lang/Object", "java/lang/CharSequence,java/io/Serializable", 2, "10", ACC_PUBLIC | ACC_FINAL, 0),
     CD("java/lang/Number", "java/lang/Object", "java/io/Serializable", 0, "", ACC_PUBLIC | ACC_ABSTRACT, 0),
-    CD("java/lang/Integer", "java/lang/Number", "java/lang/Comparable", 1, "0", ACC_PUBLIC | ACC_FINAL, "MAX_VALUE:I,MIN_VALUE:I"),
-    CD("java/lang/Long", "java/lang/Number", "java/lang/Comparable", 2, "00", ACC_PUBLIC | ACC_FINAL, "MAX_VALUE:J,MIN_VALUE:J"),
-    CD("java/lang/Short", "java/lang/Number", "java/lang/Comparable", 1, "0", ACC_PUBLIC | ACC_FINAL, "MAX_VALUE:S,MIN_VALUE:S"),
-    CD("java/lang/Byte", "java/lang/Number", "java/lang/Comparable", 1, "0", ACC_PUBLIC | ACC_FINAL, "MAX_VALUE:B,MIN_VALUE:B"),
-    CD("java/lang/Float", "java/lang/Number", "java/lang/Comparable", 1, "0", ACC_PUBLIC | ACC_FINAL, "MAX_VALUE:F,MIN_VALUE:F,NaN:F,POSITIVE_INFINITY:F,NEGATIVE_INFINITY:F"),
-    CD("java/lang/Double", "java/lang/Number", "java/lang/Comparable", 2, "00", ACC_PUBLIC | ACC_FINAL, "MAX_VALUE:D,MIN_VALUE:D,NaN:D,POSITIVE_INFINITY:D,NEGATIVE_INFINITY:D"),
-    CD("java/lang/Character", "java/lang/Object", "java/lang/Comparable,java/io/Serializable", 1, "0", ACC_PUBLIC | ACC_FINAL, "MAX_VALUE:C,MIN_VALUE:C"),
-    CD("java/lang/Boolean", "java/lang/Object", "java/lang/Comparable,java/io/Serializable", 1, "0", ACC_PUBLIC | ACC_FINAL, "TRUE:Ljava/lang/Boolean;,FALSE:Ljava/lang/Boolean;"),
+    CD("java/lang/Integer", "java/lang/Number", "java/lang/Comparable", 1, "0", ACC_PUBLIC | ACC_FINAL, "MAX_VALUE:I,MIN_VALUE:I,TYPE:Ljava/lang/Class;"),
+    CD("java/lang/Long", "java/lang/Number", "java/lang/Comparable", 2, "00", ACC_PUBLIC | ACC_FINAL, "MAX_VALUE:J,MIN_VALUE:J,TYPE:Ljava/lang/Class;"),
+    CD("java/lang/Short", "java/lang/Number", "java/lang/Comparable", 1, "0", ACC_PUBLIC | ACC_FINAL, "MAX_VALUE:S,MIN_VALUE:S,TYPE:Ljava/lang/Class;"),
+    CD("java/lang/Byte", "java/lang/Number", "java/lang/Comparable", 1, "0", ACC_PUBLIC | ACC_FINAL, "MAX_VALUE:B,MIN_VALUE:B,TYPE:Ljava/lang/Class;"),
+    CD("java/lang/Float", "java/lang/Number", "java/lang/Comparable", 1, "0", ACC_PUBLIC | ACC_FINAL, "MAX_VALUE:F,MIN_VALUE:F,NaN:F,POSITIVE_INFINITY:F,NEGATIVE_INFINITY:F,TYPE:Ljava/lang/Class;"),
+    CD("java/lang/Double", "java/lang/Number", "java/lang/Comparable", 2, "00", ACC_PUBLIC | ACC_FINAL, "MAX_VALUE:D,MIN_VALUE:D,NaN:D,POSITIVE_INFINITY:D,NEGATIVE_INFINITY:D,TYPE:Ljava/lang/Class;"),
+    CD("java/lang/Character", "java/lang/Object", "java/lang/Comparable,java/io/Serializable", 1, "0", ACC_PUBLIC | ACC_FINAL, "MAX_VALUE:C,MIN_VALUE:C,TYPE:Ljava/lang/Class;"),
+    CD("java/lang/Boolean", "java/lang/Object", "java/lang/Comparable,java/io/Serializable", 1, "0", ACC_PUBLIC | ACC_FINAL, "TRUE:Ljava/lang/Boolean;,FALSE:Ljava/lang/Boolean;,TYPE:Ljava/lang/Class;"),
+    CD("java/lang/Void", "java/lang/Object", 0, 0, "", ACC_PUBLIC | ACC_FINAL, "TYPE:Ljava/lang/Class;"),
     CD("java/lang/Math", "java/lang/Object", 0, 0, "", ACC_PUBLIC | ACC_FINAL, "PI:D,E:D"),
     CD("java/io/OutputStream", "java/lang/Object", 0, 0, "", ACC_PUBLIC | ACC_ABSTRACT, 0),
     CD("java/io/PrintStream", "java/io/OutputStream", 0, 1, "0", ACC_PUBLIC, 0),
@@ -1600,6 +1612,7 @@ static const NatDef natives[] = {
     N("java/lang/CharSequence", "length", "()I", 0, NA),
     N("java/lang/CharSequence", "charAt", "(I)C", 0, NA),
     N("java/lang/CharSequence", "toString", "()Ljava/lang/String;", 0, NA),
+    N("java/lang/CharSequence", "subSequence", "(II)Ljava/lang/CharSequence;", 0, NA),
     /* String */
     N("java/lang/String", "<init>", "()V", n_str_init, 0),
     N("java/lang/String", "<init>", "(Ljava/lang/String;)V", n_str_init_str, 0),
@@ -1640,8 +1653,8 @@ static const NatDef natives[] = {
     N("java/lang/String", "getChars", "(II[CI)V", n_str_getchars, 0),
     N("java/lang/String", "intern", "()Ljava/lang/String;", n_str_intern, 0),
     N("java/lang/String", "toString", "()Ljava/lang/String;", n_str_tostring, 0),
-    N("java/lang/String", "matches", "(Ljava/lang/String;)Z", n_str_matches, 0),
-    N("java/lang/String", "split", "(Ljava/lang/String;)[Ljava/lang/String;", n_str_split, 0),
+    N("java/lang/String", "matches", "(Ljava/lang/String;)Z", n_str_matches_re, 0),
+    N("java/lang/String", "split", "(Ljava/lang/String;)[Ljava/lang/String;", n_str_split_re, 0),
     N("java/lang/String", "format", "(Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;", n_str_format, NS | NVA),
     N("java/lang/String", "valueOf", "(Ljava/lang/Object;)Ljava/lang/String;", n_str_valueof_obj, NS),
     N("java/lang/String", "valueOf", "(I)Ljava/lang/String;", n_str_valueof_i, NS),
@@ -1921,12 +1934,54 @@ static const NatDef natives[] = {
     N("java/lang/Thread", "toString", "()Ljava/lang/String;", n_thr_tostr, 0),
     N("java/lang/Throwable", "printStackTrace", "(Ljava/io/PrintWriter;)V", n_th_print_pw, 0),
     N("java/lang/Runtime", "addShutdownHook", "(Ljava/lang/Thread;)V", n_rt_addhook, 0),
+    N("java/lang/Class", "getDeclaredFields", "()[Ljava/lang/reflect/Field;", n_cls_declfields, 0),
+    N("java/lang/Class", "getFields", "()[Ljava/lang/reflect/Field;", n_cls_fields, 0),
+    N("java/lang/Class", "getDeclaredMethods", "()[Ljava/lang/reflect/Method;", n_cls_declmethods, 0),
+    N("java/lang/Class", "getMethods", "()[Ljava/lang/reflect/Method;", n_cls_methods, 0),
+    N("java/lang/Class", "getDeclaredConstructors", "()[Ljava/lang/reflect/Constructor;", n_cls_declctors, 0),
+    N("java/lang/Class", "getConstructors", "()[Ljava/lang/reflect/Constructor;", n_cls_ctors, 0),
+    N("java/lang/Class", "getDeclaredField", "(Ljava/lang/String;)Ljava/lang/reflect/Field;", n_cls_declfield, 0),
+    N("java/lang/Class", "getField", "(Ljava/lang/String;)Ljava/lang/reflect/Field;", n_cls_field, 0),
+    N("java/lang/Class", "getDeclaredMethod", "(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;", n_cls_declmethod, NVA),
+    N("java/lang/Class", "getMethod", "(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;", n_cls_method, NVA),
+    N("java/lang/Class", "getDeclaredConstructor", "([Ljava/lang/Class;)Ljava/lang/reflect/Constructor;", n_cls_declctor, NVA),
+    N("java/lang/Class", "getConstructor", "([Ljava/lang/Class;)Ljava/lang/reflect/Constructor;", n_cls_ctor, NVA),
+    N("java/lang/Class", "getModifiers", "()I", n_cls_modifiers, 0),
+    N("java/lang/Class", "getInterfaces", "()[Ljava/lang/Class;", n_cls_interfaces, 0),
+    N("java/lang/Class", "isPrimitive", "()Z", n_cls_isprim, 0),
+    N("java/lang/Class", "getComponentType", "()Ljava/lang/Class;", n_cls_component, 0),
+    N("java/lang/Class", "isAssignableFrom", "(Ljava/lang/Class;)Z", n_cls_assignable, 0),
+    N("java/lang/Class", "isEnum", "()Z", n_cls_isenum, 0),
+    N("java/lang/Class", "cast", "(Ljava/lang/Object;)Ljava/lang/Object;", n_cls_cast, 0),
+    N("java/lang/Class", "getTypeName", "()Ljava/lang/String;", n_cls_gettypename, 0),
+    N("java/lang/Class", "getCanonicalName", "()Ljava/lang/String;", n_cls_gettypename, 0),
+    N("java/lang/String", "replaceAll", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", n_str_replaceall, 0),
+    N("java/lang/String", "replaceFirst", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", n_str_replacefirst, 0),
+    N("java/lang/String", "split", "(Ljava/lang/String;I)[Ljava/lang/String;", n_str_split2, 0),
+    N("java/lang/String", "repeat", "(I)Ljava/lang/String;", n_str_repeat, 0),
+    N("java/lang/String", "strip", "()Ljava/lang/String;", n_str_strip, 0),
+    N("java/lang/String", "stripLeading", "()Ljava/lang/String;", n_str_stripl, 0),
+    N("java/lang/String", "stripTrailing", "()Ljava/lang/String;", n_str_stript, 0),
+    N("java/lang/String", "isBlank", "()Z", n_str_isblank, 0),
+    N("java/lang/String", "regionMatches", "(ILjava/lang/String;II)Z", n_str_region, 0),
+    N("java/lang/String", "regionMatches", "(ZILjava/lang/String;II)Z", n_str_region_ic, 0),
+    N("java/lang/String", "codePointAt", "(I)I", n_str_codepoint, 0),
+    N("java/lang/String", "getBytes", "(Ljava/lang/String;)[B", n_str_getbytes_name, 0),
+    N("java/lang/String", "getBytes", "(Ljava/nio/charset/Charset;)[B", n_str_getbytes_cs, 0),
+    N("java/lang/String", "<init>", "([BLjava/lang/String;)V", n_str_init_b_name, 0),
+    N("java/lang/String", "<init>", "([BLjava/nio/charset/Charset;)V", n_str_init_b_cs, 0),
+    N("java/lang/String", "<init>", "([BIILjava/lang/String;)V", n_str_init_b3_name, 0),
+    N("java/lang/String", "<init>", "([BIILjava/nio/charset/Charset;)V", n_str_init_b3_cs, 0),
+    N("java/lang/Short", "compare", "(SS)I", n_short_compare, NS),
+    N("java/lang/Byte", "compare", "(BB)I", n_short_compare, NS),
     N("java/lang/Runtime", "getRuntime", "()Ljava/lang/Runtime;", n_rt_get, NS),
     N("java/lang/Runtime", "freeMemory", "()J", n_rt_free, 0),
     N("java/lang/Runtime", "totalMemory", "()J", n_rt_total, 0),
     N("java/lang/Runtime", "maxMemory", "()J", n_rt_total, 0),
     N("java/lang/Runtime", "gc", "()V", n_sys_gc, 0),
     N("java/lang/Runtime", "exit", "(I)V", n_rt_exit, 0),
+    N("java/lang/Runtime", "exec", "(Ljava/lang/String;)Ljava/lang/Process;", n_rt_exec_s, 0),
+    N("java/lang/Runtime", "exec", "([Ljava/lang/String;)Ljava/lang/Process;", n_rt_exec_a, 0),
     N("java/lang/Runtime", "availableProcessors", "()I", n_rt_procs, 0),
     N("java/lang/Throwable", "<init>", "()V", n_th_init, 0),
     N("java/lang/Throwable", "<init>", "(Ljava/lang/String;)V", n_th_init_s, 0),
@@ -2132,9 +2187,22 @@ static void set_static_d(JClass *c, const char *name, unsigned hi, unsigned lo)
     for (i = 0; i < c->nfields; i++) if (!strcmp(c->fields[i].name, name)) { c->statics[c->fields[i].slot] = (int)hi; if (c->fields[i].wide) c->statics[c->fields[i].slot + 1] = (int)lo; }
 }
 
+static void set_type_field(JVM *vm, JClass *c, int ch)
+{
+    int i;
+    JClass *p = prim_class(vm, ch);
+    if (!p) return;
+    for (i = 0; i < c->nfields; i++) if (!strcmp(c->fields[i].name, "TYPE")) c->statics[c->fields[i].slot] = vm_class_mirror(vm, p);
+}
+typedef struct { const char *n; int ch; } PrimEnt;
 int vm_builtin_init(JVM *vm, JClass *c)
 {
     const char *n = c->name;
+    if (!strncmp(n, "java/lang/", 10)) {
+        static const PrimEnt pt[] = { { "Integer", 'I' }, { "Long", 'J' }, { "Short", 'S' }, { "Byte", 'B' }, { "Float", 'F' }, { "Double", 'D' }, { "Character", 'C' }, { "Boolean", 'Z' }, { "Void", 'V' }, { 0, 0 } };
+        int k;
+        for (k = 0; pt[k].n; k++) if (!strcmp(n + 10, pt[k].n)) set_type_field(vm, c, pt[k].ch);
+    }
     if (!strcmp(n, "java/lang/Integer")) { set_static_d(c, "MAX_VALUE", 0x7fffffff, 0); set_static_d(c, "MIN_VALUE", 0x80000000u, 0); }
     else if (!strcmp(n, "java/lang/Long")) { set_static_d(c, "MAX_VALUE", 0x7fffffff, 0xffffffffu); set_static_d(c, "MIN_VALUE", 0x80000000u, 0); }
     else if (!strcmp(n, "java/lang/Short")) { set_static_d(c, "MAX_VALUE", 32767, 0); set_static_d(c, "MIN_VALUE", (unsigned)-32768, 0); }

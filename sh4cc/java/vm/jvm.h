@@ -9,7 +9,7 @@
 #endif
 
 
-#define JVM_VERSION "0.3.1"
+#define JVM_VERSION "0.3.2"
 
 /* limits (all overridable on the command line where it matters) */
 #define J_MAXFRAMES 1200

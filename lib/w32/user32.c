@@ -369,6 +369,129 @@ void w32_draw_frame3d(HDC dc, const RECT *r, int pressed)
         t.right = r->left + 1; t.bottom = r->bottom; FillRect(dc, &t, sh);
     }
 }
+
+/* ------------------------------------------------------------------ scroll bars (the non-client ones) */
+typedef struct { HWND h; int min[2], max[2], page[2], pos[2]; } SBSTATE;
+static SBSTATE sbs[24];
+static SBSTATE *sb_of(HWND h, int create)
+{
+    int i, free_slot = -1;
+    for (i = 0; i < 24; i++) {
+        if (sbs[i].h == h) return &sbs[i];
+        if (free_slot < 0 && (!sbs[i].h || !IsWindow(sbs[i].h))) free_slot = i;
+    }
+    if (!create || free_slot < 0) return 0;
+    memset(&sbs[free_slot], 0, sizeof(SBSTATE));
+    sbs[free_slot].h = h;
+    for (i = 0; i < 2; i++) sbs[free_slot].max[i] = 100;
+    return &sbs[free_slot];
+}
+static int sb_clamp(SBSTATE *s, int b, int pos)
+{
+    int hi = s->max[b] - (s->page[b] > 0 ? (int)s->page[b] - 1 : 0);
+    if (pos > hi) pos = hi;
+    if (pos < s->min[b]) pos = s->min[b];
+    return pos;
+}
+static void sb_redraw(HWND h) { SendMessage(h, WM_NCPAINT, 1, 0); }
+int SetScrollInfo(HWND h, int bar, const SCROLLINFO *si, BOOL redraw)
+{
+    SBSTATE *s = sb_of(h, 1);
+    int b = bar == SB_HORZ ? 0 : 1;
+    if (!s || !si || bar > SB_VERT) return 0;
+    if (si->fMask & SIF_RANGE) { s->min[b] = si->nMin; s->max[b] = si->nMax; }
+    if (si->fMask & SIF_PAGE) s->page[b] = (int)si->nPage;
+    if (si->fMask & SIF_POS) s->pos[b] = si->nPos;
+    s->pos[b] = sb_clamp(s, b, s->pos[b]);
+    if (redraw) sb_redraw(h);
+    return s->pos[b];
+}
+BOOL GetScrollInfo(HWND h, int bar, SCROLLINFO *si)
+{
+    SBSTATE *s = sb_of(h, 0);
+    int b = bar == SB_HORZ ? 0 : 1;
+    if (!si || bar > SB_VERT) return FALSE;
+    if (si->fMask & SIF_RANGE) { si->nMin = s ? s->min[b] : 0; si->nMax = s ? s->max[b] : 100; }
+    if (si->fMask & SIF_PAGE) si->nPage = s ? (UINT)s->page[b] : 0;
+    if (si->fMask & (SIF_POS | SIF_TRACKPOS)) si->nPos = si->nTrackPos = s ? s->pos[b] : 0;
+    return TRUE;
+}
+int SetScrollPos(HWND h, int bar, int pos, BOOL redraw)
+{
+    SBSTATE *s = sb_of(h, 1);
+    int b = bar == SB_HORZ ? 0 : 1, old;
+    if (!s || bar > SB_VERT) return 0;
+    old = s->pos[b];
+    s->pos[b] = sb_clamp(s, b, pos);
+    if (redraw && s->pos[b] != old) sb_redraw(h);
+    return old;
+}
+int GetScrollPos(HWND h, int bar) { SBSTATE *s = sb_of(h, 0); return s && bar <= SB_VERT ? s->pos[bar == SB_HORZ ? 0 : 1] : 0; }
+BOOL SetScrollRange(HWND h, int bar, int min, int max, BOOL redraw)
+{
+    SCROLLINFO si;
+    si.fMask = SIF_RANGE; si.nMin = min; si.nMax = max;
+    return SetScrollInfo(h, bar, &si, redraw) >= 0;
+}
+BOOL GetScrollRange(HWND h, int bar, int *min, int *max)
+{
+    SCROLLINFO si;
+    si.fMask = SIF_RANGE;
+    if (!GetScrollInfo(h, bar, &si)) return FALSE;
+    if (min) *min = si.nMin;
+    if (max) *max = si.nMax;
+    return TRUE;
+}
+/* thumb geometry along the bar: [*t0, *t1) in the bar's own coordinates; track = the room between the arrow buttons */
+static void sb_thumb(SBSTATE *s, int b, int len, int sz, int *t0, int *t1)
+{
+    int track = len - 2 * sz, range, span, tl, pos;
+    if (track < 4) track = 4;
+    range = s->max[b] - s->min[b] + 1;
+    if (range < 1) range = 1;
+    tl = s->page[b] > 0 ? (int)((long)track * s->page[b] / range) : sz;
+    if (tl < sz) tl = sz;
+    if (tl > track) tl = track;
+    span = s->max[b] - s->min[b] - (s->page[b] > 0 ? (int)s->page[b] - 1 : 0);
+    pos = span > 0 ? (int)((long)(s->pos[b] - s->min[b]) * (track - tl) / span) : 0;
+    *t0 = sz + pos;
+    *t1 = *t0 + tl;
+}
+static void sb_glyph(HDC dc, const RECT *b, int dir)
+{
+    POINT p[3];
+    int cx = (b->left + b->right) / 2, cy = (b->top + b->bottom) / 2;
+    HGDIOBJ ob = SelectObject(dc, w32_sys_brush(COLOR_WINDOWTEXT)), op = SelectObject(dc, GetStockObject(NULL_PEN));
+    if (dir == 0) { p[0].x = cx - 3; p[0].y = cy + 2; p[1].x = cx + 4; p[1].y = cy + 2; p[2].x = cx; p[2].y = cy - 2; }
+    else if (dir == 1) { p[0].x = cx - 3; p[0].y = cy - 2; p[1].x = cx + 4; p[1].y = cy - 2; p[2].x = cx; p[2].y = cy + 3; }
+    else if (dir == 2) { p[0].x = cx + 2; p[0].y = cy - 3; p[1].x = cx + 2; p[1].y = cy + 4; p[2].x = cx - 2; p[2].y = cy; }
+    else { p[0].x = cx - 2; p[0].y = cy - 3; p[1].x = cx - 2; p[1].y = cy + 4; p[2].x = cx + 3; p[2].y = cy; }
+    Polygon(dc, p, 3);
+    SelectObject(dc, op);
+    SelectObject(dc, ob);
+}
+/* the dithered trough of Windows 3.1 / NT 3.5 scroll bars: white and light gray pixels in a checkerboard */
+static HBRUSH sb_trough(HDC dc)
+{
+    static HBRUSH b;
+    static HBITMAP bm;
+    if (!b) {
+        HDC m = CreateCompatibleDC(dc);
+        int x, y;
+        HGDIOBJ o;
+        if (!m) return w32_sys_brush(COLOR_SCROLLBAR);
+        bm = CreateCompatibleBitmap(dc, 8, 8);
+        if (!bm) { DeleteDC(m); return w32_sys_brush(COLOR_SCROLLBAR); }
+        o = SelectObject(m, bm);
+        for (y = 0; y < 8; y++)
+            for (x = 0; x < 8; x++) SetPixel(m, x, y, ((x ^ y) & 1) ? GetSysColor(COLOR_BTNHIGHLIGHT) : GetSysColor(COLOR_SCROLLBAR));
+        SelectObject(m, o);
+        DeleteDC(m);
+        b = CreatePatternBrush(bm);
+        if (!b) return w32_sys_brush(COLOR_SCROLLBAR);
+    }
+    return b;
+}
 static void arrow(HDC dc, int cx, int cy, int up)
 {
     POINT p[3];
@@ -463,19 +586,30 @@ void w32_nc_paint(HWND h)
         r.left = bar.left; r.right = bar.right; r.top = bar.bottom; r.bottom = bar.bottom + 1;
         FillRect(dc, &r, black);
     }
-    for (i = 0; i < 2; i++) {            /* scroll bar areas: a gray trough with arrow buttons */
+    for (i = 0; i < 2; i++) {            /* scroll bar areas: a gray trough, arrow buttons and a thumb */
         const W32_RECT *s = i == 0 ? &n.VScroll : &n.HScroll;
         RECT sr, b1, b2;
         int sz;
         if (s->right <= s->left) continue;
         sr.left = s->left; sr.top = s->top; sr.right = s->right; sr.bottom = s->bottom;
-        FillRect(dc, &sr, w32_sys_brush(COLOR_SCROLLBAR));
+        FillRect(dc, &sr, sb_trough(dc));
         sz = i == 0 ? s->right - s->left : s->bottom - s->top;
         b1 = sr; b2 = sr;
         if (i == 0) { b1.bottom = b1.top + sz; b2.top = b2.bottom - sz; }
         else { b1.right = b1.left + sz; b2.left = b2.right - sz; }
-        w32_draw_frame3d(dc, &b1, 0); FrameRect(dc, &b1, black);
-        w32_draw_frame3d(dc, &b2, 0); FrameRect(dc, &b2, black);
+        w32_draw_frame3d(dc, &b1, 0); FrameRect(dc, &b1, black); sb_glyph(dc, &b1, i == 0 ? 0 : 2);
+        w32_draw_frame3d(dc, &b2, 0); FrameRect(dc, &b2, black); sb_glyph(dc, &b2, i == 0 ? 1 : 3);
+        {
+            SBSTATE *st = sb_of(h, 0);
+            int len = i == 0 ? s->bottom - s->top : s->right - s->left, t0, t1;
+            if (st && st->max[i ? 0 : 1] > st->min[i ? 0 : 1] && len > 3 * sz) {
+                RECT th = sr;
+                int bb = i == 0 ? 1 : 0;
+                sb_thumb(st, bb, len, sz, &t0, &t1);
+                if (i == 0) { th.top = sr.top + t0; th.bottom = sr.top + t1; } else { th.left = sr.left + t0; th.right = sr.left + t1; }
+                w32_draw_frame3d(dc, &th, 0); FrameRect(dc, &th, black);
+            }
+        }
     }
     ReleaseDC(h, dc);
 }
@@ -515,6 +649,57 @@ static void track_move_size(HWND h, int hit, int sx, int sy)
     }
     ReleaseCapture();
 }
+
+/* a click in a window's own scroll bar: arrows and the trough send one WM_xSCROLL, the thumb is dragged */
+static void sb_click(HWND h, int vert, int x, int y)
+{
+    W32_NCINFO n;
+    SBSTATE *st = sb_of(h, 0);
+    RECT wr;
+    const W32_RECT *s;
+    int b = vert ? 1 : 0, sz, len, t0, t1, at, code = -1, thumb = 0, grab = 0;
+    UINT wm = vert ? WM_VSCROLL : WM_HSCROLL;
+    CALL2(W32_GetWindowInfo, h, &n);
+    s = vert ? &n.VScroll : &n.HScroll;
+    GetWindowRect(h, &wr);
+    x -= wr.left; y -= wr.top;
+    sz = vert ? s->right - s->left : s->bottom - s->top;
+    len = vert ? s->bottom - s->top : s->right - s->left;
+    at = vert ? y - s->top : x - s->left;
+    if (!st) st = sb_of(h, 1);
+    if (!st) return;
+    sb_thumb(st, b, len, sz, &t0, &t1);
+    if (at < sz) code = SB_LINEUP;
+    else if (at >= len - sz) code = SB_LINEDOWN;
+    else if (at < t0) code = SB_PAGEUP;
+    else if (at >= t1) code = SB_PAGEDOWN;
+    else { thumb = 1; grab = at - t0; }
+    if (!thumb) {
+        SendMessage(h, wm, (WPARAM)code, 0);
+        SendMessage(h, wm, SB_ENDSCROLL, 0);
+        return;
+    }
+    {
+        MSG m;
+        int pos = st->pos[b], track = len - 2 * sz, tl = t1 - t0, span;
+        span = st->max[b] - st->min[b] - (st->page[b] > 0 ? st->page[b] - 1 : 0);
+        SetCapture(h);
+        for (;;) {
+            if (!GetMessage(&m, 0, 0, 0)) { PostQuitMessage((int)m.wParam); break; }
+            if (m.message == WM_MOUSEMOVE || m.message == WM_LBUTTONUP) {
+                int v = (vert ? m.pt.y - wr.top - s->top : m.pt.x - wr.left - s->left) - grab - sz;
+                int room = track - tl;
+                pos = room > 0 ? st->min[b] + (int)((long)v * span / room) : st->min[b];
+                if (pos < st->min[b]) pos = st->min[b];
+                if (pos > st->min[b] + span) pos = st->min[b] + span;
+                SendMessage(h, wm, (WPARAM)((m.message == WM_LBUTTONUP ? SB_THUMBPOSITION : SB_THUMBTRACK) | ((unsigned)pos << 16)), 0);
+                if (m.message == WM_LBUTTONUP) break;
+            } else { TranslateMessage(&m); DispatchMessage(&m); }
+        }
+        ReleaseCapture();
+        SendMessage(h, wm, SB_ENDSCROLL, 0);
+    }
+}
 LRESULT w32_def_nc_mouse(HWND h, UINT msg, WPARAM hit, LPARAM l)
 {
     int x = (short)(l & 0xFFFF), y = (short)((l >> 16) & 0xFFFF);
@@ -537,6 +722,8 @@ LRESULT w32_def_nc_mouse(HWND h, UINT msg, WPARAM hit, LPARAM l)
         break;
     }
     case HTREDUCE: SendMessage(h, WM_SYSCOMMAND, SC_MINIMIZE, l); break;
+    case HTVSCROLL: sb_click(h, 1, x, y); break;
+    case HTHSCROLL: sb_click(h, 0, x, y); break;
     case HTMENU: {
         W32_NCINFO n;
         RECT bar;
@@ -700,16 +887,33 @@ int wsprintf(LPSTR out, LPCSTR f, ...)
     va_start(ap, f);
     while (*f) {
         char tmp[16];
-        int n, pad = 0, zero = 0, neg = 0, base = 10, upper = 0;
+        int n, pad = 0, zero = 0, neg = 0, base = 10, upper = 0, left = 0;
         unsigned long v;
         if (*f != '%') { *o++ = *f++; continue; }
         f++;
+        if (*f == '-') { left = 1; f++; }
         if (*f == '0') { zero = 1; f++; }
         while (*f >= '0' && *f <= '9') pad = pad * 10 + (*f++ - '0');
         if (*f == 'l') f++;
         switch (*f) {
-        case 's': { const char *s = va_arg(ap, const char *); if (!s) s = "(null)"; while (*s) *o++ = *s++; f++; continue; }
-        case 'c': *o++ = (char)va_arg(ap, int); f++; continue;
+        case 's': {
+            const char *s = va_arg(ap, const char *);
+            int len = 0;
+            if (!s) s = "(null)";
+            while (s[len]) len++;
+            if (!left) while (pad > len) { *o++ = ' '; pad--; }
+            while (*s) { *o++ = *s++; pad--; }
+            if (left) while (pad > 0) { *o++ = ' '; pad--; }
+            f++;
+            continue;
+        }
+        case 'c': {
+            if (!left) while (pad > 1) { *o++ = ' '; pad--; }
+            *o++ = (char)va_arg(ap, int); pad--;
+            if (left) while (pad > 0) { *o++ = ' '; pad--; }
+            f++;
+            continue;
+        }
         case '%': *o++ = '%'; f++; continue;
         case 'd': case 'i': { long x = va_arg(ap, int); if (x < 0) { neg = 1; v = (unsigned long)-x; } else v = (unsigned long)x; break; }
         case 'x': v = va_arg(ap, unsigned); base = 16; break;
@@ -720,9 +924,11 @@ int wsprintf(LPSTR out, LPCSTR f, ...)
         f++;
         n = 0;
         do { int d = (int)(v % base); tmp[n++] = (char)(d < 10 ? '0' + d : (upper ? 'A' : 'a') + d - 10); v /= base; } while (v);
-        if (neg) { if (zero) { *o++ = '-'; pad--; } else tmp[n++] = '-'; }
-        while (pad > n + (neg && !zero ? 0 : 0)) { *o++ = zero ? '0' : ' '; pad--; }
+        if (neg) { if (zero && !left) { *o++ = '-'; pad--; } else tmp[n++] = '-'; }
+        if (!left) while (pad > n) { *o++ = zero ? '0' : ' '; pad--; }
+        pad -= n;
         while (n) *o++ = tmp[--n];
+        if (left) while (pad > 0) { *o++ = ' '; pad--; }
     }
     *o = 0;
     va_end(ap);

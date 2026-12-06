@@ -1,0 +1,13 @@
+#define IDR_MAIN     1
+#define IDI_APP      2
+#define IDM_REFRESH  100
+#define IDM_EXIT     101
+#define IDM_ABOUT    150
+#define IDC_TASKS    300
+#define IDC_PROCS    301
+#define IDC_SWITCH   302
+#define IDC_ENDTASK  303
+#define IDC_TILE     304
+#define IDC_KILL     305
+#define IDC_LTASKS   306
+#define IDC_LPROCS   307

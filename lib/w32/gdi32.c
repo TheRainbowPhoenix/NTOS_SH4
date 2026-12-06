@@ -6,6 +6,7 @@ HGDIOBJ GetStockObject(int i) { return (HGDIOBJ)CALL1(W32_GetStockObject, i); }
 HPEN CreatePen(int style, int width, COLORREF c) { return (HPEN)CALL3(W32_CreatePen, style, width, c); }
 HBRUSH CreateSolidBrush(COLORREF c) { return (HBRUSH)CALL2(W32_CreateSolidBrush, c, 0xFFFFFFFFu); }
 HBRUSH CreateHatchBrush(int style, COLORREF c) { return (HBRUSH)CALL2(W32_CreateSolidBrush, c, style); }
+HBRUSH CreatePatternBrush(HBITMAP b) { return (HBRUSH)CALL1(W32_CreatePatternBrush, b); }
 HFONT CreateFont(int h, int w, int esc, int orient, int weight, DWORD it, DWORD ul, DWORD so, DWORD cs, DWORD op, DWORD cp, DWORD q, DWORD pitch, LPCSTR face)
 {
     return (HFONT)CALL2(W32_CreateFont, h, weight);

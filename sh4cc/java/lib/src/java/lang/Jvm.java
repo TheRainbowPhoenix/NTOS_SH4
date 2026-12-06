@@ -18,4 +18,10 @@ public final class Jvm {
     public static native boolean rename(String from, String to);
     public static native String[] list(String dir);
     public static native String cwd();
+    /** start a program (argv[0] is its path), its output going to outFile when not null; a child handle or -1 */
+    public static native int spawn(String[] argv, String outFile);
+    /** the exit code of the child, or -2000000 while it still runs and wait is false */
+    public static native int pollExit(int h, boolean wait);
+    public static native void kill(int h);
+    public static native void release(int h);
 }

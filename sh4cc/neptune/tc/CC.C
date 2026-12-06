@@ -20,6 +20,9 @@
 #include <string.h>
 #include <process.h>
 
+extern int sys_spawn_status;
+extern int sys_free_kib(void);
+
 #define MAXSRC 24
 #define NAMELEN 80
 
@@ -76,7 +79,11 @@ static int run_rsp(char *exe, char *name, char *first, char **w, int n)
     status = spawnv(P_WAIT, exe, argv);
     remove(rsp);
     if (status < 0) {
-        report("could not start the tool (out of memory or disk space?)");
+        {
+            char why[100];
+            sprintf(why, "could not start %s (status %08X, %d KiB free)", exe, sys_spawn_status, sys_free_kib());
+            report(why);
+        }
         return 1;
     }
     return status;

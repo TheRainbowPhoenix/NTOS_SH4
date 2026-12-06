@@ -570,7 +570,7 @@ def emit_ntx(elf, base, exports=None, dll_name=None, import_module=None,
     struct.pack_into("<H", opt, 68, IMAGE_SUBSYSTEM_WINDOWS_CE_GUI if any(getattr(x, "name", None) in ("WinMain", "_WinMain") for x in elf.symbols) else 3)   # 9 = GUI (has WinMain), 3 = console
     struct.pack_into("<H", opt, 70, 0)                # DllCharacteristics
     # stack/heap (PE32: 72..95)
-    struct.pack_into("<I", opt, 72, 0x10000)          # SizeOfStackReserve
+    struct.pack_into("<I", opt, 72, 0x28000)          # SizeOfStackReserve: 160 KiB, the Java tools recurse deeply
     struct.pack_into("<I", opt, 76, 0x1000)           # SizeOfStackCommit
     struct.pack_into("<I", opt, 80, 0x10000)          # SizeOfHeapReserve
     struct.pack_into("<I", opt, 84, 0x1000)           # SizeOfHeapCommit

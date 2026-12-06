@@ -470,6 +470,60 @@ static void do_icon(int id)
     free(b);
 }
 
+/* ---- BITMAP: a 4 or 8 bit .bmp strip of square cells (cell size = the height), stored cell after cell as RGB565;
+ * light grey (192,192,192) is the transparent colour of a toolbar strip (0xF81F) ---- */
+static void do_bitmap(int id)
+{
+    unsigned char *b;
+    FILE *f;
+    long size, off;
+    char sym[24];
+    int w, h, bpp, ncol, i, c, x, y, cell, n;
+    unsigned short colors[256];
+    unsigned char *pal;
+    long row;
+    next();
+    f = fopen(text, "rb");
+    if (!f) { fail("cannot open the bitmap file"); next(); return; }
+    fseek(f, 0, SEEK_END); size = ftell(f); fseek(f, 0, SEEK_SET);
+    b = (unsigned char *)malloc(size + 4);
+    size = (long)fread(b, 1, size, f);
+    fclose(f);
+    next();
+    if (size < 54 || b[0] != 'B' || b[1] != 'M') { fail("not a .bmp file"); free(b); return; }
+    off = (long)le32(b + 10);
+    w = (int)le32(b + 18);
+    h = (int)le32(b + 22);
+    bpp = (int)le16(b + 28);
+    ncol = (int)le32(b + 46);
+    if (bpp != 4 && bpp != 8) { fail("the bitmap must be 4 or 8 bits per pixel"); free(b); return; }
+    if (ncol == 0) ncol = 1 << bpp;
+    pal = b + 14 + (long)le32(b + 14);
+    for (i = 0; i < ncol && i < 256; i++) {
+        int r = pal[i * 4 + 2], g = pal[i * 4 + 1], bl = pal[i * 4];
+        colors[i] = (r == 192 && g == 192 && bl == 192) ? 0xF81F : (unsigned short)(((r >> 3) << 11) | ((g >> 2) << 5) | (bl >> 3));
+    }
+    cell = h;
+    n = w / cell;
+    row = ((w * bpp + 31) / 32) * 4;
+    sprintf(sym, "rb_%d", uid++);
+    fprintf(out, "static const unsigned short %s[%d] = {", sym, n * cell * cell);
+    for (c = 0; c < n; c++)
+        for (y = 0; y < cell; y++)
+            for (x = 0; x < cell; x++) {
+                unsigned char *r = b + off + (long)(h - 1 - y) * row;
+                int px = c * cell + x;
+                int idx = bpp == 8 ? r[px] : ((px & 1) ? r[px / 2] & 15 : r[px / 2] >> 4);
+                if ((x + y * cell) % 12 == 0) fputs("\n   ", out);
+                fprintf(out, " 0x%04X,", colors[idx]);
+            }
+    fputs("\n};\n", out);
+    fprintf(out, "static const BITMAPRES %s_i = { %d, %d, %s };\n", sym, cell, n, sym);
+    strcat(sym, "_i");
+    add_res(5, id, sym, -1);
+    free(b);
+}
+
 static int compile(char *name)
 {
     char *p;
@@ -491,7 +545,8 @@ static int compile(char *name)
             if (is_word("MENU")) { do_menu((int)id); continue; }
             if (is_word("DIALOG")) { do_dialog((int)id); continue; }
             if (is_word("ICON")) { do_icon((int)id); continue; }
-            fail("MENU, DIALOG or ICON was expected");
+            if (is_word("BITMAP")) { do_bitmap((int)id); continue; }
+            fail("MENU, DIALOG, ICON or BITMAP was expected");
             break;
         }
         fail("unexpected character");

@@ -1,0 +1,43 @@
+#include "guidemo.h"
+
+IDR_MAIN MENU BEGIN
+    POPUP "&Demo" BEGIN
+        MENUITEM "&Lines and pens", 110
+        MENUITEM "&Shapes and brushes", 111
+        MENUITEM "&Text and fonts", 112
+        MENUITEM "&Bitmaps and ROPs", 113
+        MENUITEM "&Clipping and origin", 114
+        MENUITEM "&Animation (timer)", 115
+        MENUITEM "&Mouse and keyboard", 116
+        MENUITEM "Co&ntrols", 117
+        MENUITEM "&Dialogs and boxes", 118
+        MENUITEM "Self-&test", 119
+        MENUITEM "&Menus and toolbars", 120
+        MENUITEM SEPARATOR
+        POPUP "&Go to" BEGIN
+            POPUP "&Drawing" BEGIN
+                MENUITEM "&Lines", 110
+                MENUITEM "&Shapes", 111
+                MENUITEM "&Bitmaps", 113
+            END
+            POPUP "&Interaction" BEGIN
+                MENUITEM "&Mouse and keyboard", 116
+                MENUITEM "&Controls", 117
+            END
+            MENUITEM "&Self-test", 119
+        END
+        MENUITEM SEPARATOR
+        MENUITEM "E&xit", 100
+    END
+    POPUP "&Help" BEGIN
+        MENUITEM "&About...", 101
+    END
+END
+
+IDI_APP ICON "guidemo.ico"
+
+IDD_ABOUT DIALOG 0, 0, 320, 120 CAPTION "About GUIDEMO" HEIGHT 35 ALIGN CENTER BEGIN
+    LTEXT "GUIDEMO - Neptune GUI feature tour", -1, 40, 10, 260, 14
+    LTEXT "Each page exercises one area of user32/gdi32.", -1, 40, 28, 260, 14
+    DEFPUSHBUTTON "OK", 1, 120, 60, 80, 24
+END

@@ -108,6 +108,9 @@ static NTSTATUS reserve(NODE *n, ULONG need)
 {
     if (need <= n->capacity && !n->readonlyData) return STATUS_SUCCESS;
     ULONG cap = (need + 511) & ~511u;
+    /* grow geometrically: small sequential writes must not free and re-allocate (fragment) the pool every 512 bytes */
+    if (n->capacity && cap < n->capacity * 2 && n->capacity * 2 <= (1u << 20)) cap = n->capacity * 2;
+    else if (!n->capacity && cap < 4096) cap = 4096;
     UCHAR *p = ExAllocatePoolWithTag(cap, TAG);
     if (!p) return STATUS_NO_MEMORY;
     if (n->size) memcpy(p, n->data, n->size);

@@ -49,7 +49,7 @@ test: all sh4cc-big build/simrt.obj build/softfp.obj
 	  $$cc -I tests tests/$$b.c -o build/$$b.obj && $(SIM) -o build/$$b.bin build/simrt.obj build/softfp.obj build/$$b.obj && \
 	  ./sh4sim build/$$b.bin > build/$$b.out && cmp -s build/$$b.out build/$$b.expected && echo "PASS tests/$$b.c" || { echo "FAIL tests/$$b.c"; exit 1; }; done
 	@g++ -w -o build/cxx1.host tests/cxx1.cpp && ./build/cxx1.host > build/cxx1.expected && ./sh4cpp -I tests tests/cxx1.cpp -o build/cxx1.c && ./sh4cc -I neptune/include build/cxx1.c -o build/cxx1.obj && ./sh4cc tests/malloc_stub.c -o build/mstub.obj && $(SIM) -o build/cxx1.bin build/simrt.obj build/softfp.obj build/mstub.obj build/cxx1.obj && ./sh4sim build/cxx1.bin > build/cxx1.out && cmp -s build/cxx1.out build/cxx1.expected && echo "PASS tests/cxx1.cpp (sh4cpp, == g++)" || { echo "FAIL tests/cxx1.cpp"; exit 1; }
-	@S=build/win; mkdir -p $$S; R="$$(for m in crt_nt nsys libc_str libc_fmt libc_io libm dos_emul conio; do echo build/nt/$$m.obj; done) rt/softfp.c"; [ -f build/nt/crt_nt.obj ] && sh ./cpp/sh4cxx $(W32I) neptune/examples/borland/WHELLO/WHELLO.CPP -o $$S/whello.obj && ./shlink -f exe -e _ntos_entry -o $$S/WHELLO.EXE $$(for m in crt_nt nsys libc_str libc_fmt libc_io libm dos_emul conio softfp user32 gdi32 ctl menu w32call crt_win; do echo build/nt/$$m.obj; done) $$S/whello.obj && echo "PASS Borland WHELLO.CPP (Windows 3.1 C++ sample): sh4cxx + user32/gdi32 link" || echo "SKIP WHELLO (run make neptune-tools first)"
+	@S=build/win; mkdir -p $$S; R="$$(for m in crt_nt nsys libc_str libc_fmt libc_io libm dos_emul conio; do echo build/nt/$$m.obj; done) rt/softfp.c"; [ -f build/nt/crt_nt.obj ] && sh ./cpp/sh4cxx $(W32I) neptune/examples/borland/WHELLO/WHELLO.CPP -o $$S/whello.obj && ./shlink -f exe -e _ntos_entry -o $$S/WHELLO.EXE $$(for m in crt_nt nsys libc_str libc_fmt libc_io libm dos_emul conio softfp user32 gdi32 ctl menu res w32call crt_win; do echo build/nt/$$m.obj; done) $$S/whello.obj && echo "PASS Borland WHELLO.CPP (Windows 3.1 C++ sample): sh4cxx + user32/gdi32 link" || echo "SKIP WHELLO (run make neptune-tools first)"
 	@./sh4cc tests/asm.c -o build/asm.obj && $(SIM) -o build/asm.bin build/simrt.obj build/asm.obj && ./sh4sim build/asm.bin | cmp - tests/asm.ref && echo "PASS tests/asm.c"
 	@python3 tools/test_toolchain.py
 	@$(MAKE) --no-print-directory libc-test
@@ -109,7 +109,7 @@ build/rc: neptune/tc/RC.C
 	@mkdir -p build
 	$(CC) -x c -O1 -o $@ $<
 # ---- SH4JVM: the Java virtual machine (java/vm) ----
-JVMSRC = java/vm/jmath.c java/vm/jcore.c java/vm/jexec.c java/vm/jlib.c java/vm/sh4jvm.c
+JVMSRC = java/vm/jmath.c java/vm/jcore.c java/vm/jexec.c java/vm/jlib.c java/vm/sh4jvm.c java/vm/jfile.c java/vm/jlib3.c java/vm/jlib4.c java/vm/jnet.c java/vm/jlib2.c
 build/sh4jvm: $(JVMSRC) java/vm/jvm.h java/vm/jsoft.c java/vm/jsoftm.c java/vm/jlib2.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) -fno-strict-aliasing -DSH4JVM_SINGLE -o $@ java/vm/sh4jvm.c -lm
@@ -119,12 +119,13 @@ build/sh4jc: $(JCSRC) $(JVMSRC) java/vm/jvm.h java/vm/jsoft.c java/vm/jlib2.c ja
 	$(CC) $(CFLAGS) -fno-strict-aliasing -DSH4JVM_SINGLE -DSH4JVM_NOMAIN -o $@ java/vm/sh4jvm.c $(JCSRC) -lm
 java-test: build/sh4jvm build/sh4jc java/lib/classes/java/lang/Iterable.class
 	bash java/run-tests.sh
+	bash java/net-test.sh
 build/sh4jvm-soft: $(JVMSRC) java/vm/jvm.h java/vm/jsoft.c java/vm/jsoftm.c java/vm/jlib2.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) -fno-strict-aliasing -DSH4JVM_SINGLE -DJ_SOFT64 -DJ_NOMATH -o $@ java/vm/sh4jvm.c
 # Discover the inputs in Make once, using the same list for dependencies and javac.
 # A shell substitution in a recipe would need $, not $.
-JAVA_LIB_SRC := $(sort $(wildcard java/lib/src/java/*/*.java))
+JAVA_LIB_SRC := $(sort $(wildcard java/lib/src/java/*/*.java java/lib/src/java/*/*/*.java java/lib/src/java/*/*/*/*.java))
 JAVAC ?= javac
 java/lib/classes/java/lang/Iterable.class: $(JAVA_LIB_SRC)
 	@test -n "$(JAVA_LIB_SRC)" || { echo "ERROR: Java class library sources missing" >&2; exit 1; }
@@ -134,7 +135,7 @@ java/lib/classes/java/lang/Iterable.class: $(JAVA_LIB_SRC)
 	test -s java/lib/classes/java/lang/Iterable.class
 	test -s java/lib/classes/java/io/File.class
 
-neptune-tools: all build/rc
+neptune-tools: all sh4cc-big build/rc
 	@mkdir -p build/nt build/tc/BIN build/tc/INCLUDE build/tc/LIB build/tc/EXAMPLES
 	python3 neptune/gen_sys.py neptune/syscalls.def build/nt/nsys.c
 	for m in crt_nt libc_str libc_fmt libc_io libm dos_emul conio graphics; do ./sh4cc $(NTI) neptune/$$m.c -o build/nt/$$m.obj || exit 1; done
@@ -148,6 +149,8 @@ neptune-tools: all build/rc
 	./sh4cc $(NTI) cpp/sh4cpp.c -o build/nt/sh4cpp.obj
 	./sh4cc $(NTI) neptune/iostream.c -o build/nt/iostream.obj
 	./sh4cc $(NTI) neptune/tc/RC.C -o build/nt/rc.obj
+	./sh4cc $(NTI) neptune/tc/NET.C -o build/nt/net.obj
+	./sh4cc $(NTI) neptune/tc/ECHO.C -o build/nt/echo.obj
 	R="$(patsubst %,build/nt/%.obj,$(filter-out graphics,$(NTRT)))"; \
 	$(NTLINK) -o build/tc/BIN/SH4CC.EXE $$(echo $$R | sed 's/build.nt.softfp.obj//') build/nt/sh4cc.obj && \
 	$(NTLINK) -o build/tc/BIN/SHLINK.EXE $$R build/nt/shlink.obj && \
@@ -155,18 +158,20 @@ neptune-tools: all build/rc
 	$(NTLINK) -o build/tc/BIN/TC.EXE $$R build/nt/tc.obj && \
 	$(NTLINK) -o build/tc/BIN/CC.EXE $$R build/nt/cc.obj && \
 	$(NTLINK) -o build/tc/BIN/SH4CPP.EXE $$R build/nt/sh4cpp.obj && \
-	$(NTLINK) -o build/tc/BIN/RC.EXE $$R build/nt/rc.obj
-	for f in jmath jcore jexec jlib sh4jvm; do ./sh4cc $(NTI) -I java/vm -DSH4JVM_DEFLIB='"\\TC\\JAVA\\LIB"' java/vm/$$f.c -o build/nt/j_$$f.obj || exit 1; done
+	$(NTLINK) -o build/tc/BIN/RC.EXE $$R build/nt/rc.obj && \
+	$(NTLINK) -o build/tc/BIN/NET.EXE $$R build/nt/net.obj && \
+	$(NTLINK) -o build/tc/BIN/ECHO.EXE $$R build/nt/echo.obj
+	for f in jmath jcore jexec jlib sh4jvm; do ./sh4cc-big $(NTI) -I java/vm -DSH4JVM_DEFLIB='"\\TC\\JAVA\\RT.PAK"' java/vm/$$f.c -o build/nt/j_$$f.obj || exit 1; done
 	R="$(patsubst %,build/nt/%.obj,$(filter-out graphics,$(NTRT)))"; $(NTLINK) -o build/tc/BIN/SH4JVM.EXE $$R $(patsubst %,build/nt/j_%.obj,jmath jcore jexec jlib sh4jvm)
-	./sh4cc $(NTI) neptune/jmp.c -o build/nt/jmp.obj || exit 1
-	mkdir -p build/nt/jc && ./sh4cc $(NTI) -I java/vm -DSH4JVM_NOMAIN -DSH4JVM_DEFLIB='"\\TC\\JAVA\\LIB"' java/vm/sh4jvm.c -o build/nt/j_sh4jvm_nm.obj || exit 1
-	for f in $(notdir $(basename $(JCSRC))); do ./sh4cc $(NTI) -I java/vm -I java/jc -DSH4JVM_DEFLIB='"\\TC\\JAVA\\LIB"' java/jc/$$f.c -o build/nt/jc/$$f.obj || exit 1; done
+	./sh4cc-big $(NTI) neptune/jmp.c -o build/nt/jmp.obj || exit 1
+	mkdir -p build/nt/jc && ./sh4cc-big $(NTI) -I java/vm -DSH4JVM_NOMAIN -DSH4JVM_DEFLIB='"\\TC\\JAVA\\RT.PAK"' java/vm/sh4jvm.c -o build/nt/j_sh4jvm_nm.obj || exit 1
+	for f in $(notdir $(basename $(JCSRC))); do ./sh4cc $(NTI) -I java/vm -I java/jc -DSH4JVM_DEFLIB='"\\TC\\JAVA\\RT.PAK"' java/jc/$$f.c -o build/nt/jc/$$f.obj || exit 1; done
 	R="$(patsubst %,build/nt/%.obj,$(filter-out graphics,$(NTRT)))"; $(NTLINK) -o build/tc/BIN/SH4JC.EXE $$R build/nt/jmp.obj $(patsubst %,build/nt/j_%.obj,jmath jcore jexec jlib) build/nt/j_sh4jvm_nm.obj $(patsubst %,build/nt/jc/%.obj,$(notdir $(basename $(JCSRC))))
 	mv build/tc/BIN/SH4JC.EXE build/tc/BIN/SH4JCC.EXE
 	if command -v $(XCC) >/dev/null; then $(MAKE) gcc-java && cp $(GJ)/JAVA.EXE $(GJ)/SH4JC.EXE build/tc/BIN/; \
 	else echo "no cross gcc: JAVA.EXE and SH4JC.EXE are the (slower) sh4cc builds"; cp build/tc/BIN/SH4JVM.EXE build/tc/BIN/JAVA.EXE; cp build/tc/BIN/SH4JCC.EXE build/tc/BIN/SH4JC.EXE; fi
 	$(MAKE) java/lib/classes/java/lang/Iterable.class
-	rm -rf build/tc/JAVA && mkdir -p build/tc/JAVA && cp -r java/lib/classes build/tc/JAVA/LIB
+	rm -rf build/tc/JAVA && mkdir -p build/tc/JAVA && python3 java/mkpak.py build/tc/JAVA/RT.PAK java/lib/classes
 	mkdir -p build/tc/EXAMPLES/JAVA && cp java/tests/classes/*.class build/tc/EXAMPLES/JAVA/ && cp java/tests/*.java java/tests2/*.java build/tc/EXAMPLES/JAVA/
 	for m in $(W32RT); do ./sh4cc $(W32I) ../lib/w32/$$m.c -o build/nt/$$m.obj || exit 1; done
 	cp neptune/include/*.h build/tc/INCLUDE/
@@ -177,7 +182,7 @@ neptune-tools: all build/rc
 	( cd ../apps/winhello && ../../sh4cc/build/rc winhello.rc -o ../../sh4cc/build/nt/winhelloRC.c )
 	./sh4cc $(W32I) -I ../apps/winhello build/nt/winhelloRC.c -o build/nt/winhelloRC.obj
 	./sh4cc $(W32I) -I ../apps/winhello ../apps/winhello/winhello.c -o build/nt/winhello.obj && $(NTLINK) -o build/tc/EXAMPLES/WIN/WINHELLO.EXE $(patsubst %,build/nt/%.obj,$(filter-out graphics softfp,$(NTRT))) build/nt/softfp.obj $(W32RT:%=build/nt/%.obj) build/nt/winhello.obj build/nt/winhelloRC.obj
-	for a in tc32 jb32 progman conhost; do \
+	for a in tc32 jb32 progman conhost guidemo notepad taskman winver paint logon; do \
 	  RCO=; if [ -f ../apps/$$a/$$a.rc ]; then \
 	    ( cd ../apps/$$a && ../../sh4cc/build/rc $$a.rc -o ../../sh4cc/build/nt/$${a}RC.c ) || exit 1; \
 	    ./sh4cc $(W32I) -I ../apps/$$a -I ../apps/tc32 build/nt/$${a}RC.c -o build/nt/$${a}RC.obj || exit 1; RCO=build/nt/$${a}RC.obj; fi; \
@@ -185,7 +190,7 @@ neptune-tools: all build/rc
 	  U=$$(echo $$a | tr a-z A-Z); \
 	  $(NTLINK) -o build/tc/BIN/$$U.EXE $(patsubst %,build/nt/%.obj,$(filter-out graphics softfp,$(NTRT))) build/nt/softfp.obj $(W32RT:%=build/nt/%.obj) build/nt/$$a.obj $$RCO || exit 1; \
 	done
-	mkdir -p build/tc/EXAMPLES/RC && cp ../apps/tc32/tc32.rc ../apps/tc32/tc32.h build/tc/EXAMPLES/RC/
+	mkdir -p build/tc/EXAMPLES/RC && cp ../apps/tc32/tc32.rc ../apps/tc32/tc32.h ../apps/tc32/tc32.ico ../apps/tc32/tools.bmp build/tc/EXAMPLES/RC/
 	cp $(NTRT:%=build/nt/%.obj) build/tc/LIB/
 	cp build/nt/iostream.obj build/tc/LIB/
 	python3 neptune/mkrsp.py build/tc/LIB/NTRT.RSP $(NTRT)

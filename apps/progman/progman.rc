@@ -4,6 +4,7 @@ IDR_MAIN MENU BEGIN
     POPUP "&File" BEGIN
         MENUITEM "&Run...", IDM_RUN
         MENUITEM SEPARATOR
+        MENUITEM "&Log Off...", IDM_LOGOFF
         MENUITEM "E&xit", IDM_EXIT
     END
     POPUP "&Window" BEGIN

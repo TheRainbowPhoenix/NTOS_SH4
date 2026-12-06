@@ -103,6 +103,7 @@ static HND obj_alloc(int type)
             memset(&gdi[i], 0, sizeof gdi[i]);
             gdi[i].used = 1;
             gdi[i].type = (UCHAR)type;
+            gdi[i].tid = PsGetCurrentThreadId();
             return (HND)(type << 16 | (i + 1));
         }
     return 0;
@@ -174,6 +175,25 @@ static int work_h(void);        /* wm.c: the screen above the on-screen keyboard
 /* drawing stops at the top of the keyboard: its pixels belong to osk.sys */
 static int w32_screen_h(void) { return work_h(); }
 
+/* A thread ended (returned, crashed, was killed): the pens, brushes, fonts, bitmaps, regions and DCs it made go too.
+ * The tables are small and shared by every program, so one program that dies with objects open would end drawing for all. */
+static void free_bitmap(int idx);
+static void gdi_release_thread(unsigned tid)
+{
+    for (int i = 0; i < MAX_DC; i++)
+        if (dcs[i].used && dcs[i].tid == tid) {
+            if (dcs[i].own_bmp) { GdiObj *o = obj_get(dcs[i].own_bmp, GT_BITMAP); if (o) { free_bitmap(o->u.bmp.index); o->used = 0; } }
+            dcs[i].used = 0;
+        }
+    for (int i = 0; i < MAX_GDI; i++) {
+        GdiObj *o = &gdi[i];
+        if (!o->used || o->stock || o->tid != tid) continue;
+        if (o->type == GT_BITMAP) free_bitmap(o->u.bmp.index);
+        if (o->type == GT_RGN && o->u.rgn) ExFreePool(o->u.rgn);
+        o->used = 0;
+    }
+}
+
 /* ------------------------------------------------------------------ DCs */
 static HND dc_alloc(void)
 {
@@ -182,6 +202,7 @@ static HND dc_alloc(void)
             DC *d = &dcs[i];
             memset(d, 0, sizeof *d);
             d->used = 1;
+            d->tid = PsGetCurrentThreadId();
             d->pen = stock[BLACK_PEN];
             d->brush = stock[WHITE_BRUSH];
             d->font = stock[SYSTEM_FONT];

@@ -19,6 +19,24 @@ ULONG pe_image_size(const void *file, ULONG length)
     const UCHAR *nt = nt_header(file, length);
     return nt ? le32(nt + 24 + 56) : 0;
 }
+/* One bit per page of the image, set for the pages the file fills (headers, section data); the others are .bss */
+ULONG pe_image_live(const void *file, ULONG length, UCHAR *map, ULONG mapBytes)
+{
+    const UCHAR *f = file, *nt = nt_header(f, length);
+    if (!nt) return 0;
+    const UCHAR *opt = nt + 24, *sec = opt + le16(nt + 20);
+    ULONG size = le32(opt + 56), hdr = le32(opt + 60), nsec = le16(nt + 6), pages = (size + 0xFFF) >> 12, live = 0;
+    if (pages > mapBytes * 8) return 0;
+    memset(map, 0, mapBytes);
+    if ((ULONG)(sec - f) + nsec * 40 > length) { memset(map, 0xFF, mapBytes); return pages; }
+    for (ULONG i = 0; i < nsec + 1; i++, sec += 40) {
+        ULONG va = i ? le32(sec - 40 + 12) : 0, raw = i ? le32(sec - 40 + 16) : hdr;
+        if (!raw) continue;
+        for (ULONG pg = va >> 12; pg <= (va + raw - 1) >> 12 && pg < pages; pg++) map[pg >> 3] |= (UCHAR)(1u << (pg & 7));
+    }
+    for (ULONG pg = 0; pg < pages; pg++) live += (map[pg >> 3] >> (pg & 7)) & 1;
+    return live;
+}
 int pe_section(const void *file, ULONG length, ULONG index, ULONG *rva, ULONG *size, int *writable)
 {
     const UCHAR *f = file, *nt = nt_header(f, length);
@@ -44,8 +62,8 @@ ULONG_PTR pe_export(ULONG_PTR base, const char *name)
             return base + le32(funcs + 4 * le16(ords + 2 * i));
     return 0;
 }
-NTSTATUS pe_load(const void *file, ULONG length, void *dest, PE_RESOLVE resolve,
-                 void *ctx, ULONG_PTR *entry)
+static NTSTATUS load(const void *file, ULONG length, void *dest, PE_RESOLVE resolve, void *ctx, ULONG_PTR *entry,
+                     const UCHAR *map)
 {
     const UCHAR *f = file, *nt = nt_header(f, length);
     UCHAR *d = dest;
@@ -55,7 +73,10 @@ NTSTATUS pe_load(const void *file, ULONG length, void *dest, PE_RESOLVE resolve,
     const UCHAR *sec = opt + le16(nt + 20);
     if ((ULONG)(sec - f) + nsec * 40 > length) return STATUS_INVALID_IMAGE_FORMAT;
 
-    memset(d, 0, size);
+    if (!map) memset(d, 0, size);
+    else    /* the pages that are not in the map are the caller's own zero pages: leave them alone (and untouched) */
+        for (ULONG pg = 0; pg < (size + 0xFFF) >> 12; pg++)
+            if ((map[pg >> 3] >> (pg & 7)) & 1) memset(d + pg * 4096, 0, 4096);
     memcpy(d, f, le32(opt + 60) < length ? le32(opt + 60) : length);
     for (ULONG i = 0; i < nsec; i++, sec += 40) {
         ULONG va = le32(sec + 12), raw = le32(sec + 16), at = le32(sec + 20);
@@ -94,4 +115,14 @@ NTSTATUS pe_load(const void *file, ULONG length, void *dest, PE_RESOLVE resolve,
     }
     *entry = (ULONG_PTR)d + le32(opt + 16);
     return STATUS_SUCCESS;
+}
+NTSTATUS pe_load(const void *file, ULONG length, void *dest, PE_RESOLVE resolve, void *ctx, ULONG_PTR *entry)
+{
+    return load(file, length, dest, resolve, ctx, entry, 0);
+}
+/* the pages outside `map` (see pe_image_live) are already zero: only the others are cleared */
+NTSTATUS pe_load_live(const void *file, ULONG length, void *dest, PE_RESOLVE resolve, void *ctx, ULONG_PTR *entry,
+                      const UCHAR *map)
+{
+    return load(file, length, dest, resolve, ctx, entry, map);
 }

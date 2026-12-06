@@ -66,6 +66,21 @@ BOOL DrawIcon(HDC dc, int x, int y, HICON icon)
     return (BOOL)CALL6(W32_DrawBits, dc, x, y, ic->w, ic->h, ic->bits);
 }
 
+BOOL DrawStripImage(HDC dc, int x, int y, int id, int index)
+{
+    const RESENTRY *e = find_res(5, id);
+    const BITMAPRES *b;
+    if (!e) return FALSE;
+    b = (const BITMAPRES *)e->data;
+    if (index < 0 || index >= b->n) return FALSE;
+    return (BOOL)CALL6(W32_DrawBits, dc, x, y, b->cell, b->cell, b->bits + (long)index * b->cell * b->cell);
+}
+int GetStripCells(int id)
+{
+    const RESENTRY *e = find_res(5, id);
+    return e ? ((const BITMAPRES *)e->data)->n : 0;
+}
+
 /* ---- DialogBox ---- */
 #define MAX_DLG 4
 static struct { HWND h; DLGPROC proc; int result, done; } dlg[MAX_DLG];

@@ -262,21 +262,42 @@ NTSTATUS NtQueryVirtualMemory(HANDLE Process, PVOID Base, ULONG Class, PVOID Buf
 }
 
 /* ---- images: loaded RW, then protected section by section ---- */
-void *MmAllocateImage(EPROCESS *p, ULONG pages)
+/* An image: the pages its file fills (map) are committed now; the rest (.bss) is committed a page at a time by the
+ * first touch (MiCommitDemand), so a compiler with a large static table only pays for what it uses. */
+void *MmAllocateImage(EPROCESS *p, ULONG pages, const UCHAR *map)
 {
     VAD *v;
+    ULONG live = 0;
+    for (ULONG i = 0; i < pages; i++) live += map ? (map[i >> 3] >> (i & 7)) & 1 : 1;
+    ULONG available, total;
+    MmQueryStatistics(&total, &available);
+    if (live > available) return 0;
     if (!NT_SUCCESS(reserve(p, 0, pages, PAGE_READWRITE, &v))) return 0;
-    if (!NT_SUCCESS(commit(p, index_of(v->Base), pages, PAGE_READWRITE))) {
-        drop_vad(p, v);
-        return 0;
+    ULONG first = index_of(v->Base);
+    for (ULONG i = 0; i < pages; i++) {
+        if (map && !((map[i >> 3] >> (i & 7)) & 1)) { MiPte[first + i] = PTE_RESERVED | PTE_DEMAND; continue; }
+        if (!NT_SUCCESS(commit(p, first + i, 1, PAGE_READWRITE))) { drop_vad(p, v); return 0; }
     }
     return v->Base;
+}
+int MiCommitDemand(ULONG index)
+{
+    ULONG total, available;
+    EPROCESS *p = PsGetCurrentProcess();
+    MmQueryStatistics(&total, &available);
+    if (!available || !p) return 0;
+    void *page = MmAllocatePageColoured(index & 1);
+    if (!page) return 0;
+    memset(page, 0, PAGE_SIZE);
+    MiPte[index] = PTE_RESERVED | PTE_COMMITTED | ((ULONG)(ULONG_PTR)page & PTE_PHYSICAL) | PTE_RW;
+    p->PrivatePages++;
+    return 1;
 }
 void MmProtectImageRange(void *base, ULONG length, ULONG protect)
 {
     ULONG first = index_of(base);
     for (ULONG i = first; i < first + PAGE_ALIGN_UP(length) / PAGE_SIZE && i < MI_PAGES; i++)
-        MiPte[i] = (MiPte[i] & (PTE_RESERVED | PTE_COMMITTED | PTE_PHYSICAL)) | protect_to_pte(protect);
+        MiPte[i] = (MiPte[i] & (PTE_RESERVED | PTE_COMMITTED | PTE_DEMAND | PTE_PHYSICAL)) | protect_to_pte(protect);
     MiFlushTlb();
 }
 

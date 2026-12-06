@@ -1,0 +1,14 @@
+#include "taskman.h"
+
+IDR_MAIN MENU BEGIN
+    POPUP "&File" BEGIN
+        MENUITEM "&Refresh", IDM_REFRESH
+        MENUITEM SEPARATOR
+        MENUITEM "E&xit", IDM_EXIT
+    END
+    POPUP "&Help" BEGIN
+        MENUITEM "&About Task Manager", IDM_ABOUT
+    END
+END
+
+IDI_APP ICON "taskman.ico"

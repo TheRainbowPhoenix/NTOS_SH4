@@ -87,7 +87,7 @@ static void cmd_ver(void)
 {
     SYSTEM_BASIC_INFORMATION i;
     query(SystemBasicInformation, &i, sizeof(i));
-    print("Neptune OS [Version 0.3.1]\n%s\n", i.BoardName);
+    print("Neptune OS [Version 0.3.2]\n%s\n", i.BoardName);
 }
 static void cmd_dir(const char *arg)
 {
@@ -626,9 +626,65 @@ static void cmd_help(void)
         "NTTEST HELP EXIT REBOOT SHUTDOWN\n"
         "Programs run by name: tvdemo, mmtest...\n");
 }
+static void execute(char *line);
+/* "cmd args > file" and ">> file" for the built-in commands. A program does the same itself (its runtime parses
+ * the redirection in the command line it is given), so those lines are passed through untouched. */
+static int is_builtin(const char *line)
+{
+    char verb[16];
+    ULONG n = 0, i;
+    while (line[n] && line[n] != ' ' && line[n] != '>' && line[n] != '\\' && line[n] != '.' && n < sizeof(verb) - 1) { verb[n] = line[n]; n++; }
+    verb[n] = 0;
+    for (i = 0; i < ARRAYSIZE(commands); i++) if (!rtl_stricmp(verb, commands[i])) return 1;
+    return 0;
+}
+static int redirected(char *line)
+{
+    char *p = line, name[96], path[192];
+    int quote = 0, append = 0;
+    ULONG n = 0;
+    HANDLE h, saved;
+    NTSTATUS st;
+    for (; *p; p++) {
+        if (*p == '"') quote = !quote;
+        else if (*p == '>' && !quote) break;
+    }
+    if (*p != '>' || !is_builtin(line)) return 0;
+    {
+        char *q = p + 1, *rest;
+        if (*q == '>') { append = 1; q++; }
+        while (*q == ' ') q++;
+        while (*q && *q != ' ' && n < sizeof(name) - 1) name[n++] = *q++;
+        name[n] = 0;
+        rest = q;
+        while (*rest == ' ') rest++;
+        *p = 0;                                      /* the command ends where the redirection starts */
+        while (p > line && p[-1] == ' ') *--p = 0;
+        if (*rest) { /* text after the file name is dropped, as the old cmd did for its own arguments */ }
+    }
+    if (!name[0]) { out("The syntax of the command is incorrect.\n"); errorLevel = 1; return 1; }
+    resolve(name, path, sizeof(path));
+    st = open_path(path, append ? FILE_OPEN_IF : FILE_OVERWRITE_IF, 0, &h);
+    if (!NT_SUCCESS(st)) { fail("redirect", st); return 1; }
+    if (append) {
+        int info[3];
+        IO_STATUS_BLOCK io;
+        if (NT_SUCCESS(NtQueryInformationFile(h, &io, info, 12, 5))) {
+            int end = info[1];
+            NtSetInformationFile(h, &io, &end, 4, 14);
+        }
+    }
+    saved = conOut;
+    conOut = h;
+    execute(line);
+    conOut = saved;
+    NtClose(h);
+    return 1;
+}
 static void execute(char *line)
 {
     char *arg = line;
+    if (redirected(line)) return;
     {   /* a program given by path: \TC\BIN\CC.EXE, C:\X.EXE, .\x, ..\x (used to be dropped silently) */
         ULONG t = 0;
         while (line[t] && line[t] != ' ') t++;
@@ -815,7 +871,7 @@ void NtProcessStartup(PEB_LITE *Peb)
             NtTerminateProcess(NtCurrentProcess(), (NTSTATUS)errorLevel);
         }
     }
-    out("\nNeptune OS [Version 0.3.1]\n(c) Phoebe. All rights reserved.\n\n");
+    out("\nNeptune OS [Version 0.3.2]\n(c) Phoebe. All rights reserved.\n\n");
     CONSOLE_INFO info;
     if (NT_SUCCESS(console(IOCTL_CONSOLE_GET_INFO, 0, 0, &info, sizeof(info)))) startColor = info.Attribute;
     for (;;) {

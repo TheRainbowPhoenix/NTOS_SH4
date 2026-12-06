@@ -12,20 +12,25 @@ static const Item items[] = {
     { "JB32",      "\\TC\\BIN\\JB32.EXE",                0xA320, "JB" },
     { "TC",        "\\TC\\BIN\\TC.EXE",                  0x0410, "TC" },
     { "WinHello",  "\\TC\\EXAMPLES\\WIN\\WINHELLO.EXE",  0xC800, "Wh" },
+    { "GUIDemo",   "\\TC\\BIN\\GUIDEMO.EXE",          0x07E0, "Gd" },
     { "CMD",       "\\TC\\BIN\\CONHOST.EXE",             0x0000, "C>" },
     { "RC",        "\\TC\\BIN\\RC.EXE",                  0x7BEF, "RC" },
+    { "Notepad",   "\\TC\\BIN\\NOTEPAD.EXE",             0xFFE0, "Np" },
+    { "Paint",     "\\TC\\BIN\\PAINT.EXE",               0xF800, "Pt" },
+    { "Tasks",     "\\TC\\BIN\\TASKMAN.EXE",             0x0410, "Tm" },
+    { "About",     "\\TC\\BIN\\WINVER.EXE",              0x001F, "Nt" },
 };
-#define NITEMS 6
+#define NITEMS 11
 #define CELL_W 96
 #define CELL_H 88
 
 static HWND hmain;
-static int sel = -1, cols = 3;
+static int sel = -1, cols = 3, top;       /* top: the first row shown */
 static char status[64];
 
 static void cell_rect(int i, RECT *r)
 {
-    r->left = 8 + (i % cols) * CELL_W; r->top = 8 + (i / cols) * CELL_H;
+    r->left = 8 + (i % cols) * CELL_W; r->top = 8 + (i / cols - top) * CELL_H;
     r->right = r->left + CELL_W - 8; r->bottom = r->top + CELL_H - 8;
 }
 static void draw_icon(HDC dc, const Item *it, int x, int y)
@@ -94,6 +99,17 @@ static BOOL FAR PASCAL RunProc(HWND d, UINT msg, WPARAM w, LPARAM l)
     }
     return 0;
 }
+static int rows_all(void) { return (NITEMS + cols - 1) / cols; }
+static int rows_vis(HWND h) { RECT r; int n; GetClientRect(h, &r); n = (r.bottom - 20 - 8) / CELL_H; return n < 1 ? 1 : n; }
+static void bars(HWND h)
+{
+    SCROLLINFO si;
+    int rv = rows_vis(h), ra = rows_all();
+    if (top > ra - rv) top = ra - rv;
+    if (top < 0) top = 0;
+    si.cbSize = sizeof si; si.fMask = SIF_ALL | SIF_DISABLENOSCROLL; si.nMin = 0; si.nMax = ra - 1; si.nPage = (UINT)rv; si.nPos = top; si.nTrackPos = 0;
+    SetScrollInfo(h, SB_VERT, &si, TRUE);
+}
 static LRESULT FAR PASCAL PmProc(HWND h, UINT msg, WPARAM w, LPARAM l)
 {
     switch (msg) {
@@ -102,6 +118,17 @@ static LRESULT FAR PASCAL PmProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         GetClientRect(h, &r);
         cols = r.right / CELL_W;
         if (cols < 1) cols = 1;
+        bars(h);
+        InvalidateRect(h, 0, TRUE);
+        return 0;
+    }
+    case WM_VSCROLL: {
+        int code = LOWORD(w), t = top, rv = rows_vis(h);
+        if (code == SB_LINEUP) t--; else if (code == SB_LINEDOWN) t++;
+        else if (code == SB_PAGEUP) t -= rv; else if (code == SB_PAGEDOWN) t += rv;
+        else if (code == SB_THUMBTRACK || code == SB_THUMBPOSITION) t = (int)((unsigned)w >> 16);
+        top = t;
+        bars(h);
         InvalidateRect(h, 0, TRUE);
         return 0;
     }
@@ -150,11 +177,14 @@ static LRESULT FAR PASCAL PmProc(HWND h, UINT msg, WPARAM w, LPARAM l)
     case WM_COMMAND:
         switch (LOWORD(w)) {
         case IDM_RUN: DialogBox(0, MAKEINTRESOURCE(IDD_RUN), h, RunProc); break;
+        case IDM_LOGOFF:
+            if (MessageBox(h, "Log off this session?", "Log Off", MB_YESNO) == IDYES) { WinExec("\\TC\\BIN\\LOGON.EXE", 1); DestroyWindow(h); }
+            break;
         case IDM_EXIT: DestroyWindow(h); break;
         case IDM_SWAP: TileCommand(TILE_SWAP); break;
         case IDM_RESIZE: TileCommand(TILE_RESIZE); break;
         case IDM_KEYBD: TileCommand(TILE_KEYBOARD); break;
-        case IDM_ABOUT: MessageBox(h, "Neptune Program Manager 0.3.1", "Program Manager", MB_OK); break;
+        case IDM_ABOUT: MessageBox(h, "Neptune Program Manager 0.3.2", "Program Manager", MB_OK); break;
         }
         return 0;
     case WM_DESTROY:
@@ -172,7 +202,7 @@ int WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     wc.style = 0; wc.lpfnWndProc = PmProc; wc.cbClsExtra = wc.cbWndExtra = 0; wc.hInstance = inst;
     wc.hIcon = 0; wc.hCursor = 0; wc.hbrBackground = COLOR_WINDOW + 1; wc.lpszMenuName = 0; wc.lpszClassName = "Progman";
     RegisterClass(&wc);
-    hmain = CreateWindow("Progman", "Program Manager", WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, 0, LoadMenu(inst, MAKEINTRESOURCE(IDR_MAIN)), inst, 0);
+    hmain = CreateWindow("Progman", "Program Manager", WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_VSCROLL, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, 0, LoadMenu(inst, MAKEINTRESOURCE(IDR_MAIN)), inst, 0);
     if (!hmain) return 1;
     ShowWindow(hmain, show);
     UpdateWindow(hmain);

@@ -177,5 +177,5 @@ NTSTATUS NtQueryVirtualMemory(HANDLE Process, PVOID Base, ULONG Class, PVOID Buf
     (void)Process; (void)Base; (void)Class; (void)Buffer; (void)Length; (void)Result;
     return STATUS_NOT_IMPLEMENTED;
 }
-void *MmAllocateImage(EPROCESS *p, ULONG pages) { (void)p; (void)pages; return 0; }
+void *MmAllocateImage(EPROCESS *p, ULONG pages, const UCHAR *map) { (void)p; (void)pages; (void)map; return 0; }
 void MmProtectImageRange(void *b, ULONG l, ULONG p) { (void)b; (void)l; (void)p; }

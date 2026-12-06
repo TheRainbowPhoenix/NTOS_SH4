@@ -1,4 +1,4 @@
-# Neptune OS 0.3.1
+# Neptune OS 0.3.2
 
 A small NT-shaped operating system prototype for SH4A calculators and
 dictionaries: one `NTKRNL.BIN`, loadable `.sys` drivers, `ntdll.dll`,
@@ -145,6 +145,23 @@ JDK iteration order, `Scanner`, `Random`, `Arrays`, `Collections` ...) and `java
 `File`, `PrintWriter`), checked against a real JDK. On the device `cc -r Foo.java` (or a `.PRJ`) compiles and runs; TC,
 TC32 and **JB32** call `CC.EXE`. Lambdas, records and `var` are not supported (clean error). The fx-CP400's BTU is not
 used. See `sh4cc/java/README.md` and `docs/STATUS.md`.
+
+### java.net, java.nio, reflection, regex, processes, big numbers (0.3.2)
+
+The library now has `java.nio` (buffers, `Charset`, `java.nio.file.Files/Path/Paths`), `java.util.regex`, reflection
+(`Class`, `Method`, `Field`, `Constructor`), `ProcessBuilder`/`Process` (several programs at once through the kernel's
+process manager), `BigInteger`/`BigDecimal` (pure Java) and **`java.net`**: `InetAddress`, `URI`, `URL`, `Socket`,
+`ServerSocket`, `DatagramSocket`, `HttpURLConnection` (plain HTTP), `URLEncoder/URLDecoder`. HTTPS, `SocketChannel`
+and `Proxy` are stubs that throw `UnsupportedOperationException`. The classes are one archive, `\TC\JAVA\RT.PAK`.
+
+The sockets sit on the kernel: **`net.sys`** (`\??\NET`, `drivers/net.c`, stack in `drivers/net/netstack.c`: IPv4,
+ICMP echo, UDP, TCP, DNS client, PPP with LCP and IPCP over a serial link (no authentication: run `pppd noauth`), HDLC framing, loopback). One IOCTL,
+`IOCTL_NET_CALL` with a `NET_CALL` (`neptuneio.h`), non-blocking; the Java side builds timeouts on top. The link is a
+second UART or a USB CDC-ACM serial port, as the ClassPad firmware's PPP and Telnet did, reached through
+`HalLinkPresent/Putc/Getc`. **No board sets `LinkBase` yet, so on a device only loopback (127.x) works**; the PPP side
+is tested against an in-process peer on the PC (`tests/net_test.c`) and the Windows direct-cable handshake
+(CLIENT / CLIENTSERVER) is answered. `NET.EXE` (`\TC\BIN`): `net`, `net config IP PEER DNS`, `net resolve HOST`,
+`net ping HOST`, `net get HOST/PATH`. The simulator can attach a real serial device with `NEPTUNE_LINK=/dev/...`.
 
 ## Console window (0.3.1)
 

@@ -118,3 +118,6 @@ void HalKeyScan(USHORT words[6]);
 int HalTouchRead(int *x, int *y);
 int HalDebugGetc(void);
 void HalDebugPutc(char c);
+int HalLinkPresent(void);
+void HalLinkPutc(unsigned char c);
+int HalLinkGetc(void);

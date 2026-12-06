@@ -32,7 +32,10 @@ ImagePath=\SystemRoot\System32\drivers\osk.sys
 Boards=cp400,exword,sim
 [Services\win32k]
 ImagePath=\SystemRoot\System32\drivers\win32k.sys
-Boards=cp400,d6600,qemu,sim
+Boards=cp400,d6600,a8500,qemu,sim
+[Services\net]
+ImagePath=\SystemRoot\System32\drivers\net.sys
+Boards=cp400,qemu,sim
 [Services\flash]
 ImagePath=\SystemRoot\System32\drivers\flash.sys
 Boards=cp400

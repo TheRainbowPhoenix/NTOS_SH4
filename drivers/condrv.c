@@ -266,6 +266,27 @@ static NTSTATUS vc_host_control(PIRP irp)
         if (next != v->tail) { v->in[v->head] = *(const ULONG *)irp->Buffer; v->head = next; KeSetEvent(&v->event); }
         return IoCompleteRequest(irp, STATUS_SUCCESS, 0);
     }
+    case IOCTL_CONSOLE_HOST_RESIZE: {
+        const CONSOLE_HOST_SIZE *z = irp->Buffer;
+        if (!z || irp->Length < sizeof(*z) || z->Columns < 10 || z->Columns > 100 || z->Rows < 4 || z->Rows > 60) break;
+        if (z->Columns != v->cols || z->Rows != v->rows) {
+            int nc = z->Columns, nr = z->Rows, drop = v->cy >= nr ? v->cy - nr + 1 : 0, keepc = nc < v->cols ? nc : v->cols;
+            USHORT *cells = ExAllocatePoolWithTag((ULONG)(nc * nr * 2), 0x43764F43);
+            if (!cells) return IoCompleteRequest(irp, STATUS_NO_MEMORY, 0);
+            for (int i = 0; i < nc * nr; i++) cells[i] = (USHORT)(v->attr << 8 | ' ');
+            for (int r = 0; r + drop < v->rows && r < nr; r++)
+                memcpy(cells + r * nc, v->cells + (r + drop) * v->cols, (size_t)keepc * 2);
+            if (v->cells) ExFreePool(v->cells);
+            v->cells = cells; v->capacity = (ULONG)(nc * nr);
+            v->cols = nc; v->rows = nr;
+            v->cy -= drop;
+            if (v->cx >= nc) v->cx = nc - 1;
+            if (v->savedY >= nr) v->savedY = nr - 1;
+            if (v->savedX >= nc) v->savedX = nc - 1;
+            v->version++;
+        }
+        return IoCompleteRequest(irp, STATUS_SUCCESS, 0);
+    }
     case IOCTL_CONSOLE_HOST_BREAK:
         PsDescendants(v->host, 1);
         return IoCompleteRequest(irp, STATUS_SUCCESS, 0);
@@ -631,7 +652,7 @@ static NTSTATUS full_screen(PIRP irp)
 static NTSTATUS con_control(PDEVICE_OBJECT d, PIRP irp)
 {
     UNREFERENCED(d);
-    if (irp->Code >= IOCTL_CONSOLE_HOST_CREATE && irp->Code <= IOCTL_CONSOLE_HOST_BREAK) return vc_host_control(irp);
+    if (irp->Code >= IOCTL_CONSOLE_HOST_CREATE && irp->Code <= IOCTL_CONSOLE_HOST_RESIZE) return vc_host_control(irp);
     if (irp->Code == IOCTL_CONSOLE_CLEAR) {
         VCON *v = vc_of_caller();
         if (v) { vc_fill(v, 0, v->cols * v->rows); v->cx = v->cy = 0; v->version++; return IoCompleteRequest(irp, STATUS_SUCCESS, 0); }

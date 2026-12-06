@@ -57,6 +57,9 @@ static ULONG_PTR resolve(void *ctx, const char *module, const char *name)
     if (!rtl_stricmp(module, "ntdll.dll")) return LdrNtdllExport(name);
     return 0;
 }
+/* SizeOfStackReserve of the image last loaded: the program runs on its thread's stack, so a compiler with deep
+ * recursion asks for more than the 48 KiB default */
+ULONG LdrStackReserve;
 NTSTATUS LdrLoadImage(const char *path, EPROCESS *owner, void **base, ULONG *pages, ULONG_PTR *entry)
 {
     /* \SystemRoot-relative and absolute names both go through Io */
@@ -64,15 +67,28 @@ NTSTATUS LdrLoadImage(const char *path, EPROCESS *owner, void **base, ULONG *pag
     ULONG size, filePages;
     NTSTATUS st = IoReadWholeFile(path, &file, &size, &filePages);
     if (!NT_SUCCESS(st)) return st;
+    {
+        const UCHAR *f = file;
+        ULONG pe = size > 0x40 ? f[0x3c] | f[0x3d] << 8 | f[0x3e] << 16 | (ULONG)f[0x3f] << 24 : 0;
+        LdrStackReserve = 0;
+        if (pe && pe + 24 + 76 < size) {
+            const UCHAR *o = f + pe + 24 + 72;
+            LdrStackReserve = o[0] | o[1] << 8 | o[2] << 16 | (ULONG)o[3] << 24;
+        }
+    }
     ULONG need = pe_image_size(file, size);
     *pages = (ULONG)(PAGE_ALIGN_UP(need) / PAGE_SIZE);
-    *base = !need ? 0 : owner ? MmAllocateImage(owner, *pages) : MmAllocatePages(*pages);
+    UCHAR liveMap[128];                 /* pages the file fills; an image over 4 MiB cannot be mapped anyway */
+    const UCHAR *map = owner && pe_image_live(file, size, liveMap, sizeof(liveMap)) ? liveMap : 0;
+    *base = !need ? 0 : owner ? MmAllocateImage(owner, *pages, map) : MmAllocatePages(*pages);
     if (!need) st = STATUS_INVALID_IMAGE_FORMAT;
     else if (!*base) st = STATUS_NO_MEMORY;
     else {
-        st = pe_load(file, size, *base, resolve, 0, entry);
+        st = owner && map ? pe_load_live(file, size, *base, resolve, 0, entry, map) : pe_load(file, size, *base, resolve, 0, entry);
         if (NT_SUCCESS(st)) {
-            HalSweepCache(*base, *pages * PAGE_SIZE);
+            if (!map) HalSweepCache(*base, *pages * PAGE_SIZE);
+            else for (ULONG pg = 0; pg < *pages; pg++)      /* not the .bss pages: touching one would commit it */
+                if ((map[pg >> 3] >> (pg & 7)) & 1) HalSweepCache((char *)*base + pg * PAGE_SIZE, PAGE_SIZE);
             if (owner) {
                 /* headers and every section that is not writable: read-only */
                 ULONG rva, length;
