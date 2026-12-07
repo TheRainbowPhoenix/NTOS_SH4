@@ -62,3 +62,10 @@ source; no code was copied. `tools/bcc.py` calls SH4CC, which is not included.
   Apache License v2.0 with LLVM Exceptions (SPDX in each file header).
 * `lib/jrt/openlibm/`: a subset of OpenLibm (fdlibm / FreeBSD msun derived code): MIT, BSD-2 and the original Sun
   fdlibm notice; see `lib/jrt/openlibm/LICENSE.md`. Supplied by the project owner.
+
+## 0.3.2 additions
+
+* `drivers/net/netstack.c`, `drivers/net.c`, `sh4cc/java/vm/jnet.c` and the `java.net`, `java.nio`, `java.util.regex`
+  and reflection library sources are new code written for this project (the PPP/TCP/IP behaviour follows RFC 791,
+  792, 768, 793, 1034, 1661, 1332, 1334 and 1662; wince-classpad was read for the link design only). The Java class
+  and method names follow the public JDK API; no JDK source was copied.
