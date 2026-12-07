@@ -14,6 +14,8 @@ TESTS = (
 ).split()
 ROOT_FILES = ('neptune.hh3', 'neptune.d01', 'ntos_sh.d01', 'NEPTUNE.IMG',
               'UPDADN2.BIN', 'qemu.bin')
+# The ClassPad loader reads the image into half of a 6 MiB region: the HH3 image must fit in 3 MiB (build/hh3/NEPTUNE.IMG).
+HH3_LIMIT = 3 << 20
 XFILES = ('NEPTUNE.IMG', *(name + '.exe' for name in TESTS))
 
 
@@ -81,6 +83,12 @@ def package(build, dist, artifacts):
                 (build / 'exword' / name).stat().st_size > 0,
                 f'missing or empty: {build / "exword" / name}')
     check((build / 'neptune.hh3').read_bytes(), 4096)
+    hh3_image = build / 'hh3' / 'NEPTUNE.IMG'
+    hh3_extras = build / 'hh3' / 'Neptune'
+    require(hh3_image.is_file() and hh3_extras.is_dir(), f'missing lean ClassPad image: {hh3_image} (make hh3)')
+    require(hh3_image.stat().st_size <= HH3_LIMIT - 32768,
+            f'ClassPad image is {hh3_image.stat().st_size} bytes; the loader accepts at most {HH3_LIMIT}')
+    hh3, hh3_names = image(hh3_image)
     full, full_names = image(build / 'NEPTUNE.IMG')
     small, small_names = image(build / 'exword' / 'NEPTUNE.IMG')
     require(len(small) < len(full), 'EX-word image must be smaller than full image')
@@ -112,7 +120,14 @@ def package(build, dist, artifacts):
     if artifacts.exists():
         shutil.rmtree(artifacts)
     copy(dist / 'neptune.hh3', artifacts / 'cp400/neptune.hh3')
-    copy(dist / 'NEPTUNE.IMG', artifacts / 'cp400/Neptune/NEPTUNE.IMG')
+    copy(hh3_image, dist / 'hh3' / 'NEPTUNE.IMG')
+    copy(hh3_image, artifacts / 'cp400/Neptune/NEPTUNE.IMG')
+    # The programs the lean image leaves out: copy next to NEPTUNE.IMG, they are found on H:
+    extras = artifacts / 'cp400-extras' / 'Neptune'
+    if (dist / 'hh3' / 'Neptune').exists():
+        shutil.rmtree(dist / 'hh3' / 'Neptune')
+    shutil.copytree(hh3_extras, dist / 'hh3' / 'Neptune')
+    shutil.copytree(hh3_extras, extras)
     # NTOSH is an update for an already-installed add-in, not an installer.
     target = artifacts / 'exword-ntosh'
     copy(dist / 'ntos_sh.d01', target / 'ntos_sh.d01')

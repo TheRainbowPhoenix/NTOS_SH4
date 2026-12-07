@@ -1,7 +1,8 @@
 Prebuilt from this source tree. NEVER RUN ON REAL HARDWARE. Back up first.
 Install steps: ../README.md    What is proven: ../docs/STATUS.md
 
-neptune.hh3 + NEPTUNE.IMG            fx-CP400 (NEPTUNE.IMG goes in \fls0\Neptune; it carries the \TC toolchain and the Windows examples, ~1 MB)
+neptune.hh3 + hh3/NEPTUNE.IMG        fx-CP400 (the lean 3 MB image goes in \fls0\Neptune; hh3/Neptune/* are optional extras, copy beside it, found on H:)
+NEPTUNE.IMG                          the full image (QEMU, development; too big for the ClassPad loader)
 ntos_sh.d01 + exword/NEPTUNE.IMG     EX-word, replacing an installed NTOSH add-in
 neptune.d01 + exword/NEPTUNE.IMG     EX-word, as an add-in of its own (no metadata)
 exword/*.exe                         test programs: copy beside NEPTUNE.IMG for nttest

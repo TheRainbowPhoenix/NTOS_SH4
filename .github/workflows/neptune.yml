@@ -44,6 +44,8 @@ jobs:
           # Fail in the packaging step, not at upload, if an output is missing.
           test -s build/artifacts/cp400/neptune.hh3
           test -s build/artifacts/cp400/Neptune/NEPTUNE.IMG
+          test "$(stat -c %s build/artifacts/cp400/Neptune/NEPTUNE.IMG)" -le 3112960   # 3 MiB loader room
+          test -d build/artifacts/cp400-extras/Neptune
           test -s build/artifacts/exword-ntosh/ntos_sh.d01
           test -s build/artifacts/exword-ntosh/NEPTUNE.IMG
           for region in jp cn; do
@@ -67,6 +69,13 @@ jobs:
         with:
           name: Neptune-CP400-HH3
           path: build/artifacts/cp400/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload ClassPad extras (optional, copy next to NEPTUNE.IMG)
+        uses: actions/upload-artifact@v7
+        with:
+          name: Neptune-CP400-extras
+          path: build/artifacts/cp400-extras/
           if-no-files-found: error
           retention-days: 30
       - name: Upload EX-word existing NTOSH add-in (both ROM profiles)
