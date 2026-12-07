@@ -28,6 +28,7 @@ int chdir(const char *path);
 int mkdir(const char *path);
 int rmdir(const char *path);
 int getdisk(void);
+int setdisk(int drive);      /* returns the number of drive letters (26); only C: is the current drive */
 int fnsplit(const char *path, char *drive, char *dir, char *name, char *ext);
 void fnmerge(char *path, const char *drive, const char *dir, const char *name, const char *ext);
 #endif

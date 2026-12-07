@@ -62,7 +62,7 @@ void KiSystemStartup(const LOADER_PARAMETER_BLOCK *block)
     free += PAGE_ALIGN_UP(BV_BUFFER_BYTES(HalBoard));
     if (copy.DebugBoot) {
         char line[64];
-        InbvDisplayString("Neptune OS 0.3.2\n");
+        InbvDisplayString("Neptune OS 0.3.4\n");
         rtl_snprintf(line, sizeof(line), "HAL: %s %ux%u", HalBoard->Name, HalBoard->Width, HalBoard->Height);
         step(line);
     }
@@ -137,6 +137,20 @@ NTSTATUS NtQuerySystemInformation(ULONG Class, PVOID Buffer, ULONG Length, PULON
         used = PsQueryProcesses(Buffer, Length / sizeof(SYSTEM_PROCESS_ENTRY)) * sizeof(SYSTEM_PROCESS_ENTRY);
     } else if (Class == SystemModuleInformation) {
         used = LdrQueryModules(Buffer, Length / sizeof(SYSTEM_MODULE_ENTRY)) * sizeof(SYSTEM_MODULE_ENTRY);
+    } else if (Class == 100) {                          /* SystemTlbInformation: the number of TLB refills so far (a unit that cannot take a miss, such as the SH7305 BTU, checks it) */
+        if (Length < 4) return STATUS_BUFFER_TOO_SMALL;
+        MiTlbStatistics((ULONG *)Buffer);
+        used = 4;
+    } else if (Class == 102) {                          /* contiguous physical pages, answered as their P1 address: memory the SH7305 BTU can use without the TLB */
+        ULONG *u = Buffer;
+        if (Length < 8) return STATUS_BUFFER_TOO_SMALL;
+        u[1] = (ULONG)(ULONG_PTR)MmAllocatePages(u[0]);
+        used = 8;
+    } else if (Class == 103) {                          /* ... and give them back */
+        ULONG *u = Buffer;
+        if (Length < 8) return STATUS_BUFFER_TOO_SMALL;
+        if (u[1]) MmFreePages((void *)(ULONG_PTR)u[1], u[0]);
+        used = 8;
     } else return STATUS_INVALID_INFO_CLASS;
     if (ReturnLength) *ReturnLength = used;
     return STATUS_SUCCESS;

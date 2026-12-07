@@ -50,7 +50,8 @@ typedef struct { unsigned Type, Key; int X, Y; } CONSOLE_EVENT;   /* X, Y: cells
 #define IOCTL_CONSOLE_HOST_BREAK   0x0001000Fu  /* Ctrl+C: the programs running in the console are ended (the shell stays) */
 #define IOCTL_CONSOLE_HOST_RESIZE  0x00010010u  /* in: CONSOLE_HOST_SIZE; the window changed size: the grid follows, the text is kept */
 typedef struct { int Columns, Rows; } CONSOLE_HOST_SIZE;
-typedef struct { unsigned Version; int Columns, Rows, CursorX, CursorY, CursorVisible, Clients, Changed; } CONSOLE_HOST_VIEW;
+#define IOCTL_CONSOLE_HOST_HISTORY 0x00010011u  /* in: unsigned first row; out: unsigned First, Count, then Count rows of 100 cells (scroll-back) */
+typedef struct { unsigned Version; int Columns, Rows, CursorX, CursorY, CursorVisible, Clients, Changed; unsigned Scrolled; } CONSOLE_HOST_VIEW;
 
 /* Pointer events travel in the input queue next to keys, in pixels */
 #define NINPUT_MOUSE(type, x, y) (0x80000000u | (unsigned)(type) << 28 | (unsigned)(x) << 14 | (unsigned)(y))

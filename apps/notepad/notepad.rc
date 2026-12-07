@@ -10,6 +10,8 @@ IDR_MAIN MENU BEGIN
         MENUITEM "E&xit", IDM_EXIT
     END
     POPUP "&Edit" BEGIN
+        MENUITEM "&Undo", IDM_UNDO
+        MENUITEM SEPARATOR
         MENUITEM "Cu&t", IDM_CUT
         MENUITEM "&Copy", IDM_COPY
         MENUITEM "&Paste", IDM_PASTE
@@ -17,20 +19,45 @@ IDR_MAIN MENU BEGIN
         MENUITEM SEPARATOR
         MENUITEM "Select &All", IDM_SELALL
         MENUITEM "Time/&Date", IDM_DATE
+        MENUITEM SEPARATOR
+        MENUITEM "&Word Wrap", IDM_WRAP
+        MENUITEM "&Status Bar", IDM_STATUS
     END
     POPUP "&Search" BEGIN
         MENUITEM "&Find...", IDM_FIND
         MENUITEM "Find &Next", IDM_FINDNEXT
+        MENUITEM "&Replace...", IDM_REPLACE
+        MENUITEM SEPARATOR
+        MENUITEM "&Go To...", IDM_GOTO
     END
     POPUP "&Help" BEGIN
         MENUITEM "&About Notepad", IDM_ABOUT
     END
 END
 
-IDD_FIND DIALOG 0, 0, 320, 100 CAPTION "Find" HEIGHT 35 ALIGN TOP BEGIN
+IDD_FIND DIALOG 0, 0, 320, 120 CAPTION "Find" HEIGHT 42 ALIGN TOP BEGIN
     LTEXT "Find what:", -1, 8, 8, 200, 14
     EDITTEXT IDC_FIND, 8, 26, 290, 20
-    DEFPUSHBUTTON "Find Next", 1, 60, 60, 90, 26
+    AUTOCHECKBOX "Match case", IDC_CASE, 8, 52, 200, 18
+    DEFPUSHBUTTON "Find Next", 1, 60, 80, 90, 26
+    PUSHBUTTON "Cancel", 2, 170, 80, 80, 26
+END
+
+IDD_REPLACE DIALOG 0, 0, 320, 150 CAPTION "Replace" HEIGHT 52 ALIGN TOP BEGIN
+    LTEXT "Find what:", -1, 8, 4, 200, 14
+    EDITTEXT IDC_FIND, 8, 20, 290, 20
+    LTEXT "Replace with:", -1, 8, 44, 200, 14
+    EDITTEXT IDC_REPL, 8, 60, 290, 20
+    AUTOCHECKBOX "Match case", IDC_CASE, 8, 84, 200, 18
+    DEFPUSHBUTTON "Replace", 1, 8, 110, 90, 26
+    PUSHBUTTON "Replace All", 3, 106, 110, 100, 26
+    PUSHBUTTON "Cancel", 2, 214, 110, 80, 26
+END
+
+IDD_GOTO DIALOG 0, 0, 320, 100 CAPTION "Go To Line" HEIGHT 35 ALIGN TOP BEGIN
+    LTEXT "Line number:", -1, 8, 8, 200, 14
+    EDITTEXT IDC_LINE, 8, 26, 120, 20
+    DEFPUSHBUTTON "OK", 1, 60, 60, 80, 26
     PUSHBUTTON "Cancel", 2, 170, 60, 80, 26
 END
 

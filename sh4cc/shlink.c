@@ -1,6 +1,6 @@
 /* shlink: a small static linker for SH4 ELF32 big-endian objects, small enough to run on device.
  *
- *   shlink [-f edl|bin|exe] [-e symbol] [-base address] [-map] -o output input.obj ...
+ *   shlink [-f edl|bin|exe] [-e symbol] [-base address] [-map] [-M mapfile] -o output input.obj ...
  *
  * -f edl (default): Edelweiss payload. A static ELF executable with .edl.reloc and the
  *      relocation sections, so the loader can move it into its arena.
@@ -718,13 +718,14 @@ void write_exe(int entry)
     pe_relocations(1);
     elf_pad(reloc_file + round_up(reloc_size, 0x200));
 }
+int map_fd = 1;
 void print_hex(int v)
 {
     char t[9];
     int i;
     for (i = 0; i < 8; i++)
         t[i] = "0123456789abcdef"[(v >> (28 - 4 * i)) & 15];
-    write(1, t, 8);
+    write(map_fd, t, 8);
 }
 void print_map(void)
 {
@@ -732,11 +733,11 @@ void print_map(void)
     int n;
     for (i = 0; i < global_count; i++) {
         print_hex(get_word(global_entry[i] + 4));
-        write(1, " ", 1);
+        write(map_fd, " ", 1);
         for (n = 0; global_name[i][n]; n++)
             ;
-        write(1, global_name[i], n);
-        write(1, "\n", 1);
+        write(map_fd, global_name[i], n);
+        write(map_fd, "\n", 1);
     }
 }
 int parse_address(char *s)
@@ -764,6 +765,7 @@ static int tool_main(int argc, char **argv)
     char *entry_name = 0;
     int flat = 0;
     int map = 0;
+    char *mapname = 0;
     int have_base = 0;
     int g;
     int entry;
@@ -785,6 +787,10 @@ static int tool_main(int argc, char **argv)
             have_base = 1;
         } else if (same(argv[i], "-map"))
             map = 1;
+        else if (same(argv[i], "-M") && i + 1 < argc) {   /* the map goes to a file: "address name" lines, for the debugger */
+            map = 2;
+            mapname = argv[++i];
+        }
         else if (same(argv[i], "-l") && i + 1 < argc) {
             load_object(argv[++i]);
             object_lib[object_count - 1] = 1;
@@ -838,8 +844,15 @@ static int tool_main(int argc, char **argv)
         write_edl(entry);
     if (!elf_close())
         fail("cannot write output", output);
+    if (map == 2) {
+        map_fd = open(mapname, OUTPUT_FLAGS, 420);
+        if (map_fd < 0)
+            fail("cannot open map file", mapname);
+    }
     if (map)
         print_map();
+    if (map == 2)
+        close(map_fd);
     return 0;
 }
 

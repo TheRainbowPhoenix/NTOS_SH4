@@ -12,7 +12,7 @@ class ExQ:
     def __init__(self, elf, extra=(), log=None):
         self.dir = tempfile.mkdtemp(prefix="exq")
         self.mon, self.qmp = self.dir + "/mon", self.dir + "/qmp"
-        args = [QEMU, "-machine", "exword", "-kernel", elf, "-display", "none", "-serial", "none",
+        args = [QEMU, "-machine", "exword" + os.environ.get("EXQ_MACHINE_OPTS", ""), "-kernel", elf, "-display", "none", "-serial", "none",
                 "-monitor", "unix:%s,server,nowait" % self.mon, "-gdb", "unix:%s,server,nowait" % (self.dir + "/gdb"), "-qmp", "unix:%s,server,nowait" % self.qmp,
                 "-d", "guest_errors,unimp", "-D", log or self.dir + "/qemu.log"] + list(extra)
         self.p = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=open(self.dir + "/stderr.txt", "wb"))
@@ -30,7 +30,7 @@ class ExQ:
                "z": (3,5), "x": (4,4), "c": (5,4), "v": (5,7), "b": (5,7), "n": (6,4), "m": (7,3)}
     LETTERS["v"] = (5,5); LETTERS["b"] = (5,7)
     NAMED = {"\n": (6,6), "enter": (6,6), "del": (8,4), "bs": (8,4), "esc": (5,6), "exit": (5,6), " ": (4,5), "tab": (8,6),
-             "up": (6,7), "down": (7,6), "left": (7,7), "right": (8,7), "pgup": (3,7), "pgdn": (4,7),
+             "up": (7,6), "down": (6,7), "left": (7,7), "right": (8,7), "pgup": (3,7), "pgdn": (4,7),
              "f1": (1,1), "f2": (1,2), "f3": (1,3), "f4": (1,4), "f5": (1,5), "f6": (1,6), "f7": (1,7), "f10": (2,1),
              "audio": (8,5), "layout": (4,6)}
     SHIFT, ALPHA = (3,4), (8,3)

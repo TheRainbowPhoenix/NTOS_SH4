@@ -27,6 +27,8 @@ typedef struct {
 #define VC_MAX 4
 #define VC_IN 64
 #define VC_CLIENTS 8
+#define VC_HIST 160
+#define VC_HW 100
 struct VCON {
     ULONG host;                          /* process id of the host; 0: free */
     int cols, rows, cx, cy, hidden, inverse, savedX, savedY;
@@ -34,6 +36,8 @@ struct VCON {
     UCHAR attr, defAttr;
     USHORT *cells;
     ULONG capacity;                      /* cells allocated */
+    USHORT *hist;                        /* scroll-back: VC_HIST rows of VC_HW cells (kept across consoles) */
+    ULONG hcount;                        /* rows ever scrolled off the top */
     ULONG version;
     ULONG in[VC_IN], head, tail;
     KEVENT event;
@@ -70,6 +74,13 @@ static void vc_fill(VCON *v, int from, int to)
 }
 static void vc_scroll(VCON *v)
 {
+    if (v->hist) {                       /* the top row goes to the scroll-back */
+        USHORT *d = v->hist + (size_t)(v->hcount % VC_HIST) * VC_HW;
+        int n = v->cols < VC_HW ? v->cols : VC_HW;
+        memcpy(d, v->cells, (size_t)n * 2);
+        for (int i = n; i < VC_HW; i++) d[i] = 0x0720;
+        v->hcount++;
+    }
     memmove(v->cells, v->cells + v->cols, (size_t)(v->rows - 1) * v->cols * 2);
     vc_fill(v, (v->rows - 1) * v->cols, v->rows * v->cols);
     v->cy--;
@@ -213,10 +224,12 @@ static NTSTATUS vc_host_control(PIRP irp)
             if (vcons[i].host) continue;
             v = &vcons[i];
             {
-                USHORT *keep = v->cells;
+                USHORT *keep = v->cells, *keepHist = v->hist;
                 ULONG keepCap = v->capacity;
                 memset(v, 0, sizeof(*v));
                 v->cells = keep; v->capacity = keepCap;
+                v->hist = keepHist;
+                if (!v->hist) v->hist = ExAllocatePoolWithTag(VC_HIST * VC_HW * 2, 0x43764F43);
             }
             if (v->capacity < (ULONG)(z->Columns * z->Rows)) {
                 if (v->cells) { ExFreePool(v->cells); v->cells = 0; v->capacity = 0; }
@@ -253,12 +266,26 @@ static NTSTATUS vc_host_control(PIRP irp)
         out->CursorVisible = !v->hidden;
         out->Clients = (int)PsDescendants(v->host, 0);
         out->Changed = last != v->version;
+        out->Scrolled = v->hcount;
         if (out->Changed && irp->OutLength >= need) {
             memcpy(out + 1, v->cells, (size_t)v->cols * v->rows * 2);
             return IoCompleteRequest(irp, STATUS_SUCCESS, need);
         }
         out->Changed = 0;
         return IoCompleteRequest(irp, STATUS_SUCCESS, sizeof(*out));
+    }
+    case IOCTL_CONSOLE_HOST_HISTORY: {      /* in: first absolute row wanted; out: First, Count, then Count rows of VC_HW cells */
+        ULONG from = irp->Buffer && irp->Length >= 4 ? *(const ULONG *)irp->Buffer : 0, *o = irp->OutBuffer;
+        ULONG oldest = v->hcount > VC_HIST ? v->hcount - VC_HIST : 0, n, room;
+        if (!o || irp->OutLength < 8 + VC_HW * 2 || !v->hist) break;
+        if (from < oldest) from = oldest;
+        if (from > v->hcount) from = v->hcount;
+        room = (irp->OutLength - 8) / (VC_HW * 2);
+        n = v->hcount - from;
+        if (n > room) n = room;
+        o[0] = from; o[1] = n;
+        for (ULONG i = 0; i < n; i++) memcpy((USHORT *)(o + 2) + i * VC_HW, v->hist + (size_t)((from + i) % VC_HIST) * VC_HW, VC_HW * 2);
+        return IoCompleteRequest(irp, STATUS_SUCCESS, 8 + n * VC_HW * 2);
     }
     case IOCTL_CONSOLE_HOST_KEY: {
         ULONG next = (v->head + 1) % VC_IN;
@@ -652,7 +679,7 @@ static NTSTATUS full_screen(PIRP irp)
 static NTSTATUS con_control(PDEVICE_OBJECT d, PIRP irp)
 {
     UNREFERENCED(d);
-    if (irp->Code >= IOCTL_CONSOLE_HOST_CREATE && irp->Code <= IOCTL_CONSOLE_HOST_RESIZE) return vc_host_control(irp);
+    if (irp->Code >= IOCTL_CONSOLE_HOST_CREATE && irp->Code <= IOCTL_CONSOLE_HOST_HISTORY) return vc_host_control(irp);
     if (irp->Code == IOCTL_CONSOLE_CLEAR) {
         VCON *v = vc_of_caller();
         if (v) { vc_fill(v, 0, v->cols * v->rows); v->cx = v->cy = 0; v->version++; return IoCompleteRequest(irp, STATUS_SUCCESS, 0); }

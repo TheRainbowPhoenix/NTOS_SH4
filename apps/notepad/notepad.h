@@ -2,7 +2,17 @@
 #define IDD_FIND     2
 #define IDD_ABOUT    3
 #define IDI_APP      4
+#define IDD_REPLACE  5
+#define IDD_GOTO     6
 #define IDC_FIND     300
+#define IDC_REPL     301
+#define IDC_CASE     302
+#define IDC_LINE     303
+#define IDM_UNDO     117
+#define IDM_REPLACE  122
+#define IDM_GOTO     123
+#define IDM_STATUS   124
+#define IDM_SLEEPREP 3
 #define IDM_NEW      100
 #define IDM_OPEN     101
 #define IDM_SAVE     102
@@ -19,3 +29,4 @@
 #define IDM_FINDNEXT 121
 #define IDM_ABOUT    150
 #define IDC_EDIT     400
+#define IDC_STATUS   401

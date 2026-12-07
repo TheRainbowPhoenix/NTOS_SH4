@@ -125,7 +125,7 @@ build/sh4jvm-soft: $(JVMSRC) java/vm/jvm.h java/vm/jsoft.c java/vm/jsoftm.c java
 	$(CC) $(CFLAGS) -fno-strict-aliasing -DSH4JVM_SINGLE -DJ_SOFT64 -DJ_NOMATH -o $@ java/vm/sh4jvm.c
 # Discover the inputs in Make once, using the same list for dependencies and javac.
 # A shell substitution in a recipe would need $, not $.
-JAVA_LIB_SRC := $(sort $(wildcard java/lib/src/java/*/*.java java/lib/src/java/*/*/*.java java/lib/src/java/*/*/*/*.java))
+JAVA_LIB_SRC := $(sort $(wildcard java/lib/src/java/*/*.java java/lib/src/java/*/*/*.java java/lib/src/java/*/*/*/*.java java/lib/src/neptune/*/*.java))
 JAVAC ?= javac
 java/lib/classes/java/lang/Iterable.class: $(JAVA_LIB_SRC)
 	@test -n "$(JAVA_LIB_SRC)" || { echo "ERROR: Java class library sources missing" >&2; exit 1; }
@@ -151,6 +151,8 @@ neptune-tools: all sh4cc-big build/rc
 	./sh4cc $(NTI) neptune/tc/RC.C -o build/nt/rc.obj
 	./sh4cc $(NTI) neptune/tc/NET.C -o build/nt/net.obj
 	./sh4cc $(NTI) neptune/tc/ECHO.C -o build/nt/echo.obj
+	./sh4cc $(NTI) neptune/tc/OBJDUMP.C -o build/nt/objdump.obj
+	./sh4cc $(NTI) neptune/dbg.c -o build/nt/dbg.obj
 	R="$(patsubst %,build/nt/%.obj,$(filter-out graphics,$(NTRT)))"; \
 	$(NTLINK) -o build/tc/BIN/SH4CC.EXE $$(echo $$R | sed 's/build.nt.softfp.obj//') build/nt/sh4cc.obj && \
 	$(NTLINK) -o build/tc/BIN/SHLINK.EXE $$R build/nt/shlink.obj && \
@@ -160,9 +162,12 @@ neptune-tools: all sh4cc-big build/rc
 	$(NTLINK) -o build/tc/BIN/SH4CPP.EXE $$R build/nt/sh4cpp.obj && \
 	$(NTLINK) -o build/tc/BIN/RC.EXE $$R build/nt/rc.obj && \
 	$(NTLINK) -o build/tc/BIN/NET.EXE $$R build/nt/net.obj && \
+	$(NTLINK) -o build/tc/BIN/OBJDUMP.EXE $$R build/nt/objdump.obj && \
 	$(NTLINK) -o build/tc/BIN/ECHO.EXE $$R build/nt/echo.obj
 	for f in jmath jcore jexec jlib sh4jvm; do ./sh4cc-big $(NTI) -I java/vm -DSH4JVM_DEFLIB='"\\TC\\JAVA\\RT.PAK"' java/vm/$$f.c -o build/nt/j_$$f.obj || exit 1; done
 	R="$(patsubst %,build/nt/%.obj,$(filter-out graphics,$(NTRT)))"; $(NTLINK) -o build/tc/BIN/SH4JVM.EXE $$R $(patsubst %,build/nt/j_%.obj,jmath jcore jexec jlib sh4jvm)
+	for f in jmath jcore jexec jlib sh4jvm jbtu; do ./sh4cc-big $(NTI) -I java/vm -DJ_BTU -DSH4JVM_DEFLIB='"\\TC\\JAVA\\RT.PAK"' java/vm/$$f.c -o build/nt/jb_$$f.obj || exit 1; done
+	R="$(patsubst %,build/nt/%.obj,$(filter-out graphics,$(NTRT)))"; $(NTLINK) -o build/tc/BIN/JAVAB.EXE $$R $(patsubst %,build/nt/jb_%.obj,jmath jcore jexec jlib sh4jvm jbtu)
 	./sh4cc-big $(NTI) neptune/jmp.c -o build/nt/jmp.obj || exit 1
 	mkdir -p build/nt/jc && ./sh4cc-big $(NTI) -I java/vm -DSH4JVM_NOMAIN -DSH4JVM_DEFLIB='"\\TC\\JAVA\\RT.PAK"' java/vm/sh4jvm.c -o build/nt/j_sh4jvm_nm.obj || exit 1
 	for f in $(notdir $(basename $(JCSRC))); do ./sh4cc $(NTI) -I java/vm -I java/jc -DSH4JVM_DEFLIB='"\\TC\\JAVA\\RT.PAK"' java/jc/$$f.c -o build/nt/jc/$$f.obj || exit 1; done
@@ -175,17 +180,28 @@ neptune-tools: all sh4cc-big build/rc
 	mkdir -p build/tc/EXAMPLES/JAVA && cp java/tests/classes/*.class build/tc/EXAMPLES/JAVA/ && cp java/tests/*.java java/tests2/*.java build/tc/EXAMPLES/JAVA/
 	for m in $(W32RT); do ./sh4cc $(W32I) ../lib/w32/$$m.c -o build/nt/$$m.obj || exit 1; done
 	cp neptune/include/*.h build/tc/INCLUDE/
-	cp ../sdk/include/windows.h ../sdk/include/winconst.h ../sdk/include/w32k.h build/tc/INCLUDE/
+	cp ../sdk/include/windows.h ../sdk/include/winconst.h ../sdk/include/w32k.h ../sdk/include/commctrl.h ../sdk/include/windowsx.h ../sdk/include/commdlg.h ../sdk/include/shellapi.h ../sdk/include/neptres.h ../sdk/include/prsht.h ../sdk/include/winext.h build/tc/INCLUDE/
+	./sh4cc $(W32I) ../lib/w32/commctl.c -o build/nt/commctl.obj && cp build/nt/commctl.obj build/tc/LIB/commctl.obj
 	cp $(W32RT:%=build/nt/%.obj) build/tc/LIB/
+	$(MAKE) --no-print-directory sh4cc-big
+	./sh4cc-big $(W32I) ../lib/w32/compat.c -o build/nt/compat.obj && cp build/nt/compat.obj build/tc/LIB/COMPAT.OBJ
+	./sh4cc-big $(W32I) ../lib/w32/psheet.c -o build/nt/psheet.obj && cp build/nt/psheet.obj build/tc/LIB/PSHEET.OBJ
+	cp build/nt/dbg.obj build/tc/LIB/DBG.OBJ
+	for a in hdump dragdrop cmdlg ffind expert; do U=$$(echo $$a | tr a-z A-Z); D=neptune/examples/borland/WIN32/$$U; X=; case $$a in expert) X="build/nt/commctl.obj build/nt/psheet.obj";; esac; \
+	  ( cd $$D && ../../../../../build/rc $$a.rc -o ../../../../../build/nt/$${a}RC.c ) || exit 1; \
+	  ./sh4cc $(W32I) -I $$D build/nt/$${a}RC.c -o build/nt/$${a}RC.obj || exit 1; \
+	  ./sh4cc $(W32I) -I $$D $$D/$$a.c -o build/nt/$$a.obj || exit 1; \
+	  $(NTLINK) -o build/nt/$$U.EXE $(patsubst %,build/nt/%.obj,$(filter-out graphics softfp,$(NTRT))) build/nt/softfp.obj $(W32RT:%=build/nt/%.obj) build/nt/compat.obj $$X build/nt/$$a.obj build/nt/$${a}RC.obj || exit 1; done
 	python3 neptune/mkrsp.py build/tc/LIB/WINRT.RSP $(NTRT) $(W32RT)
 	mkdir -p build/tc/EXAMPLES/WIN && cp ../apps/winhello/winhello.c ../apps/winhello/winhello.h ../apps/winhello/winhello.rc ../apps/winhello/winhello.ico build/tc/EXAMPLES/WIN/
+	mkdir -p build/tc/EXAMPLES/WIN && cp ../apps/ccdemo/ccdemo.c ../apps/ccdemo/ccdemo.h ../apps/ccdemo/ccdemo.rc ../apps/ccdemo/ccdemo.ico ../apps/ccdemo/icons.bmp ../apps/fileman/fileman.c ../apps/fileman/fileman.h ../apps/fileman/fileman.rc ../apps/fileman/fileman.ico ../apps/fileman/fmicons.bmp ../apps/fileman/tools.bmp build/tc/EXAMPLES/WIN/
 	( cd ../apps/winhello && ../../sh4cc/build/rc winhello.rc -o ../../sh4cc/build/nt/winhelloRC.c )
 	./sh4cc $(W32I) -I ../apps/winhello build/nt/winhelloRC.c -o build/nt/winhelloRC.obj
 	./sh4cc $(W32I) -I ../apps/winhello ../apps/winhello/winhello.c -o build/nt/winhello.obj && $(NTLINK) -o build/tc/EXAMPLES/WIN/WINHELLO.EXE $(patsubst %,build/nt/%.obj,$(filter-out graphics softfp,$(NTRT))) build/nt/softfp.obj $(W32RT:%=build/nt/%.obj) build/nt/winhello.obj build/nt/winhelloRC.obj
-	for a in tc32 jb32 progman conhost guidemo notepad taskman winver paint logon; do \
-	  RCO=; if [ -f ../apps/$$a/$$a.rc ]; then \
+	for a in tc32 jb32 progman conhost guidemo notepad taskman winver paint logon ccdemo fileman; do \
+	  RCO=; case $$a in ccdemo|fileman) RCO=build/nt/commctl.obj;; esac; if [ -f ../apps/$$a/$$a.rc ]; then \
 	    ( cd ../apps/$$a && ../../sh4cc/build/rc $$a.rc -o ../../sh4cc/build/nt/$${a}RC.c ) || exit 1; \
-	    ./sh4cc $(W32I) -I ../apps/$$a -I ../apps/tc32 build/nt/$${a}RC.c -o build/nt/$${a}RC.obj || exit 1; RCO=build/nt/$${a}RC.obj; fi; \
+	    ./sh4cc $(W32I) -I ../apps/$$a -I ../apps/tc32 build/nt/$${a}RC.c -o build/nt/$${a}RC.obj || exit 1; RCO="$$RCO build/nt/$${a}RC.obj"; fi; \
 	  ./sh4cc $(W32I) -I ../apps/$$a -I ../apps/tc32 ../apps/$$a/$$a.c -o build/nt/$$a.obj || exit 1; \
 	  U=$$(echo $$a | tr a-z A-Z); \
 	  $(NTLINK) -o build/tc/BIN/$$U.EXE $(patsubst %,build/nt/%.obj,$(filter-out graphics softfp,$(NTRT))) build/nt/softfp.obj $(W32RT:%=build/nt/%.obj) build/nt/$$a.obj $$RCO || exit 1; \

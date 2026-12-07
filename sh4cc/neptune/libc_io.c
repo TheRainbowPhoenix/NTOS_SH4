@@ -377,6 +377,7 @@ long lseek(int fd, long offset, int whence)
 }
 long tell(int fd) { return sys_seek(fd, -1); }
 long filelength(int fd) { return sys_size(fd); }
+int fileno(FILE *f) { return f ? f->fd : -1; }
 int eof(int fd) { return tell(fd) >= sys_size(fd); }
 int access(const char *path, int mode)
 {
@@ -466,7 +467,7 @@ void gettime(struct time *t)
 }
 
 /* ---- dir.h ---- */
-static struct sys_find searches[4];
+static struct sys_find searches[16];
 static void fill_block(struct ffblk *b, struct sys_find *f)
 {
     b->ff_attrib = f->attributes;
@@ -481,9 +482,9 @@ int findfirst(const char *pattern, struct ffblk *b, int attrib)
     struct sys_find *f;
     char directory[80];
     char *slash;
-    for (slot = 0; slot < 4 && searches[slot].handle; slot++)
+    for (slot = 0; slot < 16 && searches[slot].handle; slot++)
         ;
-    if (slot == 4) {
+    if (slot == 16) {
         errno = EMFILE;
         return -1;
     }
@@ -520,6 +521,7 @@ int chdir(const char *path) { return sys_chdir(path); }
 int mkdir(const char *path) { return sys_mkdir(path); }
 int rmdir(const char *path) { return sys_unlink(path); }
 int getdisk(void) { return 2; }
+int setdisk(int drive) { return 26; }
 int fnsplit(const char *path, char *drive, char *dir, char *name, char *ext)
 {
     const char *p = path;

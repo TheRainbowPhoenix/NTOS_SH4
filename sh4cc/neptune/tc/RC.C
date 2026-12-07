@@ -21,7 +21,7 @@
 #include <string.h>
 #include <ctype.h>
 
-#define MAXTOK 128
+#define MAXTOK 256
 #define MAXDEF 400
 #define MAXOUT 600
 
@@ -54,6 +54,25 @@ static void define(char *name, long v)
         defname[ndef][31] = 0;
         defval[ndef++] = v;
     }
+}
+/* Win16 style: a resource named by an identifier or a string ("hdump ICON ...", "ABOUT" DIALOG ...) gets an id from 0x7000 up; the table
+ * carries the names (type 9) so that LoadIcon("hdump"), DialogBox(.., "ABOUT", ..) find them (res.c compares without case) */
+static char resname[64][32];
+static long resid[64];
+static int nresname;
+static long name_id(char *name)
+{
+    char up[32];
+    long v;
+    int i;
+    for (i = 0; name[i] && i < 31; i++) up[i] = name[i] >= 'a' && name[i] <= 'z' ? name[i] - 32 : name[i];
+    up[i] = 0;
+    for (i = 0; i < nresname; i++) if (!strcmp(resname[i], up)) return resid[i];
+    if (nresname >= 64) return 0x7000;
+    strcpy(resname[nresname], up);
+    v = 0x7000 + nresname;
+    resid[nresname++] = v;
+    return v;
 }
 static int lookup(char *name, long *v)
 {
@@ -136,6 +155,7 @@ static void next(void)
         if (src[pos] == '#') {                    /* #define / #include / anything else is skipped */
             char word[16];
             pos++;
+            while (src[pos] == ' ' || src[pos] == '\t') pos++;
             k = 0;
             while (isalpha((unsigned char)src[pos]) && k < 15) word[k++] = src[pos++];
             word[k] = 0;
@@ -146,7 +166,7 @@ static void next(void)
                 k = 0;
                 while (src[pos] && src[pos] != close && src[pos] != '\n' && k < 79) name[k++] = src[pos++];
                 name[k] = 0;
-                if (!strcmp(name, "windows.h") || !strcmp(name, "winconst.h")) { }
+                if (!strcmp(name, "windows.h") || !strcmp(name, "winconst.h") || !strcmp(name, "windowsx.h") || !strcmp(name, "commdlg.h") || !strcmp(name, "shellapi.h") || !strcmp(name, "commctrl.h")) { }
                 else read_header(name);
             } else if (!strcmp(word, "define")) {
                 char nm[40];
@@ -194,6 +214,7 @@ static void next(void)
                 if (c == 'n') c = '\n';
                 else if (c == 't') c = '\t';
                 else if (c == '0') c = 0;
+                else if (c == 'a') continue;                      /* Win16 \a: the right-aligned menu item marker; not drawn here */
             }
             if (c == '"' ) { }
             if (k < MAXTOK - 1) text[k++] = c;
@@ -256,6 +277,24 @@ static void add_res(int type, int id, char *sym, int n)
     nres++;
 }
 
+/* memory options of Win16 / Win32 scripts that mean nothing here */
+static int is_flag(const char *w)
+{
+    return !strcmp(w, "DISCARDABLE") || !strcmp(w, "LOADONCALL") || !strcmp(w, "MOVEABLE") || !strcmp(w, "PRELOAD") || !strcmp(w, "PURE") ||
+           !strcmp(w, "FIXED") || !strcmp(w, "IMPURE");
+}
+static void skip_flags(void) { while (tok == 'i' && is_flag(text)) next(); }
+/* a resource of a type that is not compiled (TEXTINCLUDE, VERSIONINFO, ...): skip to its matching END */
+static void skip_block(void)
+{
+    int depth = 0;
+    while (tok && !is_begin()) next();
+    while (tok) {
+        if (is_begin()) depth++;
+        else if (is_end()) { depth--; if (depth <= 0) { next(); return; } }
+        next();
+    }
+}
 /* ---- STRINGTABLE ---- */
 static void do_stringtable(void)
 {
@@ -336,6 +375,7 @@ static void do_menu(int id)
     char sym[24];
     int n;
     next();
+    skip_flags();
     while (!is_begin() && tok) next();
     next();
     sprintf(sym, "rm_%d", uid++);
@@ -344,17 +384,45 @@ static void do_menu(int id)
 }
 
 /* ---- DIALOG ---- */
-typedef struct { char cls[10]; char text[40]; int id, x, y, cx, cy; long style; } Ctl;
+/* the bits of a Windows style word that Neptune's controls look at (the low nibble of a BUTTON is its type) */
+static const char *sw_name[] = { "WS_BORDER", "WS_VSCROLL", "WS_HSCROLL", "ES_AUTOHSCROLL", "BS_PUSHBUTTON", "BS_DEFPUSHBUTTON", "BS_CHECKBOX",
+    "BS_AUTOCHECKBOX", "BS_RADIOBUTTON", "BS_AUTORADIOBUTTON", "BS_GROUPBOX", "SS_LEFT", "SS_CENTER", "SS_RIGHT", "ES_MULTILINE", "ES_PASSWORD", 0 };
+static const long sw_val[] = { 0x00800000L, 0x00200000L, 0x00100000L, 0x80, 0, 1, 2, 3, 4, 9, 7, 0, 1, 2, 4, 0x20 };
+static long style_word(const char *w)
+{
+    int i;
+    for (i = 0; sw_name[i]; i++) if (!strcmp(w, sw_name[i])) return sw_val[i];
+    return 0;                                          /* WS_CHILD, WS_TABSTOP, LBS_NOTIFY ... are implied or ignored */
+}
+/* A | B | NOT C ... up to the next comma that is not inside a list; returns the bits */
+static long style_list(void)
+{
+    long st = 0;
+    for (;;) {
+        int neg = 0;
+        if (tok == 'i' && !strcmp(text, "NOT")) { neg = 1; next(); }
+        if (tok == 'n') { if (!neg) st |= num; }
+        else if (tok == 'i') { if (!neg) st |= style_word(text); }
+        else break;
+        next();
+        if (tok == '|') { next(); continue; }
+        break;
+    }
+    return st;
+}
+typedef struct { char cls[10]; char text[96]; int id, x, y, cx, cy; long style; } Ctl;
 static void do_dialog(int id)
 {
     static Ctl ctl[48];
     char caption[48], sym[24], csym[24];
-    int x, y, cx, cy, height = 55, align = 1, n = 0, i;
+    int x, y, cx, cy, height = 55, align = 1, n = 0, i, du = 0, skip;
     caption[0] = 0;
     next();
+    skip_flags();
     x = (int)value(); skip_comma(); y = (int)value(); skip_comma(); cx = (int)value(); skip_comma(); cy = (int)value();
     while (tok && !is_begin()) {
         if (is_word("CAPTION")) { next(); strncpy(caption, text, 47); caption[47] = 0; next(); }
+        else if (is_word("STYLE")) { du = 1; next(); }          /* a Windows dialog: units are dialog units (4 x 8 characters), scaled to the 8 x 12 font */
         else if (is_word("HEIGHT")) { next(); height = (int)value(); }
         else if (is_word("ALIGN")) {
             next();
@@ -366,30 +434,56 @@ static void do_dialog(int id)
     while (tok && !is_end() && n < 48) {
         Ctl *c = &ctl[n];
         long st = 0;
+        skip = 0;
         memset(c, 0, sizeof *c);
         if (is_word("PUSHBUTTON") || is_word("DEFPUSHBUTTON") || is_word("CHECKBOX") || is_word("AUTOCHECKBOX") ||
             is_word("RADIOBUTTON") || is_word("GROUPBOX")) {
             strcpy(c->cls, "BUTTON");
             st = is_word("DEFPUSHBUTTON") ? 1 : is_word("CHECKBOX") || is_word("AUTOCHECKBOX") ? 3 : is_word("RADIOBUTTON") ? 9 : is_word("GROUPBOX") ? 7 : 0;
             next();
-            strncpy(c->text, text, 39); next(); skip_comma();
+            strncpy(c->text, text, 95); next(); skip_comma();
         } else if (is_word("LTEXT") || is_word("CTEXT") || is_word("RTEXT")) {
             strcpy(c->cls, "STATIC");
             st = is_word("CTEXT") ? 1 : is_word("RTEXT") ? 2 : 0;
             next();
-            strncpy(c->text, text, 39); next(); skip_comma();
+            strncpy(c->text, text, 95); next(); skip_comma();
         } else if (is_word("EDITTEXT")) {
             strcpy(c->cls, "EDIT");
             next();
+        } else if (is_word("LISTBOX")) {
+            strcpy(c->cls, "LISTBOX");
+            next();
+        } else if (is_word("CONTROL")) {                    /* CONTROL "text", id, "class", style, x, y, cx, cy */
+            char *q;
+            next();
+            strncpy(c->text, text, 95); next(); skip_comma();
+            c->id = (int)value(); skip_comma();
+            if (tok != 's') fail("CONTROL class expected");
+            for (q = text; *q; q++) *q = (char)toupper((unsigned char)*q);
+            strncpy(c->cls, text, 9); next(); skip_comma();
+            if (!strcmp(c->cls, "STATIC") && 0) c->cls[0] = 0;
+            st = style_list(); skip_comma();
+            c->x = (int)value(); skip_comma(); c->y = (int)value(); skip_comma();
+            c->cx = (int)value(); skip_comma(); c->cy = (int)value();
+            c->style = st;
+            if (du) { c->x = c->x * 2; c->y = c->y * 3 / 2; c->cx = c->cx * 2; c->cy = c->cy * 3 / 2; }
+            n++;
+            continue;
+        } else if (is_word("ICON")) {                       /* a picture in a dialog: not drawn, the layout keeps its place */
+            skip = 1;
+            next(); next(); skip_comma();
         } else { fail("unknown dialog control"); next(); continue; }
         c->id = (int)value(); skip_comma();
         c->x = (int)value(); skip_comma(); c->y = (int)value(); skip_comma();
         c->cx = (int)value(); skip_comma(); c->cy = (int)value();
         c->style = st;
-        while (tok == ',') { next(); if (tok == 'i' || tok == 'n') next(); }       /* trailing style words are ignored */
+        if (tok == ',') { next(); st |= style_list(); c->style = st; }
+        if (du) { c->x = c->x * 2; c->y = c->y * 3 / 2; c->cx = c->cx * 2; c->cy = c->cy * 3 / 2; }
+        if (skip) continue;
         n++;
     }
     next();
+    if (du) { x = x * 2; y = y * 3 / 2; cx = cx * 2; cy = cy * 3 / 2 + 26; height = cy * 100 / 320; align = 1; }
     sprintf(csym, "rc_%d", uid++);
     fprintf(out, "static const DLGCTLRES %s[] = {\n", csym);
     for (i = 0; i < n; i++) {
@@ -399,9 +493,9 @@ static void do_dialog(int id)
     }
     fputs("    { 0, 0, 0, 0, 0, 0, 0, 0 }\n};\n", out);
     sprintf(sym, "rd_%d", uid++);
-    fprintf(out, "static const DLGRES %s = { ", sym);
+    fprintf(out, "static const DLGRES %s = { 0x80C80000L, %d, %d, %d, %d, %d, %d, ", sym, du, n, x, y, cx, cy);
     cstring(caption);
-    fprintf(out, ", %d, %d, %d, %d, %d, %d, %d, %s };\n", x, y, cx, cy, height, align, n, csym);
+    fprintf(out, ", %d, %d, %s };\n", height, align, csym);
     add_res(2, id, sym, 0);
     /* the table wants the address of the DLGRES */
     rn[nres - 1] = -1;
@@ -410,6 +504,20 @@ static void do_dialog(int id)
 /* ---- ICON: a .ico file with a 16x16 or 32x32 image, converted to RGB565 (0xF81F is transparent) ---- */
 static unsigned le16(unsigned char *p) { return p[0] | p[1] << 8; }
 static unsigned long le32(unsigned char *p) { return p[0] | (unsigned long)p[1] << 8 | (unsigned long)p[2] << 16 | (unsigned long)p[3] << 24; }
+/* the file name after ICON / BITMAP: a string, or bare as in Win16 scripts (ffind.ico) */
+static void next_file(void)
+{
+    int k = 0;
+    for (;;) {
+        k = 0;
+        while (src[pos] == ' ' || src[pos] == '\t' || src[pos] == '\r' || src[pos] == '\n') { if (src[pos] == '\n') line++; pos++; }
+        if (src[pos] == '"' || !src[pos]) { next(); return; }
+        while (src[pos] && src[pos] != ' ' && src[pos] != '\t' && src[pos] != '\r' && src[pos] != '\n' && k < MAXTOK - 1) text[k++] = src[pos++];
+        text[k] = 0;
+        if (!is_flag(text)) break;                          /* DISCARDABLE "x.ico" */
+    }
+    tok = 's';
+}
 static void do_icon(int id)
 {
     unsigned char *b;
@@ -421,7 +529,7 @@ static void do_icon(int id)
     unsigned char *img, *pal, *xor, *and;
     unsigned short colors[256];
     long rowx, rowa;
-    next();
+    next_file();
     f = fopen(text, "rb");
     if (!f) { fail("cannot open the icon file"); next(); return; }
     fseek(f, 0, SEEK_END); size = ftell(f); fseek(f, 0, SEEK_SET);
@@ -482,7 +590,7 @@ static void do_bitmap(int id)
     unsigned short colors[256];
     unsigned char *pal;
     long row;
-    next();
+    next_file();
     f = fopen(text, "rb");
     if (!f) { fail("cannot open the bitmap file"); next(); return; }
     fseek(f, 0, SEEK_END); size = ftell(f); fseek(f, 0, SEEK_SET);
@@ -537,15 +645,18 @@ static int compile(char *name)
     next();
     while (tok && !errors) {
         if (is_word("STRINGTABLE")) { do_stringtable(); continue; }
-        if (tok == 'i' || tok == 'n') {
+        if (tok == 'i' || tok == 'n' || tok == 's') {
             id = 0;
             if (tok == 'n') id = num;
-            else if (!lookup(text, &id)) { char m[160]; sprintf(m, "undefined name %s", text); fail(m); break; }
+            else if (tok == 's') id = name_id(text);
+            else if (!lookup(text, &id)) id = name_id(text);
+            else { long keep = id; int k2; char up[32]; for (k2 = 0; text[k2] && k2 < 31; k2++) up[k2] = text[k2] >= 'a' && text[k2] <= 'z' ? text[k2] - 32 : text[k2]; up[k2] = 0; if (nresname < 64) { strcpy(resname[nresname], up); resid[nresname++] = keep; } }
             next();
             if (is_word("MENU")) { do_menu((int)id); continue; }
             if (is_word("DIALOG")) { do_dialog((int)id); continue; }
             if (is_word("ICON")) { do_icon((int)id); continue; }
             if (is_word("BITMAP")) { do_bitmap((int)id); continue; }
+            if (tok == 'i' && (is_flag(text) || !strcmp(text, "TEXTINCLUDE") || !strcmp(text, "VERSIONINFO") || !strcmp(text, "ACCELERATORS") || !strcmp(text, "RCDATA"))) { next(); skip_flags(); skip_block(); continue; }
             fail("MENU, DIALOG, ICON or BITMAP was expected");
             break;
         }
@@ -581,6 +692,7 @@ int main(int argc, char **argv)
         dot = strrchr(oname, '.');
         strcpy(dot, "RC.c");
     }
+    define("IDOK", 1); define("IDCANCEL", 2); define("IDABORT", 3); define("IDRETRY", 4); define("IDIGNORE", 5); define("IDYES", 6); define("IDNO", 7); define("IDC_STATIC", -1);
     out = fopen(oname, "w");
     if (!out) { fprintf(stderr, "rc: cannot create %s\n", oname); return 1; }
     fputs("/* generated by RC; do not edit */\n#include <windows.h>\n", out);
@@ -591,6 +703,7 @@ int main(int argc, char **argv)
         else if (rtype[i] == 4) fprintf(out, "    { %d, %d, &%s, 0 },\n", rtype[i], rid[i], rsym[i]);
         else fprintf(out, "    { %d, %d, %s, %d },\n", rtype[i], rid[i], rsym[i], rn[i]);
     }
+    for (i = 0; i < nresname; i++) fprintf(out, "    { 9, %d, \"%s\", 0 },\n", (int)resid[i], resname[i]);
     fprintf(out, "    { 0, 0, 0, 0 }\n};\nvoid rc_init(void) { RegisterResources(rc_table); }\n");
     fclose(out);
     if (bad) { remove(oname); return 1; }

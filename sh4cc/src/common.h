@@ -31,11 +31,11 @@
 #define CODE_MAX 65536   /* .text of one object */
 #define DATA_MAX 16384   /* window on .data */
 #define STRING_MAX 8192  /* window on string literals */
-#define POOL_MAX 24576
+#define POOL_MAX 28672
 #define NODE_MAX 3600 /* per function */
 #define TYPE_MAX 1100
 #define SYMBOL_MAX 1100
-#define MACRO_MAX 600
+#define MACRO_MAX 1000
 #define MAXIR 2000
 #define MAXARG 1000
 #define MAXV 1100

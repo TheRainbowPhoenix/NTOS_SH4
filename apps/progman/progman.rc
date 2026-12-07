@@ -23,3 +23,18 @@ IDD_RUN DIALOG 0, 0, 320, 100 CAPTION "Run" HEIGHT 35 ALIGN TOP BEGIN
     DEFPUSHBUTTON "OK", 1, 60, 60, 80, 26
     PUSHBUTTON "Cancel", 2, 170, 60, 80, 26
 END
+
+200 ICON "../tc32/tc32.ico"
+201 ICON "../jb32/jb32.ico"
+202 ICON "../../sdk/res/c32.ico"
+203 ICON "../winhello/winhello.ico"
+204 ICON "../guidemo/guidemo.ico"
+205 ICON "../conhost/conhost.ico"
+206 ICON "../../sdk/res/h32.ico"
+207 ICON "../notepad/notepad.ico"
+208 ICON "../paint/paint.ico"
+209 ICON "../taskman/taskman.ico"
+210 ICON "../winver/winver.ico"
+IDI_APP ICON "progman.ico"
+211 ICON "../ccdemo/ccdemo.ico"
+212 ICON "../fileman/fileman.ico"

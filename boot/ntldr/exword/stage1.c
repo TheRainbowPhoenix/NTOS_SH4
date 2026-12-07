@@ -124,7 +124,7 @@ static int read_image(const char *folder, char *path, UCHAR *bounce, UCHAR *buff
 static ULONG image_room(const EXWORD_ARGS *a)
 {
     ULONG arena = a->ArenaEnd - a->ArenaStart;
-    if (arena >= 0x800000u) return 0x500000u;       /* ExQlem test builds: the whole development image */
+    if (arena >= 0x800000u) return 0x600000u;       /* ExQlem test builds: the whole development image (6 MiB of the 9 MiB arena) */
     if (arena >= 0x300000u) return 0x140000u;
     if (arena >= 0x200000u) return 0xA0000u;
     return 0x60000u;

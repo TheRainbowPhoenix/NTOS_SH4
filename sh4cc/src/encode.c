@@ -125,7 +125,13 @@ void emit_load_const(int r, int v)
 {
     if (v >= -128 && v <= 127)
         emit_mov_imm(r, v);
-    else if (!(v & 255) && v >= -32768 && v <= 32767) {
+    else if (v > 127 && v <= 254) {          /* two 2-byte instructions beat a 6-byte literal load */
+        emit_mov_imm(r, 127);
+        emit_add_imm(r, v - 127);
+    } else if (v < -128 && v >= -256) {
+        emit_mov_imm(r, -128);
+        emit_add_imm(r, v + 128);
+    } else if (!(v & 255) && v >= -32768 && v <= 32767) {
         emit_mov_imm(r, v >> 8);
         emit16(0x4018 | (r << 8));
     } else if (!(v & 65535) && v >= -8388608 && v <= 8323072) {

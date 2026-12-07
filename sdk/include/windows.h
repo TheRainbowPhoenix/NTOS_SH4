@@ -26,6 +26,7 @@ extern "C" {
 typedef int BOOL;
 typedef unsigned char BYTE;
 typedef unsigned short WORD;
+typedef short SHORT;
 typedef unsigned long DWORD;
 typedef unsigned int UINT;
 typedef int INT;
@@ -73,6 +74,10 @@ typedef struct tagWNDCLASS {
     UINT style; WNDPROC lpfnWndProc; int cbClsExtra, cbWndExtra; HINSTANCE hInstance;
     HICON hIcon; HCURSOR hCursor; HBRUSH hbrBackground; LPCSTR lpszMenuName, lpszClassName;
 } WNDCLASS, *LPWNDCLASS;
+typedef struct tagWNDCLASSEX {
+    UINT cbSize, style; WNDPROC lpfnWndProc; int cbClsExtra, cbWndExtra; HINSTANCE hInstance;
+    HICON hIcon; HCURSOR hCursor; HBRUSH hbrBackground; LPCSTR lpszMenuName, lpszClassName; HICON hIconSm;
+} WNDCLASSEX, *LPWNDCLASSEX;
 typedef struct tagPAINTSTRUCT {
     HDC hdc; BOOL fErase; RECT rcPaint; BOOL fRestore, fIncUpdate; BYTE rgbReserved[16];
 } PAINTSTRUCT, *LPPAINTSTRUCT;
@@ -95,6 +100,7 @@ typedef struct tagBITMAP { int bmType, bmWidth, bmHeight, bmWidthBytes; BYTE bmP
 
 /* ---- user32 ---- */
 ATOM RegisterClass(const WNDCLASS *c);
+ATOM RegisterClassEx(const WNDCLASSEX *c);
 BOOL UnregisterClass(LPCSTR name, HINSTANCE inst);
 HWND CreateWindow(LPCSTR cls, LPCSTR title, DWORD style, int x, int y, int w, int h, HWND parent, HMENU menu, HINSTANCE inst, LPVOID param);
 HWND CreateWindowEx(DWORD ex, LPCSTR cls, LPCSTR title, DWORD style, int x, int y, int w, int h, HWND parent, HMENU menu, HINSTANCE inst, LPVOID param);
@@ -190,7 +196,8 @@ HCURSOR LoadCursor(HINSTANCE i, LPCSTR name);
 /* resources (see sh4cc/neptune/tc/RC.C): the compiler writes C tables, rc_init() registers them */
 typedef struct MENUITEMRES { short kind, id, flags; const char *text; const struct MENUITEMRES *sub; } MENUITEMRES;
 typedef struct { const char *cls, *text; short id, x, y, cx, cy; long style; } DLGCTLRES;
-typedef struct { const char *caption; short x, y, cx, cy, height, align, nctl; const DLGCTLRES *ctl; } DLGRES;
+/* the first fields have the layout of a Win32 DLGTEMPLATE (style, extended style, item count, x, y, cx, cy) so programs can patch dtItemCount */
+typedef struct { long style, exstyle; short nctl, x, y, cx, cy; const char *caption; short height, align; const DLGCTLRES *ctl; } DLGRES;
 typedef struct { short w, h; const unsigned short *bits; } ICONRES;
 typedef struct { short cell, n; const unsigned short *bits; } BITMAPRES;     /* a strip of n square cells, cell after cell */
 typedef struct { short type, id; const void *data; short n; } RESENTRY;      /* type: 1 menu, 2 dialog, 3 string, 4 icon; the table ends with type 0 */
@@ -198,12 +205,18 @@ void RegisterResources(const RESENTRY *table);
 int LoadString(HINSTANCE inst, UINT id, LPSTR buf, int max);
 HMENU LoadMenu(HINSTANCE inst, LPCSTR name);
 HICON LoadIcon(HINSTANCE i, LPCSTR name);
+HANDLE LoadAccelerators(HINSTANCE i, LPCSTR name);
+int TranslateAccelerator(HWND w, HANDLE table, MSG *m);
+HANDLE LoadImage(HINSTANCE i, LPCSTR name, UINT type, int cx, int cy, UINT flags);
 BOOL DrawIcon(HDC dc, int x, int y, HICON icon);
 BOOL DrawStripImage(HDC dc, int x, int y, int bitmap_id, int index);   /* cell `index` of a BITMAP resource */
 int GetStripCells(int bitmap_id);
 int DialogBox(HINSTANCE inst, LPCSTR name, HWND owner, DLGPROC proc);
 int WinExec(LPCSTR path, UINT show);        /* returns > 31 when the program was started */
 BOOL EndDialog(HWND dlg, int result);
+HWND CreateDialog(HINSTANCE inst, LPCSTR name, HWND owner, DLGPROC proc);
+
+BOOL IsDialogMessage(HWND dlg, MSG *m);
 BOOL EnableChildren(HWND dlg, BOOL enable);
 void SetRect(RECT *r, int l, int t, int rr, int b);
 BOOL PtInRect(const RECT *r, POINT p);
@@ -231,6 +244,7 @@ int RotateDisplay(void);
 BOOL SetClipboardText(const char *text, int n);
 int GetClipboardText(char *buf, int max);       /* the number of characters, 0 when it is empty */
 BOOL FileDialog(HWND owner, LPCSTR title, LPSTR path, int max, LPCSTR filter, int save);
+BOOL PickColor(HWND owner, COLORREF *color);     /* the colour dialog: 48 basic colours and RGB fields */
 #define TILE_KEYBOARD 3   /* show or hide the on-screen keyboard (the one the console uses too) */
 int TileCommand(int cmd);
 /* the on-screen keyboard process: PostKey sends a key to the focused window, ReserveWorkArea keeps the bottom free for it */
@@ -330,5 +344,11 @@ int wsprintf(LPSTR out, LPCSTR fmt, ...);
 int WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show);
 #ifdef __cplusplus
 }
+#endif
+/* SVF vector icons (VEC1/VEC2 streams, see tools/svf.py): draw into the w x h box at x,y; returns 1 on success */
+int SVFValidate(const void *data, unsigned length);
+int SVFDraw(HDC dc, const void *data, unsigned length, int x, int y, int w, int h);
+#ifndef WIN32_LEAN_AND_MEAN
+#include "winext.h"
 #endif
 #endif

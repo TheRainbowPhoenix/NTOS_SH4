@@ -1314,7 +1314,7 @@ static void command(int id)
     case IDM_RESIZE: TileCommand(TILE_RESIZE); break;
     case IDM_KEYBD: TileCommand(TILE_KEYBOARD); break;
     case IDM_ABOUT:
-        MessageBox(hmain, APPNAME " 0.3.2\nC, C++ and Java editor on the Neptune GDI.\nJava: SH4JC + JAVA.EXE (Java 1.3-1.7 source).", "About " APPNAME, MB_OK);
+        MessageBox(hmain, APPNAME " 0.3.4\nC, C++ and Java editor on the Neptune GDI.\nJava: SH4JC + JAVA.EXE (Java 1.3-1.7 source).", "About " APPNAME, MB_OK);
         break;
     }
     refresh_status();

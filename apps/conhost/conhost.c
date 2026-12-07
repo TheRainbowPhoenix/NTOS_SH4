@@ -13,6 +13,8 @@
 #include <windows.h>
 #include "conhost.h"
 #include "../../sdk/include/neptuneio.h"
+#include <stdio.h>
+#include <string.h>
 
 void rc_init(void);
 int NtOpenFile();
@@ -32,10 +34,92 @@ static HWND hmain;
 static int cols, rows, shell, ended, seen, blink = 1, pendingVk;
 static unsigned version, nextCheck;
 static struct { CONSOLE_HOST_VIEW view; unsigned short cells[MAXCELLS]; } snap;
-static const COLORREF dos[16] = {
+#define HMAX 240                                 /* rows of scrollback */
+#define HW 100
+static unsigned short hist[HMAX][HW];
+static int hn, hstart, prev_ok, scroll, sel_a = -1, sel_b = -1, selecting, scheme;
+static const COLORREF dos0[16] = {
     0x000000, 0x800000, 0x008000, 0x808000, 0x000080, 0x800080, 0x008080, 0xC0C0C0,
     0x808080, 0xFF0000, 0x00FF00, 0xFFFF00, 0x0000FF, 0xFF00FF, 0x00FFFF, 0xFFFFFF };   /* COLORREF is 0xBBGGRR */
 
+static COLORREF dos[16];
+static HBRUSH bgb[16];
+/* colour schemes: the default foreground (7) and background (0) are remapped; programs' own colours stay */
+static const COLORREF sch_fg[5] = { 0xC0C0C0, 0x40FF40, 0x30B0FF, 0xFFFFFF, 0x000000 };
+static const COLORREF sch_bg[5] = { 0x000000, 0x000000, 0x000000, 0x800000, 0xFFFFFF };
+static void set_scheme(int n)
+{
+    int i;
+    scheme = n;
+    for (i = 0; i < 16; i++) { dos[i] = dos0[i]; if (bgb[i]) { DeleteObject(bgb[i]); bgb[i] = 0; } }
+    dos[7] = sch_fg[n]; dos[0] = sch_bg[n];
+}
+static void blank_row(unsigned short *r) { int i; for (i = 0; i < HW; i++) r[i] = 0x0720; }
+static const unsigned short *src_row(int y)
+{
+    int l = y - scroll;
+    if (l >= 0) return snap.cells + l * cols;
+    return hist[(hstart + hn + l) % HMAX];
+}
+static int row_blank(const unsigned short *r) { int i; for (i = 0; i < cols; i++) if ((r[i] & 0xFF) > ' ') return 0; return 1; }
+/* the scroll-back lives in condrv; fetch the rows that scrolled off since last time */
+static unsigned htotal;
+static void fetch_history(unsigned scrolled)
+{
+    static unsigned buf[2 + 8 * HW / 2];
+    int guard;
+    for (guard = 0; htotal < scrolled && guard < 40; guard++) {
+        unsigned from = htotal, i;
+        if (!ioctl(IOCTL_CONSOLE_HOST_HISTORY, &from, 4, buf, sizeof buf)) return;
+        if (buf[1] == 0) { htotal = scrolled; return; }
+        if (buf[0] > htotal) htotal = buf[0];
+        for (i = 0; i < buf[1]; i++) {
+            unsigned short *d;
+            if (hn < HMAX) d = hist[(hstart + hn++) % HMAX]; else { d = hist[hstart]; hstart = (hstart + 1) % HMAX; }
+            memcpy(d, (unsigned short *)(buf + 2) + i * HW, HW * 2);
+            if (scroll > 0 && scroll < hn) scroll++;
+        }
+        htotal += buf[1];
+    }
+}
+static void scroll_bar(void)
+{
+    SCROLLINFO si;
+    si.cbSize = sizeof si; si.fMask = SIF_ALL | SIF_DISABLENOSCROLL; si.nTrackPos = 0;
+    si.nMin = 0; si.nMax = hn + rows - 1; si.nPage = (UINT)rows; si.nPos = hn - scroll;
+    SetScrollInfo(hmain, SB_VERT, &si, TRUE);
+}
+static int sel_range(int *a, int *b)
+{
+    if (sel_a < 0 || sel_b < 0) return 0;
+    *a = sel_a < sel_b ? sel_a : sel_b; *b = sel_a < sel_b ? sel_b : sel_a;
+    return 1;
+}
+static void copy_selection(void)
+{
+    int a, b, y, x;
+    static char text[100 * 60 * 2];
+    int n = 0;
+    if (!sel_range(&a, &b)) return;
+    for (y = a / cols; y <= b / cols && y < rows; y++) {
+        const unsigned short *r = src_row(y);
+        int x0 = y == a / cols ? a % cols : 0, x1 = y == b / cols ? b % cols : cols - 1, last = x0 - 1;
+        for (x = x0; x <= x1; x++) if ((r[x] & 0xFF) > ' ') last = x;
+        for (x = x0; x <= last; x++) text[n++] = (char)((r[x] & 0xFF) ? (r[x] & 0xFF) : ' ');
+        if (y < b / cols) { text[n++] = '\r'; text[n++] = '\n'; }
+    }
+    SetClipboardText(text, n);
+}
+static void key(unsigned k);
+static void paste_text(void)
+{
+    char buf[400];
+    int n = GetClipboardText(buf, sizeof buf), i;
+    for (i = 0; i < n; i++) {
+        if (buf[i] == '\r') continue;
+        key(buf[i] == '\n' ? 10 : (unsigned char)buf[i]);
+    }
+}
 static int open_console(void)
 {
     struct c_attr oa; struct c_unicode name; struct c_iosb io;
@@ -57,7 +141,7 @@ static void key(unsigned k) { ioctl(IOCTL_CONSOLE_HOST_KEY, &k, 4, 0, 0); }
 static void paint_row(HDC dc, int y)
 {
     int x = 0;
-    const unsigned short *row = snap.cells + y * cols;
+    const unsigned short *row = src_row(y);
     char text[104];
     int dx[104], i;
     for (i = 0; i < 104; i++) dx[i] = CW;
@@ -66,9 +150,9 @@ static void paint_row(HDC dc, int y)
         while (x + n < cols && (row[x + n] >> 8) == a) { text[n] = (char)(row[x + n] & 0xFF); if (!text[n]) text[n] = ' '; n++; }
         {   /* the cell background is painted by the program: text output skips blanks, and a cell nobody paints keeps whatever
              * was on the screen before (the desktop, another window) */
-            static HBRUSH bg[16];
             RECT cell;
             int b = (a >> 4) & 15;
+            HBRUSH *bg = bgb;
             if (!bg[b]) bg[b] = CreateSolidBrush(dos[b]);
             cell.left = x * CW; cell.right = (x + n) * CW; cell.top = y * CH; cell.bottom = (y + 1) * CH;
             FillRect(dc, &cell, bg[b]);
@@ -95,7 +179,12 @@ static void poll(void)
     int n = (int)sizeof(CONSOLE_HOST_VIEW) + cols * rows * 2;
     if (!ioctl(IOCTL_CONSOLE_HOST_GET, &last, 4, &snap, n)) return;
     if (snap.view.Clients > 0) seen = 1;
-    if (snap.view.Changed) { version = snap.view.Version; InvalidateRect(hmain, 0, FALSE); }
+    if (snap.view.Scrolled > htotal) fetch_history(snap.view.Scrolled);
+    if (snap.view.Changed) {
+        version = snap.view.Version;
+        scroll_bar();
+        InvalidateRect(hmain, 0, FALSE);
+    }
     if (seen && snap.view.Clients == 0 && !ended) {
         if (shell) { DestroyWindow(hmain); return; }
         ended = 1;
@@ -133,10 +222,18 @@ static LRESULT FAR PASCAL ConProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         {   /* the client area beyond the character grid (the window can be larger than the console it was made for) */
             RECT c, e;
             GetClientRect(h, &c);
-            if (c.right > cols * CW) { e = c; e.left = cols * CW; FillRect(dc, &e, GetStockObject(BLACK_BRUSH)); }
-            if (c.bottom > rows * CH) { e = c; e.top = rows * CH; e.right = cols * CW; FillRect(dc, &e, GetStockObject(BLACK_BRUSH)); }
+            if (c.right > cols * CW) { e = c; e.left = cols * CW; FillRect(dc, &e, bgb[0] ? bgb[0] : GetStockObject(BLACK_BRUSH)); }
+            if (c.bottom > rows * CH) { e = c; e.top = rows * CH; e.right = cols * CW; FillRect(dc, &e, bgb[0] ? bgb[0] : GetStockObject(BLACK_BRUSH)); }
         }
-        paint_cursor(dc);
+        if (scroll == 0) paint_cursor(dc);
+        {   /* the marked text, inverted */
+            int a, b, y;
+            if (sel_range(&a, &b))
+                for (y = a / cols; y <= b / cols && y < rows; y++) {
+                    int x0 = y == a / cols ? a % cols : 0, x1 = y == b / cols ? b % cols : cols - 1;
+                    PatBlt(dc, x0 * CW, y * CH, (x1 - x0 + 1) * CW, CH, DSTINVERT);
+                }
+        }
         EndPaint(h, &ps);
         return 0;
     }
@@ -153,6 +250,7 @@ static LRESULT FAR PASCAL ConProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         while (nc * nr > MAXCELLS) nr--;
         if (nc != cols || nr != rows) {
             CONSOLE_HOST_SIZE z;
+            prev_ok = 0; scroll = 0; sel_a = sel_b = -1;
             z.Columns = nc; z.Rows = nr;
             if (ioctl(IOCTL_CONSOLE_HOST_RESIZE, &z, sizeof z, 0, 0)) { cols = nc; rows = nr; version = 0; poll(); }
         }
@@ -161,6 +259,9 @@ static LRESULT FAR PASCAL ConProc(HWND h, UINT msg, WPARAM w, LPARAM l)
     }
     case WM_KEYDOWN:
         if (ended) { DestroyWindow(h); return 0; }
+        if (scroll && (w == VK_PRIOR || w == VK_NEXT) && 0) return 0;
+        if (scroll) { scroll = 0; scroll_bar(); InvalidateRect(h, 0, FALSE); }
+        if (sel_a >= 0) { sel_a = sel_b = -1; InvalidateRect(h, 0, FALSE); }
         if (code_of((unsigned)w)) key(code_of((unsigned)w));
         else if ((w >= 'A' && w <= 'Z') || w == VK_BACK || w == VK_TAB || w == VK_RETURN || w == VK_ESCAPE) pendingVk = (int)w;
         return 0;
@@ -179,17 +280,59 @@ static LRESULT FAR PASCAL ConProc(HWND h, UINT msg, WPARAM w, LPARAM l)
             pendingVk = 0;
         }
         return 0;
-    case WM_LBUTTONDOWN:
-        if (ended) DestroyWindow(h);
+    case WM_VSCROLL: {
+        int code = LOWORD(w), top = hn - scroll;
+        if (code == SB_LINEUP) top--; else if (code == SB_LINEDOWN) top++;
+        else if (code == SB_PAGEUP) top -= rows - 1; else if (code == SB_PAGEDOWN) top += rows - 1;
+        else if (code == SB_THUMBTRACK || code == SB_THUMBPOSITION) top = (int)((unsigned)w >> 16);
+        if (top < 0) top = 0;
+        if (top > hn) top = hn;
+        scroll = hn - top;
+        sel_a = sel_b = -1;
+        scroll_bar();
+        InvalidateRect(h, 0, FALSE);
+        return 0;
+    }
+    case WM_LBUTTONDOWN: {
+        int x = (short)LOWORD(l) / CW, y = (short)HIWORD(l) / CH;
+        if (ended) { DestroyWindow(h); return 0; }
+        if (x >= cols) x = cols - 1;
+        if (y >= rows) y = rows - 1;
+        sel_a = sel_b = y * cols + x; selecting = 1;
+        SetCapture(h);
+        InvalidateRect(h, 0, FALSE);
+        return 0;
+    }
+    case WM_MOUSEMOVE:
+        if (selecting && !(w & MK_LBUTTON)) { selecting = 0; ReleaseCapture(); }
+        if (selecting) {
+            int x = (short)LOWORD(l) / CW, y = (short)HIWORD(l) / CH, nb;
+            if (x < 0) x = 0;
+            if (y < 0) y = 0;
+            if (x >= cols) x = cols - 1;
+            if (y >= rows) y = rows - 1;
+            nb = y * cols + x;
+            if (nb != sel_b) { sel_b = nb; InvalidateRect(h, 0, FALSE); }
+        }
+        return 0;
+    case WM_LBUTTONUP:
+        if (selecting) { selecting = 0; ReleaseCapture(); if (sel_a == sel_b) { sel_a = sel_b = -1; InvalidateRect(h, 0, FALSE); } }
         return 0;
     case WM_COMMAND:
         switch (LOWORD(w)) {
         case IDM_BREAK: ioctl(IOCTL_CONSOLE_HOST_BREAK, 0, 0, 0, 0); key(3); break;
         case IDM_CLOSE: DestroyWindow(h); break;
+        case IDM_COPY: copy_selection(); sel_a = sel_b = -1; InvalidateRect(h, 0, FALSE); break;
+        case IDM_PASTE: paste_text(); break;
+        case IDM_SELALL: sel_a = 0; sel_b = cols * rows - 1; InvalidateRect(h, 0, FALSE); break;
+        case IDM_BOTTOM: scroll = 0; scroll_bar(); InvalidateRect(h, 0, FALSE); break;
+        case IDM_CLEARHIST: hn = hstart = 0; scroll = 0; scroll_bar(); InvalidateRect(h, 0, FALSE); break;
+        case IDM_SCHEME: case IDM_SCHEME + 1: case IDM_SCHEME + 2: case IDM_SCHEME + 3: case IDM_SCHEME + 4:
+            set_scheme(LOWORD(w) - IDM_SCHEME); InvalidateRect(h, 0, TRUE); break;
         case IDM_SWAP: TileCommand(TILE_SWAP); break;
         case IDM_RESIZE: TileCommand(TILE_RESIZE); break;
         case IDM_KEYBD: TileCommand(TILE_KEYBOARD); break;
-        case IDM_ABOUT: MessageBox(h, "Neptune console window 0.3.2", "Console", MB_OK); break;
+        case IDM_ABOUT: MessageBox(h, "Neptune console window 0.3.4", "Console", MB_OK); break;
         }
         return 0;
     case WM_DESTROY:
@@ -211,6 +354,7 @@ int WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     int argc = 0;
     const char *program, *title;
     rc_init();
+    set_scheme(0);
     while (cmd && (*cmd == ' ' || *cmd == '\t')) cmd++;
     strncpy(line, cmd ? cmd : "", sizeof line - 1); line[sizeof line - 1] = 0;
     p = line;
@@ -236,7 +380,7 @@ int WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     wc.style = 0; wc.lpfnWndProc = ConProc; wc.cbClsExtra = wc.cbWndExtra = 0; wc.hInstance = inst;
     wc.hIcon = 0; wc.hCursor = 0; wc.hbrBackground = GetStockObject(BLACK_BRUSH); wc.lpszMenuName = 0; wc.lpszClassName = "NeptuneConsole";
     RegisterClass(&wc);
-    hmain = CreateWindow("NeptuneConsole", title, WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, 0, LoadMenu(inst, MAKEINTRESOURCE(IDR_MAIN)), inst, 0);
+    hmain = CreateWindow("NeptuneConsole", title, WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_VSCROLL, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, 0, LoadMenu(inst, MAKEINTRESOURCE(IDR_MAIN)), inst, 0);
     if (!hmain) return 1;
     GetClientRect(hmain, &r);
     cols = r.right / CW; rows = r.bottom / CH;
@@ -253,6 +397,7 @@ int WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
         MessageBox(hmain, "Cannot start the program", title, MB_OK);
         DestroyWindow(hmain);
     }
+    scroll_bar();
     SetTimer(hmain, 1, 100, 0);
     while (GetMessage(&m, 0, 0, 0)) { TranslateMessage(&m); DispatchMessage(&m); }
     return (int)m.wParam;

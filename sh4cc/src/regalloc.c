@@ -149,7 +149,34 @@ void build_interference(void)
         spill_weight[v] = 0;
         crosses_call[v] = 0;
         move_hint[v] = -1;
+        arg_hint[v] = -1;
+        use_count[v] = 0;
         spill_slot[v] = -1;
+    }
+    /* a value passed only as argument k of calls can be built in r4+k: no move at the call */
+    for (i = 0; i < ir_count; i++) {
+        x = &ir[i];
+        if (x->op == IPARAM && x->dest >= 0)
+            arg_hint[x->dest] = -2;
+        if (x->op == IDIV) {
+            if (x->src1 >= 0)
+                arg_hint[x->src1] = -2;
+            if (x->src2 >= 0)
+                arg_hint[x->src2] = -2;
+        }
+        if (x->op == ICALL) {
+            if (x->src1 >= 0)
+                arg_hint[x->src1] = -2;
+            for (k = 0; k < x->aux; k++) {
+                v = call_args[x->imm + k];
+                if (v < 0)
+                    continue;
+                if (k >= 4 || (arg_hint[v] != -1 && arg_hint[v] != k))
+                    arg_hint[v] = -2;
+                else
+                    arg_hint[v] = k;
+            }
+        }
     }
     for (b = 0; b < block_count; b++) {
         for (w = 0; w < set_words; w++)
@@ -192,6 +219,11 @@ void build_interference(void)
             if (x->op == IMOV) {
                 move_hint[d] = x->src1;
                 move_hint[x->src1] = d;
+            } else if (d >= 0 && x->src1 >= 0 && move_hint[d] < 0 && move_hint[x->src1] < 0 &&
+                       (x->op == IADDI || x->op == ISHI || x->op == IEXT || x->op == IADD || x->op == IAND ||
+                        x->op == IOR || x->op == IXOR || x->op == ISUB || x->op == INEG || x->op == INOT)) {
+                move_hint[d] = x->src1;      /* two-address ops: the result in the register of the operand that dies saves a mov */
+                move_hint[x->src1] = d;
             }
             if (x->op == ICALL || x->op == IDIV)
                 for (w = 0; w < set_words; w++) {
@@ -205,6 +237,7 @@ void build_interference(void)
             for (k = 0; k < operand_count(x); k++) {
                 v = operand(x, k);
                 if (v >= 0) {
+                    use_count[v]++;
                     bit_set(live_set, v);
                     j = loop_weight_depth(x);
                     spill_weight[v] += 1 << (3 * j);
@@ -251,9 +284,11 @@ int assign_registers(int leaf, int frame)
             }
         }
         c = 0;
+        if (!leaf && arg_hint[v] >= 0 && !crosses_call[v] && !((used >> (4 + arg_hint[v])) & 1))
+            c = 4 + arg_hint[v];
         h = move_hint[v];
-        if (h >= 0 && reg_of[h] && !((used >> reg_of[h]) & 1) &&
-            (!crosses_call[v] || reg_of[h] >= 8))
+        if (!c && h >= 0 && reg_of[h] && !((used >> reg_of[h]) & 1) &&
+            (reg_of[h] >= 8 || (!crosses_call[v] && (leaf || reg_of[h] < 4 || reg_of[h] - 4 == arg_hint[v]))))
             c = reg_of[h];
         if (!c && !crosses_call[v]) {
             if (!((used >> 2) & 1))

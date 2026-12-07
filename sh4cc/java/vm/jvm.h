@@ -110,6 +110,19 @@ struct JClass {
     int builtin;
 };
 
+#ifdef J_BTU
+/* BTU object model: a reference is the address of the object itself (never a handle index), the array length is at +4 and the payload
+ * starts at +8, as the SH7305 bytecode unit expects for iaload/iastore/arraylength.  mark, size and the heap index sit in front. */
+struct Obj {
+    JClass *cls;
+    int len;                  /* array length, -1 for plain objects */
+    int d[1];                 /* instance slots, or array elements (the object is really larger) */
+};
+#define OHDR 12
+#define OMARK(o) (((int *)(o))[-3])
+#define OSIZE(o) (((int *)(o))[-2])
+#define OIDX(o) (((int *)(o))[-1])
+#else
 struct Obj {
     JClass *cls;
     int len;                  /* array length, -1 for plain objects */
@@ -117,6 +130,9 @@ struct Obj {
     int size;                 /* bytes of data */
     int *d;                   /* instance slots, or array elements */
 };
+#define OMARK(o) ((o)->mark)
+#define OSIZE(o) ((o)->size)
+#endif
 
 typedef struct Frame {
     JMethod *m;
@@ -158,6 +174,9 @@ struct JVM {
     int ncollect;
     char *outbuf;
     int outlen;
+    int btu;                  /* J_BTU: 1 while the bytecode unit runs the instructions it knows */
+    unsigned long nsw;        /* J_BTU: instructions the interpreter itself executed */
+    unsigned lo, hi;          /* J_BTU: address range of the objects (conservative stack scan) */
 };
 
 /* ---- 64-bit and double helpers on slot pairs (jmath.c): a points at two slots, high word first ---- */
@@ -227,6 +246,7 @@ int vm_string_utf8(JVM *vm, int h, char *out, int max);
 void vm_throw(JVM *vm, const char *cls, const char *msg);
 int vm_pin(JVM *vm, int h);
 void vm_unpin(JVM *vm, int n);
+void vm_jni_trampoline(JVM *vm, int *a);               /* the native of every native method no table knows: Java_<class>_<method> in a loaded library */
 void vm_gc(JVM *vm, int *sp);
 void vm_register_natives(JVM *vm);
 NativeFn vm_lookup_native(const char *cls, const char *name, const char *desc);   /* natives of library classes loaded from files (java.lang.Jvm ...) */
@@ -234,5 +254,31 @@ Obj *H(JVM *vm, int h);
 void vm_print_trace(JVM *vm, int exc);
 void vm_out(JVM *vm, int fd, const char *s, int n);
 void vm_flush(JVM *vm);
+int vm_obj_live(JVM *vm, int v);                        /* is v (any int) the handle of a live object */
+#ifdef J_BTU
+int btu_init(void);                                      /* 1 if the SH7305 BTU is there and runs a test program */
+int btu_run(const unsigned char *pc, int *loc, int *sp, const unsigned char **npc, int **nsp, int *info);  /* 0 trap, 1 event, 2 not running */
+void btu_shutdown(void);
+void btu_set_trace(int n);                               /* n > 0: print the first n entries; -1: dump the last entries when an exception is thrown */
+void btu_dump(void);
+void btu_set_check(int n);
+void btu_set_touch(int n);
+void btu_set_cd(int n);
+int btu_arena(long bytes);
+void *btu_alloc(int n);
+void btu_free(void *p);
+void *btu_realloc(void *p, int n);
+#include <stdlib.h>
+#define malloc(n) btu_alloc(n)                    /* everything the VM allocates goes into the arena the unit can reach without the TLB */
+#define free(p) btu_free(p)
+#define realloc(p, n) btu_realloc(p, n)
+extern int btu_missed;
+void btu_touch_frame(JVM *vm, int *loc, int *sp);
+void btu_touch_range(const void *p, int bytes, int wr);
+void btu_set_noskip(int n);
+extern int btu_noskip, btu_check, btu_touch;
+extern unsigned char btu_skip[256];                      /* opcodes the unit handed straight back */
+unsigned long btu_stat(int i);                           /* 0 entries, 1 events, 256+op software opcode counts */
+#endif
 
 #endif

@@ -174,6 +174,9 @@ void vm_fill_trace(JVM *vm, int exc, int skip_inits)
 
 void vm_throw(JVM *vm, const char *cn, const char *msg)
 {
+#ifdef J_BTU
+    if (vm->btu) { printf("throw %s\n", cn); btu_dump(); }
+#endif
     JClass *c;
     int e, s = 0;
     Obj *o;
@@ -311,6 +314,9 @@ static int op_arr(Ctx *c, int op)
         case 46: case 48: case 50: case 51: case 52: case 53: {          /* iaload faload aaload baload caload saload */
             int idx = POP(), ar = POP();
             Obj *o = H(vm, ar);
+#ifdef J_BTU
+            if (!o && btu_check) { int q; printf("NPE46 idx=%d loc:", idx); for (q = 0; q < 6; q++) printf(" %lx", (unsigned long)c->loc[q]); printf(" | this: "); if (c->loc[0]) for (q = 0; q < 8; q++) printf(" %lx", ((unsigned long *)(unsigned long)c->loc[0])[q]); printf("\n"); btu_dump(); }
+#endif
             if (!o) NPE();
             if (!check_index(vm, o, idx)) goto throw_exc;
             if (op == 51) PUSH(((signed char *)o->d)[idx]);
@@ -749,6 +755,15 @@ static int find_handler(JVM *vm, JMethod *m, JClass *cls, int at, Obj *eo, int e
     return -1;
 }
 
+#ifdef J_BTU
+extern unsigned long btu_cnt;
+static int rp_on, rp_left, rp_n, rp_rn, rp_pc0, rp_sp0;
+static const unsigned char *rp_np;
+static int *rp_nsp;
+static int rp_snap[512], rp_res[512];
+#endif
+
+
 static int exec(JVM *vm, JMethod *start, int *args)
 {
     int base_depth = vm->nframes;
@@ -782,8 +797,71 @@ static int exec(JVM *vm, JMethod *start, int *args)
     m = start; cls = m->owner; code = m->code; loc = f->locals; sp = f->base; pc = 0;
 
     for (;;) {
+#ifdef J_BTU
+        if (rp_on) {                                                      /* -btucheck 2: replaying what the unit just did in software */
+            if (code + pc == rp_np || ++rp_left > 3000000) {
+                int bad = (code + pc != rp_np) || sp != rp_nsp || memcmp(loc, rp_res, rp_rn * 4) != 0, q;
+                if (bad) {
+                    printf("BTU REPLAY MISMATCH in %s.%s: entered pc %d sp %d; unit left pc %d sp %d, software pc %d sp %d\n", m->owner->name, m->name, rp_pc0, rp_sp0, (int)(rp_np - code), (int)(rp_nsp - f->base), pc, (int)(sp - f->base));
+                    for (q = 0; q < rp_rn; q++) if (loc[q] != rp_res[q]) printf("  word %d (%s %d): unit %lx software %lx\n", q, q < m->max_locals ? "local" : "stack", q < m->max_locals ? q : q - m->max_locals, (unsigned long)rp_res[q], (unsigned long)loc[q]);
+                    printf("  sw stack:"); for (q = 0; q < (int)(sp - f->base); q++) printf(" %lx", (unsigned long)f->base[q]); printf("\n  locals:"); for (q = 0; q < m->max_locals; q++) printf(" %lx", (unsigned long)loc[q]);
+                    if (sp - f->base >= 2 && sp[-2]) printf("\n  arr %lx len %lx idx %ld", (unsigned long)sp[-2], ((unsigned long *)(unsigned long)sp[-2])[1], (long)sp[-1]);
+                    printf("\n  code:"); for (q = 0; q < 8; q++) printf(" %d", code[rp_pc0 + q]);
+                    printf("\n");
+                    btu_dump();
+                    exit(3);
+                }
+                rp_on = 0;
+            }
+        }
+        if (vm->btu && !rp_on && !btu_skip[code[pc]]) {        /* the bytecode unit runs everything it knows, up to the next opcode it does not */
+            const unsigned char *np;
+            int *nsp, info, k, tries, *sp0 = sp, pc0 = pc;
+            if (btu_check == 3) { int q, d = (int)(sp - f->base); printf("enter %s.%s pc %d op %d depth %d loc[%d] stk:", m->name, m->name, pc, code[pc], d, m->max_locals); for (q = d > 4 ? d - 4 : 0; q < d; q++) printf(" %lx", (unsigned long)f->base[q]); printf(" L:"); for (q = 0; q < m->max_locals && q < 4; q++) printf(" %lx", (unsigned long)loc[q]); printf("\n"); fflush(stdout); }
+            rp_n = (int)(sp - loc); if (rp_n > 512) rp_n = -1; else memcpy(rp_snap, loc, rp_n * 4);
+            for (tries = 0;; tries++) {
+                if (btu_touch) { btu_touch_frame(vm, loc, sp); btu_touch_range(code, m->code_len, 0); btu_touch_range(loc, (int)((f->base + m->max_stack + 2) - loc) * 4, 1); }   /* the unit cannot take a TLB miss: have the pages it uses mapped */
+                k = btu_run(code + pc, loc, sp, &np, &nsp, &info);
+                if (!btu_missed) break;
+                if (rp_n < 0) break;
+                memcpy(loc, rp_snap, rp_n * 4);                        /* it did: the run restarted from its entry with the frame half changed - put the frame back and go again */
+                if (tries >= 8) { k = -1; break; }
+            }
+            if (k == -1) { np = code + pc; nsp = sp; }
+            if (k == 0 && btu_check >= 2 && rp_n >= 0 && btu_cnt > 0 && nsp >= loc && nsp - loc <= 512) {
+                rp_rn = (int)(nsp - loc);
+                memcpy(rp_res, loc, rp_rn * 4);
+                memcpy(loc, rp_snap, rp_n * 4);
+                rp_on = 1; rp_left = 0; rp_np = np; rp_nsp = nsp; rp_pc0 = pc; rp_sp0 = (int)(sp - f->base);
+                continue;
+            }
+            if (k == 2) vm->btu = 0;
+            else if (k == -1) { }                                         /* the unit kept taking TLB misses: the interpreter does this opcode */
+            else {
+                if (k == 0 && np == code + pc && !btu_noskip) btu_skip[code[pc]] = 1;      /* the unit never runs this opcode: do not enter for it again */
+                pc = (int)(np - code); sp = nsp;
+                if (btu_check) {                                              /* -btucheck: is the state the unit left sane? */
+                    int bad = 0, o = code[pc];
+                    if (sp < f->base || sp > f->base + m->max_stack || pc >= m->code_len) bad = 1;
+                    else if (o == 180 && sp[-1] && !vm_obj_live(vm, sp[-1])) bad = 2;            /* getfield: the object */
+                    else if (o == 181 && sp[-2] && !vm_obj_live(vm, sp[-2])) bad = 3;            /* putfield */
+                    else if ((o == 46 || o == 50 || o == 51 || o == 52 || o == 53) && sp[-2] && !vm_obj_live(vm, sp[-2])) bad = 4;
+                    else if (o == 190 && sp[-1] && !vm_obj_live(vm, sp[-1])) bad = 5;
+                    if (bad) {
+                        printf("BTU check %d at %s.%s pc %d op %d sp %d max_stack %d max_locals %d len %d (entered at pc %d with sp %d)\n", bad, m->owner->name, m->name, pc, o, (int)(sp - f->base), m->max_stack, m->max_locals, m->code_len, pc0, (int)(sp0 - f->base));
+                        { int q; printf("code@pc0:"); for (q = 0; q < 8; q++) printf(" %d", code[pc0 + q]); printf(" | stack@entry:"); for (q = -2; q < 3; q++) printf(" %lx", (unsigned long)f->base[q]); printf(" | locals %lx base %lx\n", (unsigned long)f->locals, (unsigned long)f->base); }
+                        btu_dump();
+                        exit(3);
+                    }
+                }
+            }
+        }
+#endif
         ipc = pc;
         op = code[pc++];
+#ifdef J_BTU
+        vm->nsw++;
+#endif
         switch (op) {
         case 0: break;
         case 1: PUSH(0); break;
@@ -888,6 +966,9 @@ static int exec(JVM *vm, JMethod *start, int *args)
         continue;
 
     throw_exc:
+#ifdef J_BTU
+        if (rp_on) { printf("BTU REPLAY: software threw where the unit did not (pc %d ipc %d op %d)\n", pc, ipc, code[ipc]); btu_dump(); exit(3); }
+#endif
         {
             int e = vm->exc;
             Obj *eo = H(vm, e);

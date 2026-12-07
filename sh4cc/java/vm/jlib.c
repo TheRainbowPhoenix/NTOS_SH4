@@ -136,7 +136,7 @@ static void n_obj_clone(JVM *vm, int *a)
     if (!h) return;
     o = OBJ(a[0]);
     c = OBJ(h);
-    memcpy(c->d, o->d, o->size);
+    memcpy(c->d, o->d, OSIZE(o));
     a[0] = h;
 }
 static void n_cls_getname(JVM *vm, int *a)
@@ -1494,6 +1494,7 @@ static void n_thr_false(JVM *vm, int *a) { a[0] = 0; }
 #include "jfile.c"
 #include "jlib3.c"
 #include "jlib4.c"
+#include "jni.c"
 #define CD(n, s, i, e, r, f, st) { n, s, i, e, r, f, st }
 static const ClsDef clsdefs[] = {
     CD("java/lang/Object", 0, 0, 0, "", ACC_PUBLIC, 0),
@@ -1860,6 +1861,8 @@ static const NatDef natives[] = {
     N("java/lang/System", "getProperty", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", n_sys_getprop2, NS),
     N("java/lang/System", "lineSeparator", "()Ljava/lang/String;", n_sys_lineseparator, NS),
     N("java/lang/System", "gc", "()V", n_sys_gc, NS),
+    N("java/lang/System", "load", "(Ljava/lang/String;)V", n_sys_load, NS),
+    N("java/lang/System", "loadLibrary", "(Ljava/lang/String;)V", n_sys_loadlib, NS),
     N("java/lang/System", "getenv", "(Ljava/lang/String;)Ljava/lang/String;", n_sys_getenv, NS),
     N("java/lang/Integer", "numberOfLeadingZeros", "(I)I", n_int_nlz, NS),
     N("java/lang/Integer", "numberOfTrailingZeros", "(I)I", n_int_ntz, NS),

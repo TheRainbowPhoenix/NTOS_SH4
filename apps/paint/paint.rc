@@ -11,11 +11,62 @@ IDR_MAIN MENU BEGIN
     END
     POPUP "&Edit" BEGIN
         MENUITEM "&Undo", IDM_UNDO
+        MENUITEM SEPARATOR
+        MENUITEM "Cu&t", IDM_CUT
+        MENUITEM "&Copy", IDM_COPY
+        MENUITEM "&Paste", IDM_PASTE
+        MENUITEM "C&lear Selection", IDM_DELSEL
+        MENUITEM "Select &All", IDM_SELALL
+    END
+    POPUP "&View" BEGIN
+        MENUITEM "&Tool Box", IDM_TOOLS
+        MENUITEM "&Color Box", IDM_COLORS
+        MENUITEM "&Status Bar", IDM_STATUS
+        MENUITEM SEPARATOR
+        POPUP "&Zoom" BEGIN
+            MENUITEM "&Normal Size", IDM_Z1
+            MENUITEM "&Large (2x)", IDM_Z2
+            MENUITEM "&Huge (4x)", IDM_Z4
+        END
+    END
+    POPUP "&Image" BEGIN
+        MENUITEM "Flip &Horizontal", IDM_FLIPH
+        MENUITEM "Flip &Vertical", IDM_FLIPV
+        MENUITEM "&Invert Colors", IDM_INVERT
+        MENUITEM SEPARATOR
+        POPUP "&Size" BEGIN
+            MENUITEM "&Small 240x160", IDM_SIZE1
+            MENUITEM "&Normal 360x200", IDM_SIZE2
+            MENUITEM "&Large 480x320", IDM_SIZE3
+        END
         MENUITEM "&Clear Image", IDM_CLEAR
+    END
+    POPUP "&Colors" BEGIN
+        MENUITEM "&Edit Colors...", IDM_EDITCOL
+        MENUITEM "&Swap Colors", IDM_SWAPCOL
     END
     POPUP "&Help" BEGIN
         MENUITEM "&About Paint", IDM_ABOUT
     END
 END
 
+IDD_TEXT DIALOG 0, 0, 320, 100 CAPTION "Text" HEIGHT 35 ALIGN TOP BEGIN
+    LTEXT "Text to draw:", -1, 8, 8, 200, 14
+    EDITTEXT 300, 8, 26, 290, 20
+    DEFPUSHBUTTON "OK", 1, 60, 60, 80, 26
+    PUSHBUTTON "Cancel", 2, 170, 60, 80, 26
+END
+
+IDD_COLOR DIALOG 0, 0, 320, 120 CAPTION "Edit Colors" HEIGHT 35 ALIGN TOP BEGIN
+    LTEXT "Red", -1, 8, 8, 40, 14
+    EDITTEXT 301, 56, 6, 60, 20
+    LTEXT "Green", -1, 8, 34, 40, 14
+    EDITTEXT 302, 56, 32, 60, 20
+    LTEXT "Blue", -1, 8, 60, 40, 14
+    EDITTEXT 303, 56, 58, 60, 20
+    DEFPUSHBUTTON "OK", 1, 60, 86, 80, 26
+    PUSHBUTTON "Cancel", 2, 170, 86, 80, 26
+END
+
 IDI_APP ICON "paint.ico"
+IDB_TOOLBOX BITMAP "toolbox.bmp"

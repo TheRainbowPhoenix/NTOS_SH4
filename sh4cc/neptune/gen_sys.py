@@ -12,7 +12,7 @@ GATE = 0x6E740000
 USED = """NtClose NtCreateFile NtOpenFile NtReadFile NtWriteFile NtQueryInformationFile NtSetInformationFile
 NtQueryDirectoryFile NtDeviceIoControlFile NtDelayExecution NtTerminateProcess NtAllocateVirtualMemory
 NtFreeVirtualMemory NtCreateUserProcess NtResumeThread NtWaitForSingleObject NtQueryInformationProcess
-NtQuerySystemTime NtQuerySystemInformation NtShutdownSystem NtOpenProcess NtSetInformationProcess""".split()
+NtQuerySystemTime NtQuerySystemInformation NtShutdownSystem NtOpenProcess NtSetInformationProcess NtFlushInstructionCache NtProtectVirtualMemory""".split()
 VARARGS = "printf fprintf sprintf snprintf scanf sscanf fscanf cprintf spawnl execl".split()
 
 def main(defs, out, only_varargs=False):

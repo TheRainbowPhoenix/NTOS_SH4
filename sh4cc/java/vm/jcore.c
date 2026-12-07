@@ -48,8 +48,26 @@ void vm_free(JVM *vm)
 
 Obj *H(JVM *vm, int h)
 {
+#ifdef J_BTU
+    return (Obj *)h;
+#else
     if (h <= 0 || h >= vm->hcap) return 0;
     return vm->heap[h];
+#endif
+}
+
+int vm_obj_live(JVM *vm, int v)
+{
+#ifdef J_BTU
+    Obj *o;
+    int ix;
+    if ((v & 3) || (unsigned)v < vm->lo || (unsigned)v >= vm->hi) return 0;
+    o = (Obj *)v;
+    ix = OIDX(o);
+    return ix > 0 && ix < vm->hcap && vm->heap[ix] == o;
+#else
+    return v > 0 && v < vm->hcap && vm->heap[v];
+#endif
 }
 
 static int alloc_handle(JVM *vm, Obj *o)
@@ -57,7 +75,17 @@ static int alloc_handle(JVM *vm, Obj *o)
     int i, n;
     for (n = 0; n < 2; n++) {
         for (i = vm->hhint; i < vm->hcap; i++) {
-            if (i > 0 && !vm->heap[i]) { vm->heap[i] = o; vm->hhint = i + 1; vm->hused++; return i; }
+            if (i > 0 && !vm->heap[i]) {
+#ifdef J_BTU
+                OIDX(o) = i;
+#endif
+                vm->heap[i] = o; vm->hhint = i + 1; vm->hused++;
+#ifdef J_BTU
+                return (int)o;
+#else
+                return i;
+#endif
+            }
         }
         vm->hhint = 1;
         if (n == 0) {                           /* table full: grow it (GC runs at safepoints, not here) */
@@ -83,18 +111,31 @@ static int alloc_obj(JVM *vm, JClass *c, int len, int bytes)
         vm_throw(vm, "java/lang/OutOfMemoryError", "Java heap space");
         return 0;
     }
+#ifdef J_BTU
+    {
+        char *raw = (char *)malloc(OHDR + 8 + bytes + 8);
+        if (!raw) { vm_throw(vm, "java/lang/OutOfMemoryError", "malloc"); return 0; }
+        memset(raw, 0, OHDR + 8 + bytes + 8);
+        o = (Obj *)(raw + OHDR);
+        if ((unsigned)raw < vm->lo || !vm->lo) vm->lo = (unsigned)raw;
+        if ((unsigned)raw + OHDR + 8 + bytes + 8 > vm->hi) vm->hi = (unsigned)raw + OHDR + 8 + bytes + 8;
+    }
+#else
     o = (Obj *)malloc((int)sizeof(Obj) + bytes + 8);
     if (!o) { vm_throw(vm, "java/lang/OutOfMemoryError", "malloc"); return 0; }
     memset(o, 0, (int)sizeof(Obj) + bytes + 8);
+#endif
     o->cls = c;
     o->len = len;
-    o->size = bytes;
+    OSIZE(o) = bytes;
+#ifndef J_BTU
     {
         char *p = (char *)(o + 1);
         o->d = (int *)p;
     }
+#endif
     h = alloc_handle(vm, o);
-    if (!h) { free(o); vm_throw(vm, "java/lang/OutOfMemoryError", "handles"); return 0; }
+    if (!h) { vm_throw(vm, "java/lang/OutOfMemoryError", "handles"); return 0; }
     vm->bytes += bytes + (int)sizeof(Obj);
     vm->total += bytes + (int)sizeof(Obj);
     if (vm->bytes > vm->limit / 2) vm->gc_pending = 1;
@@ -148,14 +189,14 @@ static void mark(JVM *vm, int h)
         Obj *o;
         h = work[--nw];
         o = H(vm, h);
-        if (!o || o->mark) continue;
-        o->mark = 1;
+        if (!o || OMARK(o)) continue;
+        OMARK(o) = 1;
         if (o->len >= 0) {
             if (o->cls->etype == 'L' || o->cls->etype == '[') {
                 int i;
                 for (i = 0; i < o->len; i++) {
                     int c = o->d[i];
-                    if (c > 0 && c < vm->hcap && vm->heap[c] && !vm->heap[c]->mark) {
+                    if (vm_obj_live(vm, c) && !OMARK(H(vm, c))) {
                         if (nw >= cap) {
                             int *nwk = (int *)xalloc(cap * 8);
                             memcpy(nwk, work, nw * 4);
@@ -173,7 +214,7 @@ static void mark(JVM *vm, int h)
             for (i = 0; i < c->nslots; i++) {
                 if (c->slotref && c->slotref[i]) {
                     int r = o->d[i];
-                    if (r > 0 && r < vm->hcap && vm->heap[r] && !vm->heap[r]->mark) {
+                    if (vm_obj_live(vm, r) && !OMARK(H(vm, r))) {
                         if (nw >= cap) {
                             int *nwk = (int *)xalloc(cap * 8);
                             memcpy(nwk, work, nw * 4);
@@ -193,17 +234,17 @@ static void mark(JVM *vm, int h)
 void vm_gc(JVM *vm, int *sp)
 {
     int i, k;
-    for (i = 1; i < vm->hcap; i++) if (vm->heap[i]) vm->heap[i]->mark = 0;
+    for (i = 1; i < vm->hcap; i++) if (vm->heap[i]) OMARK(vm->heap[i]) = 0;
     /* roots: the whole thread stack (conservative), statics, interned strings, pins, class mirrors, the pending exception */
     for (i = 0; sp && vm->stack + i < sp; i++) {
         int v = vm->stack[i];
-        if (v > 0 && v < vm->hcap && vm->heap[v]) mark(vm, v);
+        if (vm_obj_live(vm, v)) mark(vm, v);
     }
     for (k = 0; k < vm->nclasses; k++) {
         JClass *c = vm->classes[k];
         for (i = 0; i < c->nstatics; i++) {
             int v = c->statics[i];
-            if (c->staticref && c->staticref[i] && v > 0 && v < vm->hcap && vm->heap[v]) mark(vm, v);
+            if (c->staticref && c->staticref[i] && vm_obj_live(vm, v)) mark(vm, v);
         }
         if (c->mirror) mark(vm, c->mirror);
     }
@@ -214,9 +255,13 @@ void vm_gc(JVM *vm, int *sp)
     for (i = 1; i < vm->hcap; i++) {
         Obj *o = vm->heap[i];
         if (!o) continue;
-        if (!o->mark) {
-            vm->total -= o->size + (int)sizeof(Obj);
+        if (!OMARK(o)) {
+            vm->total -= OSIZE(o) + (int)sizeof(Obj);
+#ifdef J_BTU
+            free((char *)o - OHDR);
+#else
             free(o);
+#endif
             vm->heap[i] = 0;
         } else vm->hused++;
     }
@@ -563,7 +608,10 @@ static JClass *define_class(JVM *vm, unsigned char *data, int len, const char *e
         m->vindex = -1;
         vm_desc_counts(m->desc, &m->nargs, &m->nret);
         if (!(m->flags & ACC_STATIC)) m->nargs++;
-        if (m->flags & ACC_NATIVE) m->native = vm_lookup_native(c->name, m->name, m->desc);
+        if (m->flags & ACC_NATIVE) {
+            m->native = vm_lookup_native(c->name, m->name, m->desc);
+            if (!m->native) m->native = vm_jni_trampoline;
+        }
         na2 = rd2(c, off + 6);
         off += 8;
         for (k = 0; k < na2; k++) {

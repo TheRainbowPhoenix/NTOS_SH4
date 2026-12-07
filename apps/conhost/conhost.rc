@@ -6,6 +6,21 @@ IDR_MAIN MENU BEGIN
         MENUITEM SEPARATOR
         MENUITEM "&Close", IDM_CLOSE
     END
+    POPUP "&Edit" BEGIN
+        MENUITEM "&Copy", IDM_COPY
+        MENUITEM "&Paste", IDM_PASTE
+        MENUITEM "Select &All", IDM_SELALL
+        MENUITEM SEPARATOR
+        MENUITEM "Scroll to &End", IDM_BOTTOM
+        MENUITEM "Clear &History", IDM_CLEARHIST
+    END
+    POPUP "&Colors" BEGIN
+        MENUITEM "&Classic gray", IDM_SCHEME
+        MENUITEM "&Green phosphor", 141
+        MENUITEM "&Amber", 142
+        MENUITEM "&White on blue", 143
+        MENUITEM "&Black on white", 144
+    END
     POPUP "&Window" BEGIN
         MENUITEM "&Swap", IDM_SWAP
         MENUITEM "&Resize", IDM_RESIZE
@@ -15,3 +30,4 @@ IDR_MAIN MENU BEGIN
         MENUITEM "&About", IDM_ABOUT
     END
 END
+IDI_APP ICON "conhost.ico"

@@ -6,21 +6,23 @@
 
 void rc_init(void);
 
-typedef struct { const char *name, *path; unsigned short color; const char *tag; } Item;
+typedef struct { const char *name, *path; int icon; } Item;
 static const Item items[] = {
-    { "TC32",      "\\TC\\BIN\\TC32.EXE",                0x001F, "TC" },
-    { "JB32",      "\\TC\\BIN\\JB32.EXE",                0xA320, "JB" },
-    { "TC",        "\\TC\\BIN\\TC.EXE",                  0x0410, "TC" },
-    { "WinHello",  "\\TC\\EXAMPLES\\WIN\\WINHELLO.EXE",  0xC800, "Wh" },
-    { "GUIDemo",   "\\TC\\BIN\\GUIDEMO.EXE",          0x07E0, "Gd" },
-    { "CMD",       "\\TC\\BIN\\CONHOST.EXE",             0x0000, "C>" },
-    { "RC",        "\\TC\\BIN\\RC.EXE",                  0x7BEF, "RC" },
-    { "Notepad",   "\\TC\\BIN\\NOTEPAD.EXE",             0xFFE0, "Np" },
-    { "Paint",     "\\TC\\BIN\\PAINT.EXE",               0xF800, "Pt" },
-    { "Tasks",     "\\TC\\BIN\\TASKMAN.EXE",             0x0410, "Tm" },
-    { "About",     "\\TC\\BIN\\WINVER.EXE",              0x001F, "Nt" },
+    { "TC32",      "\\TC\\BIN\\TC32.EXE", 200 },
+    { "JB32",      "\\TC\\BIN\\JB32.EXE", 201 },
+    { "TC",        "\\TC\\BIN\\TC.EXE", 202 },
+    { "WinHello",  "\\TC\\EXAMPLES\\WIN\\WINHELLO.EXE", 203 },
+    { "GUIDemo",   "\\TC\\BIN\\GUIDEMO.EXE", 204 },
+    { "CMD",       "\\TC\\BIN\\CONHOST.EXE", 205 },
+    { "RC",        "\\TC\\BIN\\RC.EXE", 206 },
+    { "Notepad",   "\\TC\\BIN\\NOTEPAD.EXE", 207 },
+    { "Paint",     "\\TC\\BIN\\PAINT.EXE", 208 },
+    { "Tasks",     "\\TC\\BIN\\TASKMAN.EXE", 209 },
+    { "About",     "\\TC\\BIN\\WINVER.EXE", 210 },
+    { "Controls",  "\\TC\\BIN\\CCDEMO.EXE", 211 },
+    { "Fileman",   "\\TC\\BIN\\FILEMAN.EXE", 212 },
 };
-#define NITEMS 11
+#define NITEMS 13
 #define CELL_W 96
 #define CELL_H 88
 
@@ -35,36 +37,8 @@ static void cell_rect(int i, RECT *r)
 }
 static void draw_icon(HDC dc, const Item *it, int x, int y)
 {
-    RECT r;
-    HBRUSH b = CreateSolidBrush(0), f;
-    COLORREF c = ((it->color >> 11) & 31) << 3 | (((it->color >> 5) & 63) << 2) << 8 | ((it->color & 31) << 3) << 16;
-    char tag[3];
-    r.left = x; r.top = y; r.right = x + 40; r.bottom = y + 32;
-    DeleteObject(b);
-    f = CreateSolidBrush(c);
-    FillRect(dc, &r, f);
-    DeleteObject(f);
-    b = CreateSolidBrush(GetSysColor(COLOR_WINDOWFRAME));
-    FrameRect(dc, &r, b);
-    DeleteObject(b);
-    tag[0] = it->tag[0]; tag[1] = it->tag[1]; tag[2] = 0;
-    SetBkMode(dc, TRANSPARENT);
-    if (tag[0] == 'C' && tag[1] == '>') {        /* the console window: a title bar over a black screen with a prompt */
-        RECT bar = r, cur;
-        HBRUSH g = CreateSolidBrush(0xC0C0C0);
-        bar.left++; bar.top++; bar.right--; bar.bottom = r.top + 8;
-        FillRect(dc, &bar, g);
-        DeleteObject(g);
-        SetTextColor(dc, 0xC0C0C0);
-        TextOut(dc, x + 4, y + 11, "C:\\>", 4);
-        cur.left = x + 34; cur.right = x + 38; cur.top = y + 24; cur.bottom = y + 26;
-        g = CreateSolidBrush(0xC0C0C0);
-        FillRect(dc, &cur, g);
-        DeleteObject(g);
-        return;
-    }
-    SetTextColor(dc, 0xFFFFFF);
-    DrawText(dc, tag, 2, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    HICON ic = LoadIcon(0, MAKEINTRESOURCE(it->icon));
+    if (ic) DrawIcon(dc, x + 4, y, ic);
 }
 static void draw_cell(HDC dc, int i)
 {
@@ -184,7 +158,7 @@ static LRESULT FAR PASCAL PmProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         case IDM_SWAP: TileCommand(TILE_SWAP); break;
         case IDM_RESIZE: TileCommand(TILE_RESIZE); break;
         case IDM_KEYBD: TileCommand(TILE_KEYBOARD); break;
-        case IDM_ABOUT: MessageBox(h, "Neptune Program Manager 0.3.2", "Program Manager", MB_OK); break;
+        case IDM_ABOUT: MessageBox(h, "Neptune Program Manager 0.3.4", "Program Manager", MB_OK); break;
         }
         return 0;
     case WM_DESTROY:

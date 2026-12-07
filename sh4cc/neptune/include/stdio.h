@@ -15,6 +15,7 @@ struct _FILE {
 };
 typedef struct _FILE FILE;
 extern FILE _streams[3];
+int fileno(FILE *f);
 #define stdin (&_streams[0])
 #define stdout (&_streams[1])
 #define stderr (&_streams[2])

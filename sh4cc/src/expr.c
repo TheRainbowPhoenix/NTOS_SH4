@@ -538,6 +538,17 @@ struct Node *parse_unary(void)
             if (is_float(t))
                 return n;
             a = n;
+            if (a->op == NNUM && (t->kind == TCHAR || t->kind == TSHORT || t->kind == TINT)) {   /* a constant cast is a constant (RGB() in a table) */
+                int v = a->value;
+                if (t->size == 1)
+                    v = t->uns ? (v & 255) : (int)(signed char)v;
+                else if (t->size == 2)
+                    v = t->uns ? (v & 65535) : (int)(short)v;
+                n = new_number(v);
+                if (t->size == 4)
+                    n->type = t;
+                return n;
+            }
             n = new_node(NCAST, a, 0);
             n->type = t;
             return n;

@@ -5,3 +5,10 @@
 #define IDM_SWAP    111
 #define IDM_RESIZE  112
 #define IDM_ABOUT   130
+#define IDI_APP 1
+#define IDM_COPY    120
+#define IDM_PASTE   121
+#define IDM_SELALL  122
+#define IDM_BOTTOM  123
+#define IDM_CLEARHIST 124
+#define IDM_SCHEME  140

@@ -53,6 +53,16 @@ $(B)/pe/ntoskrnl.exe: $(KOBJ) config/linker.ld sdk/include/kernel_exports.def
 	$(LINKPE) -e KiSystemStartup $(addprefix -u ,$(shell cat sdk/include/kernel_exports.def)) -o $(B)/sh/ntoskrnl.elf $(KOBJ)
 	$(PE) $(B)/sh/ntoskrnl.elf -o $@ --entry KiSystemStartup --exports-file sdk/include/kernel_exports.def --dll-name ntoskrnl.exe
 
+# Slim kernel (NT_SLIM): no debugger/UBC; used by the UPDADN2 image.
+KOBJS    = $(patsubst $(B)/sh/hal/sh/cpu.c.o,$(B)/slim/cpu.c.o,$(KOBJ))
+$(B)/slim/cpu.c.o: hal/sh/cpu.c $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -DNT_SLIM -c $< -o $@
+$(B)/notc/ntoskrnl.exe: $(KOBJS) config/linker.ld sdk/include/kernel_exports.def
+	@mkdir -p $(@D)
+	$(LINKPE) -e KiSystemStartup $(addprefix -u ,$(shell cat sdk/include/kernel_exports.def)) -o $(B)/notc/ntoskrnl.elf $(KOBJS)
+	$(PE) $(B)/notc/ntoskrnl.elf -o $@ --entry KiSystemStartup --exports-file sdk/include/kernel_exports.def --dll-name ntoskrnl.exe
+
 # ---- drivers ----
 $(B)/pe/%.sys: $(B)/sh/drivers/%.c.o $(call obj,lib/sh_math.S) config/linker.ld tools/mkimports.py
 	@mkdir -p $(@D)
@@ -179,10 +189,10 @@ $(XTC).stamp: $(B)/tc.stamp
 	rm -rf $(XTC) && mkdir -p $(XTC)/BIN $(XTC)/LIB $(XTC)/INCLUDE $(XTC)/EXAMPLES
 	for f in CC SH4CC SH4CPP SHLINK ASMSH TC NET ECHO; do cp $(TCDIR)/BIN/$$f.EXE $(XTC)/BIN/; done
 	cp $(TCDIR)/INCLUDE/* $(XTC)/INCLUDE/ 2>/dev/null || true
-	for f in $(TCDIR)/LIB/*; do case `basename $$f` in user32*|gdi32*|ctl*|menu*|res*|filedlg*|w32call*|crt_win*) ;; *) cp $$f $(XTC)/LIB/;; esac; done
+	for f in $(TCDIR)/LIB/*; do case `basename $$f` in user32*|gdi32*|ctl*|commctl*|menu*|res*|filedlg*|w32call*|crt_win*) ;; *) cp $$f $(XTC)/LIB/;; esac; done
 	cp $(TCDIR)/EXAMPLES/*.C $(TCDIR)/EXAMPLES/README.TXT $(XTC)/EXAMPLES/
 	rm -f $(XTC)/EXAMPLES/WINDOWS.C $(XTC)/EXAMPLES/MENU.C
-	cp -r $(TCDIR)/EXAMPLES/borland $(TCDIR)/EXAMPLES/CPP $(XTC)/EXAMPLES/ && rm -rf $(XTC)/EXAMPLES/borland/WHELLO
+	cp -r $(TCDIR)/EXAMPLES/borland $(TCDIR)/EXAMPLES/CPP $(XTC)/EXAMPLES/ && rm -rf $(XTC)/EXAMPLES/borland/WHELLO $(XTC)/EXAMPLES/borland/WIN32   # the Win32 samples need the GUI libraries, which this tree leaves out
 	touch $@
 $(B)/exword/NEPTUNE.IMG: $(PEFILES) $(TESTEXES) $(B)/pe/testdll.dll $(APPEXES) config/SYSTEM config/readme.txt tools/mkimage.py $(if $(filter 1,$(XTOOLS)),$(XTC).stamp)
 	@mkdir -p $(@D)
@@ -197,7 +207,7 @@ $(B)/sh/image_exword.o: boot/ntldr/image.S $(B)/exword/NEPTUNE.IMG
 # (the EX-word image stays lean).  TOOLCHAIN=0 leaves it out.
 TOOLCHAIN ?= 1
 TCDIR = sh4cc/build/tc
-$(B)/tc.stamp: $(wildcard sh4cc/*.c sh4cc/src/*.c sh4cc/src/*.h sh4cc/rt/* sh4cc/asm/*.c sh4cc/neptune/*.c sh4cc/neptune/*.py sh4cc/neptune/tc/* sh4cc/neptune/include/* sh4cc/neptune/examples/* sh4cc/neptune/examples/borland/* lib/w32/* apps/winhello/* apps/tc32/* apps/conhost/* apps/guidemo/* apps/jb32/* apps/progman/* apps/notepad/* apps/paint/* apps/taskman/* apps/winver/* apps/logon/* sdk/res/* apps/tc32/tools.bmp sh4cc/java/vm/* sh4cc/java/jc/* sh4cc/java/tests2/* sh4cc/java/mkpak.py $(wildcard sh4cc/java/lib/src/java/*/*.java sh4cc/java/lib/src/java/*/*/*.java sh4cc/java/lib/src/java/*/*/*/*.java) sdk/include/windows.h sdk/include/winconst.h sdk/include/w32k.h) sh4cc/Makefile
+$(B)/tc.stamp: $(wildcard sh4cc/*.c sh4cc/src/*.c sh4cc/src/*.h sh4cc/rt/* sh4cc/asm/*.c sh4cc/neptune/*.c sh4cc/neptune/*.py sh4cc/neptune/*.h sh4cc/neptune/tc/* sh4cc/neptune/include/* sh4cc/neptune/examples/* sh4cc/neptune/examples/borland/* lib/w32/* apps/winhello/* apps/tc32/* apps/conhost/* apps/guidemo/* apps/jb32/* apps/progman/* apps/notepad/* apps/paint/* apps/taskman/* apps/winver/* apps/logon/* apps/ccdemo/* apps/fileman/* sdk/res/* apps/tc32/tools.bmp sh4cc/java/vm/* sh4cc/java/jc/* sh4cc/java/tests2/* sh4cc/java/mkpak.py $(wildcard sh4cc/java/lib/src/java/*/*.java sh4cc/java/lib/src/java/*/*/*.java sh4cc/java/lib/src/java/*/*/*/*.java) sdk/include/windows.h sdk/include/winconst.h sdk/include/w32k.h sdk/include/commctrl.h sdk/include/windowsx.h sdk/include/neptres.h sdk/include/prsht.h sdk/include/winext.h) sh4cc/neptune/examples/JNI/* sh4cc/neptune/examples/BTU/* $(wildcard sh4cc/java/lib/src/neptune/*/*.java) sh4cc/Makefile
 	$(MAKE) -C sh4cc neptune-tools
 	@mkdir -p $(@D) && touch $@
 $(B)/NEPTUNE.IMG: $(PEFILES) $(TESTEXES) $(B)/pe/testdll.dll $(APPEXES) config/SYSTEM config/readme.txt tools/mkimage.py $(if $(filter 1,$(TOOLCHAIN)),$(B)/tc.stamp)
@@ -205,9 +215,9 @@ $(B)/NEPTUNE.IMG: $(PEFILES) $(TESTEXES) $(B)/pe/testdll.dll $(APPEXES) config/S
 	$(PYTHON) tools/check_drivers.py $@ config/SYSTEM cp400 qemu
 
 # UPDADN2 is an EX-word update image with a 1 MB-class OS region: it carries the image without \TC.
-$(B)/notc/NEPTUNE.IMG: $(PEFILES) $(TESTEXES) $(B)/pe/testdll.dll $(APPEXES) config/SYSTEM config/readme.txt tools/mkimage.py
+$(B)/notc/NEPTUNE.IMG: $(B)/notc/ntoskrnl.exe $(PEFILES) $(TESTEXES) $(B)/pe/testdll.dll $(APPEXES) config/SYSTEM config/readme.txt tools/mkimage.py
 	@mkdir -p $(@D)
-	$(PYTHON) tools/mkimage.py $@ $(IMAGEMAP)
+	$(PYTHON) tools/mkimage.py $@ $(subst $(B)/pe/ntoskrnl.exe,$(B)/notc/ntoskrnl.exe,$(IMAGEMAP))
 $(B)/sh/image_notc.o: boot/ntldr/image.S $(B)/notc/NEPTUNE.IMG
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -Wa,-I,$(B)/notc -c $< -o $@

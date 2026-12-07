@@ -20,7 +20,7 @@ $(B)/sim/%-app.o: lib/conio/conio.c lib/conio/sys_ntdll.c lib/conio/sys.h sdk/co
 	ld -r -o $@ $(@D)/$*/*.o
 	objcopy --redefine-sym NtProcessStartup=$*_main --keep-global-symbol $*_main $@
 # a Windows-style program with the client libraries (user32/gdi32/controls/menus) in one object
-W32LIB = lib/w32/user32.c lib/w32/gdi32.c lib/w32/ctl.c lib/w32/menu.c lib/w32/w32call.c lib/w32/res.c lib/w32/filedlg.c sim/dirshim.c
+W32LIB = lib/w32/user32.c lib/w32/gdi32.c lib/w32/ctl.c lib/w32/commctl.c lib/w32/menu.c lib/w32/w32call.c lib/w32/res.c lib/w32/filedlg.c sim/dirshim.c
 $(B)/rc: sh4cc/neptune/tc/RC.C
 	@mkdir -p $(@D)
 	$(HOSTCC) -x c -O1 -o $@ $<

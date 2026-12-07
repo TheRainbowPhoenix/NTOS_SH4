@@ -108,6 +108,122 @@ static void stack_overflow(KTRAP_FRAME *f)
         PsTerminateProcess(p, 0xC00000FDu);     /* STATUS_STACK_OVERFLOW; does not return */
     }
 }
+#ifndef NT_SLIM   /* NT_SLIM=1 compiles the debugger and the UBC out (UPDADN2) */
+/* ---- debugger support ------------------------------------------------------------------------------------------
+ * A program that installs a handler (TRAPA #0x2B, r4 = handler) is its own debugger: a breakpoint (TRAPA #0x2D) or a
+ * fault pushes the registers on the program's own stack as a DBG_CONTEXT and enters the handler with r4 = the context;
+ * the handler ends with TRAPA #0x2C (r4 = the context, possibly changed) and the program goes on from there.  The
+ * debugger library (sh4cc/neptune/dbg.c) plants and removes the TRAPA instructions itself.  The handler runs in user
+ * mode with the program's rights; one debugged process at a time. */
+typedef struct { ULONG r[16], pc, pr, gbr, macl, mach, sr, event, address; } DBG_CONTEXT;
+static EPROCESS *dbgProcess;
+static ULONG dbgHandler;
+static int on_stack(ULONG a, ULONG n)           /* inside the running thread's own stack (above its guard zone) */
+{
+    KTHREAD *t = KiCurrentThread;
+    ULONG lo = (ULONG)(ULONG_PTR)t->Stack, hi = lo + t->StackPages * PAGE_SIZE;
+    return t->Stack && a >= lo + 256 && a + n <= hi && !(a & 3);
+}
+/* hardware breakpoints: the user break controller (UBC, 0xFF200000).  TRAPA #0x2A, r4 = operation:
+ * -1 probe (returns 1 if there is a UBC), 0 everything off, 1 break after the instruction at r5, 2 watch the address r5
+ * (r6: 1 read, 2 write, 3 both), 3 single-step the instruction at r5; 4 = stop stepping.  Channel 0 does break/step, channel 1 the watch.
+ * A break is the general exception 0x1E0 and enters the debugger like a TRAPA breakpoint. */
+#define UBC_BASE 0xFF200000u
+#define UBC(o) R32(UBC_BASE + (o))
+static ULONG ubcBreak, ubcWatch, ubcWatchRw, ubcStep, ubcStepAddr;
+static void ubc_program(void)
+{
+    if (!ubcStep && !ubcBreak && !ubcWatch) return;      /* nothing asked: leave the registers to the program */
+    UBC(0x00) = 0; UBC(0x20) = 0;
+    UBC(0x620) = 0;                              /* CBCR: break through the general exception, not DBR */
+    if (ubcStep || ubcBreak) {
+        UBC(0x08) = ubcStep ? ubcStepAddr : ubcBreak;   /* a step is a break on the instruction about to run */
+        UBC(0x0C) = 0;
+        UBC(0x04) = (1u << 13) | 2u | 1u;        /* reserved, break after the instruction, break interrupt */
+        UBC(0x00) = (1u << 4) | 1u;              /* instruction fetch, enable */
+    }
+    if (ubcWatch) {                              /* channel 1: operand access (the ExQlem UBC model does not raise these yet) */
+        UBC(0x28) = ubcWatch;
+        UBC(0x2C) = 0;
+        UBC(0x30) = 0;
+        UBC(0x34) = 0xFFFFFFFFu;                 /* any data */
+        UBC(0x38) = 0;
+        UBC(0x24) = (1u << 13) | 1u;
+        UBC(0x20) = (2u << 4) | (ubcWatchRw << 1) | 1u;
+    }
+}
+static void ubc_trap(KTRAP_FRAME *f)
+{
+    LONG op = (LONG)f->r[4];
+    if (op == -1) {
+        UBC(0x08) = 0x5A5A5A5Au;
+        f->r[0] = UBC(0x08) == 0x5A5A5A5Au;
+        UBC(0x08) = 0;
+        return;
+    }
+    if (op == 0) ubcBreak = ubcWatch = ubcStep = 0;
+    else if (op == 1) ubcBreak = f->r[5];
+    else if (op == 2) { ubcWatch = f->r[5]; ubcWatchRw = f->r[6] & 3; }
+    else if (op == 3) { ubcStep = 1; ubcStepAddr = f->r[5]; }
+    else if (op == 4) ubcStep = 0;
+    ubc_program();
+    f->r[0] = 0;
+}
+static int debug_enter(KTRAP_FRAME *f, ULONG pc, ULONG event, ULONG address)
+{
+    EPROCESS *p = PsGetCurrentProcess();
+    if (p == PsInitialSystemProcess || p != dbgProcess || !dbgHandler || p->Exiting) return 0;
+    /* the kernel works on the program's own stack, below the trap frame: put the context under all of that */
+    ULONG top = f->r[15], here = (ULONG)(ULONG_PTR)&p;
+    if (here < top) top = here;
+    ULONG sp = (top - 512 - sizeof(DBG_CONTEXT) - 32) & ~3u;
+    if (!on_stack(sp, sizeof(DBG_CONTEXT) + 32)) return 0;
+    DBG_CONTEXT *c = (DBG_CONTEXT *)(ULONG_PTR)sp;
+    for (int i = 0; i < 16; i++) c->r[i] = f->r[i];
+    c->pc = pc;
+    c->pr = f->pr;
+    c->gbr = f->gbr;
+    c->macl = f->macl;
+    c->mach = f->mach;
+    c->sr = f->ssr;
+    c->event = event;
+    c->address = address;
+    f->r[15] = sp - 8;
+    f->r[4] = sp;
+    f->pr = 0;
+    f->spc = dbgHandler;
+    return 1;
+}
+static void debug_trap(KTRAP_FRAME *f, ULONG code)
+{
+    EPROCESS *p = PsGetCurrentProcess();
+    if (code == 0x2B) {                         /* install */
+        dbgProcess = p;
+        dbgHandler = f->r[4];
+        f->r[0] = 0;
+        return;
+    }
+    if (code == 0x2D) {                         /* breakpoint: spc is after the TRAPA */
+        if (debug_enter(f, f->spc - 2, 0x160, 0)) return;
+        char line[96];
+        rtl_snprintf(line, sizeof(line), "\n%s: breakpoint at PC %08X\n", p->ImageName, f->spc - 2);
+        InbvDisplayString(line);
+        PsTerminateProcess(p, 0x80000003u);     /* STATUS_BREAKPOINT; does not return */
+    }
+    /* 0x2C: continue from the context in r4 */
+    DBG_CONTEXT *c = (DBG_CONTEXT *)(ULONG_PTR)f->r[4];
+    if (p != dbgProcess || !on_stack((ULONG)(ULONG_PTR)c, sizeof(*c)))
+        PsTerminateProcess(p, 0xC0000005u);
+    for (int i = 0; i < 16; i++) f->r[i] = c->r[i];
+    f->spc = c->pc;
+    f->pr = c->pr;
+    f->gbr = c->gbr;
+    f->macl = c->macl;
+    f->mach = c->mach;
+    f->ssr = (f->ssr & ~0x303u) | (c->sr & 0x303u);   /* T, S, Q, M: the rest is the mode the program runs in */
+    ubc_program();                              /* the hardware breakpoints and the step, as the debugger asked */
+}
+#endif /* !NT_SLIM */
 static void system_call(KTRAP_FRAME *f)
 {
     stack_overflow(f);
@@ -128,6 +244,9 @@ static void access_fault(KTRAP_FRAME *f, ULONG event, ULONG address)
     EPROCESS *p = PsGetCurrentProcess();
     ULONG pc = f->spc;
     int window = (address >= MI_BASE && address < MI_LIMIT) || (pc >= MI_BASE && pc < MI_LIMIT);
+#ifndef NT_SLIM
+    if (p != PsInitialSystemProcess && (window || LdrIsNtdllAddress(pc)) && debug_enter(f, pc, event, address)) return;
+#endif
     if (p != PsInitialSystemProcess && (window || LdrIsNtdllAddress(pc))) {
         char line[96];
         rtl_snprintf(line, sizeof(line), "\n%s: access violation (%03X) at %08X, PC %08X\n",
@@ -157,9 +276,30 @@ void KiTrapDispatch(KTRAP_FRAME *f, ULONG vector)
             system_call(f);
             return;
         }
+#ifndef NT_SLIM
+        if ((TRA >> 2) == 0x2A) {
+            ubc_trap(f);
+            return;
+        }
+        if ((TRA >> 2) >= 0x2B && (TRA >> 2) <= 0x2D) {
+            debug_trap(f, TRA >> 2);
+            return;
+        }
+#endif
         record(f);
         KeBugCheck(0x1E, TRA >> 2, f->spc, 0);
     }
+#ifndef NT_SLIM
+    if (vector == 0 && event == 0x1E0) {        /* user break: the UBC */
+        ULONG hit = UBC(0x600);                  /* CCMFR: which channel */
+        UBC(0x600) = 0;
+        UBC(0x00) = 0; UBC(0x20) = 0;            /* off while the debugger talks; it arms again with TRAPA #0x2A */
+        ubcStep = 0;
+        if (debug_enter(f, f->spc, 0x1E0, hit)) return;
+        record(f);
+        KeBugCheck(0x1E, event, f->spc, hit);
+    }
+#endif
     ULONG address = TEA;
     /* the system call gate: step over the load and serve the request */
     if (vector == 1 && event == 0x040 && address == NEPTUNE_SYSCALL_GATE) {

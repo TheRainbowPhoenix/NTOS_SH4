@@ -18,6 +18,9 @@
 #define WM_PAINT 0x000F
 #define WM_CLOSE 0x0010
 #define WM_QUERYENDSESSION 0x0011
+#define WM_ENDSESSION 0x0016
+#define WM_SETFONT 0x0030
+#define WM_GETFONT 0x0031
 #define WM_QUIT 0x0012
 #define WM_ERASEBKGND 0x0014
 #define WM_SYSCOLORCHANGE 0x0015
@@ -59,6 +62,10 @@
 #define WM_LBUTTONDBLCLK 0x0203
 #define WM_RBUTTONDOWN 0x0204
 #define WM_RBUTTONUP 0x0205
+#define WM_RBUTTONDBLCLK 0x0206
+#define WM_MBUTTONDOWN 0x0207
+#define WM_MBUTTONUP 0x0208
+#define WM_MBUTTONDBLCLK 0x0209
 #define WM_DISPLAYCHANGE 0x007E   /* the screen changed size or orientation (see GetSystemMetrics) */
 #define WM_USER 0x0400
 /* button/static/edit control messages */
@@ -129,6 +136,7 @@
 #define SS_WHITEFRAME 0x09L
 #define ES_LEFT 0x0000L
 #define ES_AUTOHSCROLL 0x0080L
+#define ES_WANTRETURN 0x1000
 #define ES_MULTILINE 0x0004L
 #define ES_AUTOVSCROLL 0x0040L
 #define ES_READONLY 0x0800L
@@ -141,6 +149,7 @@
 #define EM_GETLINECOUNT 0x00BA
 #define EM_LINEINDEX 0x00BB
 #define EM_LINELENGTH 0x00C1
+#define EM_POSFROMCHAR 0x00D6
 #define EM_REPLACESEL 0x00C2
 #define EM_LINEFROMCHAR 0x00C9
 #define EM_SETREADONLY 0x00CF
@@ -162,6 +171,7 @@
 #define LB_SETTOPINDEX 0x0197
 #define LB_GETITEMDATA 0x0199
 #define LB_SETITEMDATA 0x019A
+#define LB_ERRSPACE (-2)
 #define LB_ERR (-1)
 #define LBN_SELCHANGE 1
 #define LBN_DBLCLK 2
@@ -414,16 +424,46 @@
 #define DT_WORDBREAK 0x0010
 #define DT_SINGLELINE 0x0020
 #define DT_CALCRECT 0x0400
+#define IMAGE_BITMAP 0
+#define IMAGE_ICON 1
+#define IMAGE_CURSOR 2
+#define LR_DEFAULTCOLOR 0
+#define LR_LOADFROMFILE 0x10
+#define FW_DONTCARE 0
+#define FW_NORMAL 400
+#define FW_BOLD 700
 #define DT_NOCLIP 0x0100
+#define DT_EXTERNALLEADING 0x0200
+#define DT_EXPANDTABS 0x0040
+#define DT_TABSTOP 0x0080
 #define DT_NOPREFIX 0x0800
 #define ETO_OPAQUE 0x0002
 #define ETO_CLIPPED 0x0004
 #define IDC_ARROW MAKEINTRESOURCE(32512)
+#define IDC_WAIT MAKEINTRESOURCE(32514)
+#define IDC_IBEAM MAKEINTRESOURCE(32513)
+#define IDC_CROSS MAKEINTRESOURCE(32515)
 #define IDI_APPLICATION MAKEINTRESOURCE(32512)
 #define SIMPLEREGION 2
 #define NULLREGION 1
 #define ERROR 0
 
+#define EM_CANUNDO 0x00C6
+#define EM_UNDO 0x00C7
+/* common controls */
+#define STATUSCLASSNAME "msctls_statusbar32"
+#define PROGRESS_CLASS "msctls_progress32"
+#define SB_SETTEXT (WM_USER + 1)
+#define SB_SETPARTS (WM_USER + 4)
+#define PBM_SETRANGE (WM_USER + 1)
+#define PBM_SETPOS (WM_USER + 2)
+#define PBM_DELTAPOS (WM_USER + 3)
+#define PBM_SETSTEP (WM_USER + 4)
+#define PBM_STEPIT (WM_USER + 5)
+#define PBM_GETPOS (WM_USER + 8)
+#define EM_SETWORDWRAP (WM_USER + 0x121)  /* wParam 1: wrap long lines at the window edge (no horizontal scroll) */
+#define EM_GETWORDWRAP (WM_USER + 0x122)
+#define EM_UNDOGROUP (WM_USER + 0x120)   /* wParam 1: the edits that follow are one Undo step; 0: end of the group */
 #endif
 
 #define HS_HORIZONTAL 0

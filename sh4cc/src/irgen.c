@@ -56,6 +56,8 @@ int reg_of[MAXV];
 int spill_weight[MAXV];
 int crosses_call[MAXV];
 int move_hint[MAXV];
+int arg_hint[MAXV];
+int use_count[MAXV];
 int spill_slot[MAXV];
 int loop_depth;
 int break_label;
@@ -161,6 +163,9 @@ int ir_extend(struct Type *t, int v)
     int d;
     if ((t->kind != TCHAR && t->kind != TSHORT))
         return v;
+    if (ir_count && ir[ir_count - 1].op == IEXT && ir[ir_count - 1].dest == v && ir[ir_count - 1].aux == t->uns &&
+        ir[ir_count - 1].imm <= t->size && (t->uns || ir[ir_count - 1].imm == t->size))
+        return v;                                       /* already extended */
     d = new_vreg();
     i = ir_add(IEXT, d, v, -1);
     i->imm = t->size;
@@ -297,6 +302,13 @@ int gen_binary(int op, int a, struct Node *b, int u)
             return ir_shift(a, c & 31, u ? 1 : 2);
         if (op == NMUL && k)
             return ir_shift(a, k, 0);
+        if (op == NAND && (c == 255 || c == 65535)) {          /* a mask is a zero extension */
+            d = new_vreg();
+            i = ir_add(IEXT, d, a, -1);
+            i->imm = c == 255 ? 1 : 2;
+            i->aux = 1;
+            return d;
+        }
         if (op == NDIV && k && u)
             return ir_shift(a, k, 1);
         if (op == NMOD && k && u)

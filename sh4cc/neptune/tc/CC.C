@@ -127,6 +127,9 @@ static int is_cpp(char *s)
 }
 
 /* does the file define main() or WinMain()?  windows.h or WinMain make it a GUI program */
+static int need_compat;                   /* windowsx.h, commdlg.h or shellapi.h: link the Win16 / common dialog layer (COMPAT.OBJ) */
+static int need_psheet;                   /* prsht.h: property sheets and wizards (PSHEET.OBJ) */
+static int need_cc;                       /* a source includes commctrl.h: link the common controls (COMMCTL.OBJ) */
 static void scan_source(char *file, int *has_main, int *gui)
 {
     char line[200];
@@ -137,6 +140,20 @@ static void scan_source(char *file, int *has_main, int *gui)
     while (fgets(line, sizeof line, f)) {
         if (strstr(line, "windows.h"))
             *gui = 1;
+        if (strstr(line, "commctrl.h"))
+            need_cc = 1;
+        if (strstr(line, "prsht.h")) {
+            need_psheet = need_cc = 1;
+            *gui = 1;
+        }
+        if (strstr(line, "windowsx.h") || strstr(line, "commdlg.h") || strstr(line, "shellapi.h")) {
+            need_compat = 1;
+            *gui = 1;
+        }
+        if (strstr(line, "Arc(") || strstr(line, "CheckRadioButton") || strstr(line, "MulDiv") || strstr(line, "GetModuleFileName") || strstr(line, "Pie(") || strstr(line, "Chord(") || strstr(line, "DefDlgProc") || strstr(line, "DefMDIChildProc") || strstr(line, "GetFileVersionInfo") || strstr(line, "SendDlgItemMessage") || strstr(line, "SetDlgItemText") || strstr(line, "GetDlgItemText")) {
+            need_compat = 1;               /* Win16-era dialog helpers live in COMPAT.OBJ */
+            *gui = 1;
+        }
         if (strstr(line, "WinMain")) {
             *gui = 1;
             *has_main = 1;
@@ -347,10 +364,11 @@ int main(int argc, char **argv)
     char name[NAMELEN], program[NAMELEN], prj[NAMELEN];
     char rcsrc[NAMELEN], rcc[NAMELEN], rcobj[NAMELEN], *rca[8];
     char *incs[4];
+    char mapname[NAMELEN];
     char cpdir[NAMELEN];
     FILE *f;
     int i, n, nsrc, nw, status, run = 0, compile_only = 0, ninc = 0;
-    int has_main = 0, gui = 0, has_rc = 0, runonly = 0, has_cpp = 0;
+    int has_main = 0, gui = 0, has_rc = 0, runonly = 0, has_cpp = 0, dll = 0, debug = 0;
     name[0] = 0;
     errfile[0] = 0;
     cpdir[0] = 0;
@@ -365,6 +383,10 @@ int main(int argc, char **argv)
             run = runonly = 1;           /* Java: run the classes built earlier, do not compile */
         else if (!strcmp(argv[i], "-c"))
             compile_only = 1;
+        else if (!strcmp(argv[i], "-g"))
+            debug = 1;                   /* link the debugger (DBG.OBJ) and write NAME.MAP: see neptune/dbg.c */
+        else if (!strcmp(argv[i], "-d"))
+            dll = 1;                     /* a native library: NAME.DLL, entry point _jni_natives (see jni.h) */
         else if (!strcmp(argv[i], "-E") && i + 1 < argc) {
             if (strlen(argv[i + 1]) < NAMELEN) {
                 strcpy(errfile, argv[i + 1]);
@@ -380,7 +402,7 @@ int main(int argc, char **argv)
             strcpy(name, argv[i]);
     }
     if (!name[0]) {
-        printf("usage: cc [-c] [-r] [-E errfile] [-I dir] name[.c|.java|.prj]\n");
+        printf("usage: cc [-c] [-r] [-d] [-g] [-E errfile] [-I dir] name[.c|.java|.prj]\n");
         return 2;
     }
     /* what was asked for: a project, or one source file */
@@ -423,11 +445,11 @@ int main(int argc, char **argv)
             report("the project lists no source files");
             return 4;
         }
-        set_ext(program, prj, ".exe");
+        set_ext(program, prj, dll ? ".dll" : ".exe");
     } else {
         strcpy(names[0], name);
         nsrc = 1;
-        set_ext(program, name, ".exe");
+        set_ext(program, name, dll ? ".dll" : ".exe");
     }
     {
         int nj = 0;
@@ -509,6 +531,8 @@ int main(int argc, char **argv)
             w[nw++] = names[i];
         w[nw++] = "-o";
         w[nw++] = objs[i];
+        if (debug)
+            w[nw++] = "-Dmain=user_main";
         for (n = 0; n < ninc; n++)
             w[nw++] = incs[n];
         status = run_rsp("\\TC\\BIN\\SH4CC.EXE", "sh4cc", 0, w, nw);
@@ -524,14 +548,31 @@ int main(int argc, char **argv)
         return 0;
     }
     nw = 0;
+    if (dll) {
+        w[nw++] = "-e";
+        w[nw++] = "_jni_natives";
+    }
+    if (debug) {
+        set_ext(mapname, name, ".map");
+        w[nw++] = "-M";
+        w[nw++] = mapname;
+    }
     w[nw++] = "-o";
     w[nw++] = program;
     for (i = 0; i < nsrc; i++)
         w[nw++] = objs[i];
     if (has_rc)
         w[nw++] = rcobj;
+    if (debug)
+        w[nw++] = "\\TC\\LIB\\DBG.OBJ";
     if (has_cpp)
         w[nw++] = "\\TC\\LIB\\IOSTREAM.OBJ";       /* cout / cin */
+    if (need_compat && gui)
+        w[nw++] = "\\TC\\LIB\\COMPAT.OBJ";        /* GlobalAlloc, _lopen, DlgDirList, GetOpenFileName ... */
+    if (need_psheet && gui)
+        w[nw++] = "\\TC\\LIB\\PSHEET.OBJ";        /* PropertySheet */
+    if (need_cc && gui)
+        w[nw++] = "\\TC\\LIB\\COMMCTL.OBJ";        /* toolbar, tab, tree, list view ... (InitCommonControls) */
     status = run_rsp("\\TC\\BIN\\SHLINK.EXE", "shlink", gui ? "@\\TC\\LIB\\WINRT.RSP" : "@\\TC\\LIB\\NTRT.RSP", w, nw);
     if (status != 0)
         return 1;

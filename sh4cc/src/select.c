@@ -26,6 +26,17 @@ int source_reg(int v, int scratch)
     emit_spill_load(scratch, spill_slot[v]);
     return scratch;
 }
+/* a value used once, right after the call that made it in r0 (the `mov r0,rN` just emitted): use r0 itself.
+ * Only for users that do not touch r0 between reading the operand and the end of their instruction. */
+int src_fresh(int v)
+{
+    int k = reg_of[v];
+    if (k && use_count[v] == 1 && !is_variable[v] && delay_barrier <= code_pos - 2 && get16(code_pos - 2) == (0x6003 | (k << 8))) {
+        code_pos -= 2;
+        return 0;
+    }
+    return source_reg(v, 0);
+}
 int dest_reg(int v)
 {
     return reg_of[v];
@@ -38,7 +49,7 @@ void store_dest(int v)
 /* sets T; returns the value of T that means the condition holds */
 int emit_compare(struct Ins *x)
 {
-    int a = source_reg(x->src1, 0);
+    int a = src_fresh(x->src1);
     int c = x->aux;
     int b;
     int v = x->imm;
@@ -190,6 +201,7 @@ void select_instruction(struct Ins *x, int leaf, int argoff, int return_label, i
     int v;
     int k;
     int delayed;
+    int break_ret = 0;
     switch (x->op) {
         case IIMM:
             d = dest_reg(x->dest);
@@ -298,7 +310,7 @@ void select_instruction(struct Ins *x, int leaf, int argoff, int return_label, i
                 break;
             }
             d = dest_reg(x->dest);
-            a = x->src1 < 0 ? 15 : source_reg(x->src1, 0);
+            a = x->src1 < 0 ? 15 : src_fresh(x->src1);
             if (x->aux == 4)
                 emit16(0x5000 | (d << 8) | (a << 4) | (x->imm >> 2));
             else {
@@ -314,7 +326,7 @@ void select_instruction(struct Ins *x, int leaf, int argoff, int return_label, i
                 emit_spill_store(b, x->imm);
                 break;
             }
-            a = x->src1 < 0 ? 15 : source_reg(x->src1, 0);
+            a = x->src1 < 0 ? 15 : src_fresh(x->src1);
             b = source_reg(x->src2, 1);
             if (x->aux == 4)
                 emit16(0x1000 | (a << 8) | (b << 4) | (x->imm >> 2));
@@ -412,7 +424,23 @@ void select_instruction(struct Ins *x, int leaf, int argoff, int return_label, i
             break;
         case IRET:
             if (x->src1 >= 0) {
-                if (reg_of[x->src1])
+                if (reg_of[x->src1] && use_count[x->src1] == 1 && !is_variable[x->src1] && delay_barrier <= code_pos - 2) {
+                    /* the value was just computed into a register of its own: compute it in r0 instead */
+                    t = get16(code_pos - 2);
+                    k = reg_of[x->src1];
+                    if (t == (0x6003 | (k << 8))) {            /* mov r0,rN */
+                        code_pos -= 2;
+                        break_ret = 1;
+                    } else if (((t >> 8) & 15) == k && ((t >> 12) == 14 || (t >> 12) == 13 || (t >> 12) == 9 ||
+                                                        ((t >> 12) == 6 && (t & 15) != 6 && (t & 15) != 4))) {
+                        code_pos -= 2;
+                        emit16(t & 0xF0FF);
+                        break_ret = 1;
+                    }
+                }
+                if (break_ret)
+                    ;
+                else if (reg_of[x->src1])
                     emit_mov(0, reg_of[x->src1]);
                 else
                     emit_spill_load(0, spill_slot[x->src1]);
@@ -428,22 +456,55 @@ void emit_adjust_sp(int n)
         return;
     if (n >= -128 && n <= 127)
         emit_add_imm(15, n);
-    else {
+    else if (n >= -256 && n <= 254) {
+        emit_add_imm(15, n < 0 ? -128 : 127);
+        emit_add_imm(15, n < 0 ? n + 128 : n - 127);
+    } else {
         emit_load_const(1, n);
         emit_rr(0x300C, 15, 1);
     }
 }
 /* branch over jump -> inverted branch; jump to the next instruction -> nothing */
-void simplify_branches(void)
+void simplify_branches(int return_label)
 {
+    int appended = 0;
     int i;
     int j;
+    int k;
+    int n;
+    /* code after a jump, return or switch that no label reaches */
+    for (i = 0; i < ir_count; i++)
+        if (ir[i].op == IJMP || ir[i].op == IRET || ir[i].op == ISWITCH)
+            for (j = i + 1; j < ir_count && ir[j].op != ILABEL; j++) {
+                ir[j].op = INOP;
+                ir[j].dest = ir[j].src1 = ir[j].src2 = -1;
+            }
     for (i = 0; i < ir_count; i++) {
-        if (ir[i].op == IBR && i + 2 < ir_count && ir[i + 1].op == IJMP && ir[i + 2].op == ILABEL &&
-            ir[i + 2].label == ir[i].label) {
-            ir[i].aux ^= 1;
-            ir[i].label = ir[i + 1].label;
-            ir[i + 1].op = INOP;
+        if (ir[i].op == IBR) {
+            for (j = i + 1; j < ir_count && ir[j].op == INOP; j++)
+                ;
+            /* branch over a bare return -> inverted branch to the epilogue */
+            if (j < ir_count && ir[j].op == IRET && ir[j].src1 < 0 && ir_count < MAXIR - 1)
+                for (k = j + 1; k < ir_count && (ir[k].op == INOP || ir[k].op == ILABEL); k++)
+                    if (ir[k].op == ILABEL && ir[k].label == ir[i].label) {
+                        if (!appended) {
+                            ir_label(return_label);
+                            appended = 1;
+                        }
+                        ir[i].aux ^= 1;
+                        ir[i].label = return_label;
+                        ir[j].op = INOP;
+                        break;
+                    }
+            if (j < ir_count && ir[j].op == IJMP) {
+                for (k = j + 1; k < ir_count && (ir[k].op == INOP || ir[k].op == ILABEL); k++)
+                    if (ir[k].op == ILABEL && ir[k].label == ir[i].label) {
+                        ir[i].aux ^= 1;
+                        ir[i].label = ir[j].label;
+                        ir[j].op = INOP;
+                        break;
+                    }
+            }
         }
         if (ir[i].op == IJMP)
             for (j = i + 1; j < ir_count && (ir[j].op == INOP || ir[j].op == ILABEL); j++)
@@ -646,7 +707,7 @@ void gen_function(struct Sym *f)
         i++;
     }
     gen_stmt(f->body);
-    simplify_branches();
+    simplify_branches(return_label);
     leaf = 1;
     out = 0;
     for (i = 0; i < ir_count; i++) {

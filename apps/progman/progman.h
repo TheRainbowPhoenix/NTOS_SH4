@@ -8,3 +8,4 @@
 #define IDM_KEYBD  120
 #define IDM_ABOUT  130
 #define IDC_CMD    200
+#define IDI_APP 1

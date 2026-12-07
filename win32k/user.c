@@ -243,6 +243,8 @@ static void set_rect(int i, const W32_RECT *r)
     if (resized) {
         w->rect = *r;
         wm->calc_client(w);
+        if ((w->style & WS_VISIBLE) && w->cls >= 0 && (classes[w->cls].c.Style & 3))     /* CS_HREDRAW | CS_VREDRAW: a size change repaints it all */
+            invalidate_tree(i, &w->rect);
     }
 }
 

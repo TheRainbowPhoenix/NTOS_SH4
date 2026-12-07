@@ -39,10 +39,25 @@ static void copy_name(char *d, LPCSTR s, int cap)
     while (s[i] && i < cap - 1) { d[i] = s[i]; i++; }
     d[i] = 0;
 }
+/* the menu a class names (Win16 style): loaded for its top-level windows that are created without one */
+static struct { char cls[32]; LPCSTR menu; } cmenu[8];
+HMENU LoadMenu(HINSTANCE inst, LPCSTR name);
+ATOM RegisterClassEx(const WNDCLASSEX *e)
+{
+    WNDCLASS c;
+    c.style = e->style; c.lpfnWndProc = e->lpfnWndProc; c.cbClsExtra = e->cbClsExtra; c.cbWndExtra = e->cbWndExtra;
+    c.hInstance = e->hInstance; c.hIcon = e->hIcon; c.hCursor = e->hCursor; c.hbrBackground = e->hbrBackground;
+    c.lpszMenuName = e->lpszMenuName; c.lpszClassName = e->lpszClassName;
+    return RegisterClass(&c);
+}
 ATOM RegisterClass(const WNDCLASS *c)
 {
     W32_CLASS k;
     init();
+    if (c->lpszMenuName && c->lpszClassName) {
+        int i;
+        for (i = 0; i < 8; i++) if (!cmenu[i].menu) { strncpy(cmenu[i].cls, c->lpszClassName, 31); cmenu[i].cls[31] = 0; cmenu[i].menu = c->lpszMenuName; break; }
+    }
     k.Style = c->style;
     k.WndProc = (W32_ARG)c->lpfnWndProc;
     k.ClsExtra = c->cbClsExtra;
@@ -116,6 +131,9 @@ HWND CreateWindowEx(DWORD ex, LPCSTR cls, LPCSTR title, DWORD style, int x, int 
     init();
     atom = CALL2(W32_FindClass, cls, &k);
     if (!atom) return 0;
+    if (!menu && !parent && (unsigned long)cls > 0xFFFF) {
+        for (i = 0; i < 8; i++) if (cmenu[i].menu && !strcmp(cmenu[i].cls, cls)) { menu = LoadMenu(inst, cmenu[i].menu); break; }
+    }
     c.Style = style & ~(DWORD)WS_VISIBLE;
     c.ExStyle = ex;
     c.ClassAtom = (unsigned)atom;
@@ -202,7 +220,11 @@ BOOL MoveWindow(HWND h, int x, int y, int w, int hh, BOOL repaint)
 }
 void GetWindowRect(HWND h, RECT *r) { CALL2(W32_GetWindowRect, h, r); }
 void GetClientRect(HWND h, RECT *r) { CALL2(W32_GetClientRect, h, r); }
-void SetWindowText(HWND h, LPCSTR s) { CALL2(W32_SetWindowText, h, s); }
+void SetWindowText(HWND h, LPCSTR s)
+{
+    CALL2(W32_SetWindowText, h, s);
+    if (GetWindowLong(h, GWL_STYLE) & WS_CHILD) InvalidateRect(h, 0, TRUE);      /* a label shows its new text at once */
+}
 int GetWindowText(HWND h, LPSTR s, int max) { return (int)CALL3(W32_GetWindowText, h, s, max); }
 HWND SetParent(HWND c, HWND p) { return (HWND)CALL2(W32_SetParent, c, p); }
 HWND GetParent(HWND h) { return (HWND)CALL2(W32_GetWindowLong, h, GWL_HWNDPARENT); }
@@ -244,6 +266,15 @@ BOOL BringWindowToTop(HWND h) { return (BOOL)CALL1(W32_BringToTop, h); }
 void InvalidateRect(HWND h, const RECT *r, BOOL erase) { CALL3(W32_InvalidateRect, h, r, erase); }
 void ValidateRect(HWND h, const RECT *r) { CALL2(W32_ValidateRect, h, r); }
 BOOL GetUpdateRect(HWND h, RECT *r, BOOL erase) { return (BOOL)CALL2(W32_GetUpdateRect, h, r); }
+static HWND seen[24];
+static int nseen;
+static int painted(HWND h)                  /* has this top-level window been painted before? (remembers the last 24) */
+{
+    int i;
+    for (i = 0; i < 24; i++) if (seen[i] == h) return 1;
+    seen[nseen++ % 24] = h;
+    return 0;
+}
 HDC BeginPaint(HWND h, PAINTSTRUCT *ps)
 {
     W32_PAINT p;
@@ -251,6 +282,7 @@ HDC BeginPaint(HWND h, PAINTSTRUCT *ps)
     ps->hdc = p.Hdc;
     ps->fErase = FALSE;
     ps->rcPaint.left = p.Paint.left; ps->rcPaint.top = p.Paint.top; ps->rcPaint.right = p.Paint.right; ps->rcPaint.bottom = p.Paint.bottom;
+    if (!p.Erase && !GetParent(h) && !painted(h)) p.Erase = 1;          /* Windows erases a new window's background on its first paint */
     if (p.Erase) ps->fErase = !SendMessage(h, WM_ERASEBKGND, p.Hdc, 0);
     return ps->hdc;
 }
@@ -294,12 +326,13 @@ int PostKey(UINT vk, UINT ch) { return (int)CALL2(W32_PostKey, vk, ch); }
 int ReserveWorkArea(int px) { return (int)CALL1(W32_ReserveWorkArea, px); }
 int TileCommand(int cmd) { return (int)CALL1(W32_TileCommand, cmd); }
 /* Dialogs break the tiling.  Like the original GUIDialog: a height (percent of the screen: 25, 35, 55, 60, 75, 95;
- * the pixel height is screen_height * pct / 100 - 6) and a vertical alignment, always the full width. */
+ * the pixel height is screen_height * pct / 100 - 6) and a vertical alignment, at most 320 wide and centered horizontally. */
 void DialogRect(RECT *r, int heightPct, int align)
 {
     int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYWORK);
     int h = sh * heightPct / 100 - 6;
-    r->left = 0; r->right = sw; r->top = align == DLG_TOP ? 0 : align == DLG_BOTTOM ? sh - h : (sh - h) / 2; r->bottom = r->top + h;
+    int w = sw > 320 ? 320 : sw;                      /* at most 320 wide, centered on a wider screen */
+    r->left = (sw - w) / 2; r->right = r->left + w; r->top = align == DLG_TOP ? 0 : align == DLG_BOTTOM ? sh - h : (sh - h) / 2; r->bottom = r->top + h;
 }
 BOOL PlaceDialog(HWND dlg, int heightPct, int align)
 {
@@ -459,16 +492,16 @@ static void sb_thumb(SBSTATE *s, int b, int len, int sz, int *t0, int *t1)
 }
 static void sb_glyph(HDC dc, const RECT *b, int dir)
 {
-    POINT p[3];
-    int cx = (b->left + b->right) / 2, cy = (b->top + b->bottom) / 2;
-    HGDIOBJ ob = SelectObject(dc, w32_sys_brush(COLOR_WINDOWTEXT)), op = SelectObject(dc, GetStockObject(NULL_PEN));
-    if (dir == 0) { p[0].x = cx - 3; p[0].y = cy + 2; p[1].x = cx + 4; p[1].y = cy + 2; p[2].x = cx; p[2].y = cy - 2; }
-    else if (dir == 1) { p[0].x = cx - 3; p[0].y = cy - 2; p[1].x = cx + 4; p[1].y = cy - 2; p[2].x = cx; p[2].y = cy + 3; }
-    else if (dir == 2) { p[0].x = cx + 2; p[0].y = cy - 3; p[1].x = cx + 2; p[1].y = cy + 4; p[2].x = cx - 2; p[2].y = cy; }
-    else { p[0].x = cx - 2; p[0].y = cy - 3; p[1].x = cx - 2; p[1].y = cy + 4; p[2].x = cx + 3; p[2].y = cy; }
-    Polygon(dc, p, 3);
-    SelectObject(dc, op);
-    SelectObject(dc, ob);
+    /* dir 0 up, 1 down, 2 left, 3 right: four rows (or columns) of 1, 3, 5, 7 pixels, so every caret has the same shape */
+    HBRUSH br = w32_sys_brush(COLOR_WINDOWTEXT);
+    int cx = (b->left + b->right) / 2, cy = (b->top + b->bottom) / 2, i;
+    for (i = 0; i < 4; i++) {
+        RECT r;
+        int half = (dir == 0 || dir == 2) ? i : 3 - i;      /* distance from the axis: the apex is the thin end */
+        if (dir < 2) { r.left = cx - half; r.right = cx + half + 1; r.top = cy - 2 + i; r.bottom = r.top + 1; }
+        else { r.top = cy - half; r.bottom = cy + half + 1; r.left = cx - 2 + i; r.right = r.left + 1; }
+        FillRect(dc, &r, br);
+    }
 }
 /* the dithered trough of Windows 3.1 / NT 3.5 scroll bars: white and light gray pixels in a checkerboard */
 static HBRUSH sb_trough(HDC dc)
@@ -494,13 +527,16 @@ static HBRUSH sb_trough(HDC dc)
 }
 static void arrow(HDC dc, int cx, int cy, int up)
 {
-    POINT p[3];
-    HGDIOBJ ob = SelectObject(dc, w32_sys_brush(COLOR_WINDOWTEXT)), op = SelectObject(dc, GetStockObject(NULL_PEN));
-    if (up) { p[0].x = cx - 4; p[0].y = cy + 2; p[1].x = cx + 4; p[1].y = cy + 2; p[2].x = cx; p[2].y = cy - 2; }
-    else { p[0].x = cx - 4; p[0].y = cy - 2; p[1].x = cx + 4; p[1].y = cy - 2; p[2].x = cx; p[2].y = cy + 2; }
-    Polygon(dc, p, 3);
-    SelectObject(dc, op);
-    SelectObject(dc, ob);
+    /* four rows of 1, 3, 5, 7 pixels, filled row by row: the same shape both ways up (a polygon fill dropped the apex row) */
+    HBRUSH br = w32_sys_brush(COLOR_WINDOWTEXT);
+    int i;
+    for (i = 0; i < 4; i++) {
+        RECT r;
+        int half = up ? i : 3 - i;
+        r.left = cx - half; r.right = cx + half + 1;
+        r.top = cy - 2 + i; r.bottom = r.top + 1;
+        FillRect(dc, &r, br);
+    }
 }
 void w32_nc_paint(HWND h)
 {
@@ -857,11 +893,11 @@ int MessageBox(HWND owner, LPCSTR text, LPCSTR caption, UINT type)
     if (cw < total) cw = total;
     cw += 20;
     ch = 8 + (tr.bottom - tr.top) + 14 + bh + 8;
-    W = sw;                                   /* dialogs span the screen width (GUIDialog) */
+    W = sw > 320 ? 320 : sw;                  /* at most 320 wide, centered */
     cw = W - 2 * GetSystemMetrics(SM_CXDLGFRAME);
     H = ch + 2 * GetSystemMetrics(SM_CYDLGFRAME) + GetSystemMetrics(SM_CYCAPTION);
     msgbox_result = 0;
-    h = CreateWindowEx(WS_EX_DLGMODALFRAME, "NeptuneMsgBox", caption ? caption : "", WS_POPUP | WS_CAPTION | WS_SYSMENU, 0, (sh - H) / 2, W, H, 0, 0, 0, 0);   /* owner is not parent: a popup lives on the desktop */
+    h = CreateWindowEx(WS_EX_DLGMODALFRAME, "NeptuneMsgBox", caption ? caption : "", WS_POPUP | WS_CAPTION | WS_SYSMENU, (sw - W) / 2, (sh - H) / 2, W, H, 0, 0, 0, 0);   /* owner is not parent: a popup lives on the desktop */
     if (!h) return 0;
     for (i = 0; i < n; i++) {
         int x = (cw - total) / 2 + i * (bw + 8);

@@ -1,0 +1,30 @@
+#include "ccdemo.h"
+
+IDR_MAIN MENU BEGIN
+    POPUP "&File" BEGIN
+        MENUITEM "&New", IDM_NEW
+        MENUITEM "&Open...", IDM_OPEN
+        MENUITEM "&Save", IDM_SAVE
+        MENUITEM SEPARATOR
+        MENUITEM "E&xit", IDM_EXIT
+    END
+    POPUP "&View" BEGIN
+        MENUITEM "&Report", IDM_REPORT
+        MENUITEM "&List", IDM_LIST
+        MENUITEM "&Small icons", IDM_SMALL
+        MENUITEM "&Icons", IDM_ICON
+    END
+    POPUP "&Help" BEGIN
+        MENUITEM "&About Controls", IDM_ABOUT
+    END
+END
+
+IDD_ABOUT DIALOG 0, 0, 280, 120 CAPTION "About Controls" HEIGHT 50 ALIGN TOP BEGIN
+    LTEXT "Neptune common controls demo", -1, 8, 8, 260, 14
+    LTEXT "Toolbar, tab, tree, list view, trackbar,", -1, 8, 26, 260, 14
+    LTEXT "up-down, progress, combo, status bar.", -1, 8, 42, 260, 14
+    DEFPUSHBUTTON "OK", 1, 100, 70, 80, 26
+END
+
+IDI_APP ICON "ccdemo.ico"
+IDB_ICONS BITMAP "icons.bmp"
