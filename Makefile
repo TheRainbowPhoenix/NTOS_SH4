@@ -38,7 +38,7 @@ HEADERS  = $(wildcard sdk/include/* ntoskrnl/inc/* ntoskrnl/mm/*.h boot/ntldr/*.
 # stage side of the host file bridge
 HOSTSRC  = host/gate.c host/world.c host/world.S host/stage.c
 
-all: $(B)/qemu.bin $(B)/UPDADN2.BIN $(B)/neptune.hh3 $(B)/neptune.d01 $(B)/exword/NEPTUNE.IMG xfiles
+all: $(B)/qemu.bin $(B)/UPDADN2.BIN $(B)/neptune.hh3 $(B)/neptune.d01 $(B)/exword/NEPTUNE.IMG xfiles $(B)/hh3/NEPTUNE.IMG
 
 $(B)/sh/%.c.o: %.c $(HEADERS)
 	@mkdir -p $(@D)
@@ -148,7 +148,7 @@ $(APPEXES):
 
 # ---- boot image ----
 PEFILES = $(B)/pe/ntoskrnl.exe $(B)/pe/ntdll.dll $(B)/pe/smss.exe $(B)/pe/cmd.exe $(B)/pe/nttest.exe $(DRIVERS:%=$(B)/pe/%.sys)
-IMAGEMAP = '\Windows\System32\ntoskrnl.exe=$(B)/pe/ntoskrnl.exe' \
+IMAGEBASE = '\Windows\System32\ntoskrnl.exe=$(B)/pe/ntoskrnl.exe' \
    '\Windows\System32\ntdll.dll=$(B)/pe/ntdll.dll' \
    '\Windows\System32\smss.exe=$(B)/pe/smss.exe' \
    '\Windows\System32\cmd.exe=$(B)/pe/cmd.exe' \
@@ -158,8 +158,9 @@ IMAGEMAP = '\Windows\System32\ntoskrnl.exe=$(B)/pe/ntoskrnl.exe' \
    '\readme.txt=config/readme.txt' \
    '\Windows\System32\testdll.dll=$(B)/pe/testdll.dll' \
    $(foreach a,$(APPS),'\Windows\System32\$(a).exe=$(B)/pe/apps/$(a).exe') \
-   '\Windows\System32\nttest.exe=$(B)/pe/nttest.exe' \
-   '\Tests\hello.exe=$(B)/pe/tests/obtest.exe' \
+   '\Windows\System32\nttest.exe=$(B)/pe/nttest.exe'
+IMAGEMAP = $(IMAGEBASE) $(IMAGETESTS)
+IMAGETESTS = '\Tests\hello.exe=$(B)/pe/tests/obtest.exe' \
    $(foreach t,$(NTOSTESTS) $(OWNTESTS),'\Tests\$(t).exe=$(B)/pe/tests/$(t).exe')
 # The EX-word keeps the whole image in a 1 MiB arena, so its image leaves out
 # drivers it never loads.
@@ -221,6 +222,29 @@ $(B)/notc/NEPTUNE.IMG: $(B)/notc/ntoskrnl.exe $(PEFILES) $(TESTEXES) $(B)/pe/tes
 $(B)/sh/image_notc.o: boot/ntldr/image.S $(B)/notc/NEPTUNE.IMG
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -Wa,-I,$(B)/notc -c $< -o $@
+
+
+# ---- the lean ClassPad image ----
+# The HH3 loader reads NEPTUNE.IMG into half of its 6 MiB region and the OS runs in the other half, so the image has to stay near 3 MiB.
+# The full image (build/NEPTUNE.IMG, QEMU and development) carries everything; this one leaves out the prebuilt demos, the duplicate
+# sh4cc-built Java tools, the BTU Java build, OBJDUMP, the Java compiler (SH4JC) and its IDE (JB32), and the example trees.  They are written to build/hh3/Neptune/ instead: copy that
+# folder's content next to NEPTUNE.IMG and they are found on H: (cmd and Program Manager look there).
+HH3 = $(B)/hh3
+HH3OUT = BIN/GUIDEMO.EXE BIN/CCDEMO.EXE BIN/SH4JVM.EXE BIN/SH4JCC.EXE BIN/JAVAB.EXE BIN/OBJDUMP.EXE BIN/SH4JC.EXE BIN/JB32.EXE BIN/ECHO.EXE
+$(HH3).stamp: $(B)/tc.stamp
+	rm -rf $(HH3) && mkdir -p $(HH3)/tc $(HH3)/Neptune
+	cp -r $(TCDIR)/. $(HH3)/tc/
+	for f in $(HH3OUT); do mv $(HH3)/tc/$$f $(HH3)/Neptune/; done
+	mv $(HH3)/tc/EXAMPLES $(HH3)/Neptune/EXAMPLES && mkdir $(HH3)/tc/EXAMPLES
+	cp $(HH3)/Neptune/EXAMPLES/README.TXT $(HH3)/Neptune/EXAMPLES/HELLO.RSP $(HH3)/Neptune/EXAMPLES/PRIMES.C $(HH3)/Neptune/EXAMPLES/BOUNCE.C $(HH3)/tc/EXAMPLES/ 2>/dev/null || true
+	cp $(HH3)/Neptune/EXAMPLES/WIN/WINHELLO.EXE $(HH3)/Neptune/ 2>/dev/null || true
+	touch $@
+$(HH3)/NEPTUNE.IMG: $(PEFILES) $(TESTEXES) $(B)/pe/testdll.dll $(APPEXES) config/SYSTEM config/readme.txt tools/mkimage.py $(HH3).stamp
+	$(PYTHON) tools/mkimage.py $@ $(IMAGEBASE) '\Tests\hello.exe=$(B)/pe/tests/obtest.exe' --tree '\TC=$(HH3)/tc'
+	$(PYTHON) tools/check_drivers.py $@ config/SYSTEM cp400 qemu
+	@ls -l $@ | awk '{print "HH3 image: " $$5 " bytes"}'
+.SECONDARY: $(HH3).stamp
+hh3: $(B)/neptune.hh3 $(HH3)/NEPTUNE.IMG
 
 # ---- stage0s ----
 $(B)/sh/image.o: boot/ntldr/image.S $(B)/NEPTUNE.IMG
@@ -289,7 +313,7 @@ include sim/sim.mk
 
 clean:
 	rm -rf $(B)
-.PHONY: all run clean sim shots xfiles
+.PHONY: all run clean sim shots xfiles hh3
 .SECONDARY:
 
 # host-side tests (run on the build machine)

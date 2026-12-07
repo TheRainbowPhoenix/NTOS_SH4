@@ -36,7 +36,8 @@ return to the host.
 Copy to the calculator's storage memory:
 
     \fls0\neptune.hh3            (where your launcher looks for programs)
-    \fls0\Neptune\NEPTUNE.IMG
+    \fls0\Neptune\NEPTUNE.IMG   (build/hh3/NEPTUNE.IMG, the lean 3.0 MB image; the loader reads at most half of its 6 MiB region)
+    \fls0\Neptune\*             (optional: the content of build/hh3/Neptune/, found on H:)
 
 Start it from the launcher. `SHUTDOWN` returns to the launcher. Inside Neptune,
 drive `H:` is `\fls0\Neptune`, subfolders included.

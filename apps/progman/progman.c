@@ -54,7 +54,15 @@ static void draw_cell(HDC dc, int i)
 }
 static void launch(int i)
 {
-    if (WinExec(items[i].path, SW_SHOWNORMAL) > 31) wsprintf(status, "Started %s", items[i].name);
+    int ok = WinExec(items[i].path, SW_SHOWNORMAL) > 31;
+    if (!ok) {                                         /* the lean ClassPad image keeps the demos next to NEPTUNE.IMG: H:\NAME.EXE */
+        char alt[40];
+        const char *b = items[i].path, *q;
+        for (q = b; *q; q++) if (*q == '\\') b = q + 1;
+        wsprintf(alt, "H:\\%s", b);
+        ok = WinExec(alt, SW_SHOWNORMAL) > 31;
+    }
+    if (ok) wsprintf(status, "Started %s", items[i].name);
     else wsprintf(status, "Cannot start %s", items[i].name);
     {
         RECT r = { 8, 0, 300, 0 };
