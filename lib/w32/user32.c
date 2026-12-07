@@ -824,6 +824,7 @@ LRESULT DefWindowProc(HWND h, UINT msg, WPARAM w, LPARAM l)
 static int msgbox_result;
 static const char *msgbox_text;
 static int msgbox_lines;
+static int msgbox_th, msgbox_area, msgbox_vs;   /* text height, visible text height, scrolled? */
 static LRESULT msgbox_proc(HWND h, UINT msg, WPARAM w, LPARAM l)
 {
     switch (msg) {
@@ -833,10 +834,28 @@ static LRESULT msgbox_proc(HWND h, UINT msg, WPARAM w, LPARAM l)
         HDC dc = BeginPaint(h, &ps);
         GetClientRect(h, &r);
         r.left += 10; r.top += 8; r.right -= 10;
+        if (msgbox_vs) {
+            IntersectClipRect(dc, 0, 0, r.right + 10, 8 + msgbox_area);
+            r.top -= GetScrollPos(h, SB_VERT);
+        }
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT));
         DrawText(dc, msgbox_text, -1, &r, DT_LEFT | DT_WORDBREAK);
         EndPaint(h, &ps);
+        return 0;
+    }
+    case WM_VSCROLL: {
+        int p = GetScrollPos(h, SB_VERT), code = LOWORD(w), step = 12, page = msgbox_area - 12, mx = msgbox_th - msgbox_area;
+        if (code == SB_LINEUP) p -= step;
+        else if (code == SB_LINEDOWN) p += step;
+        else if (code == SB_PAGEUP) p -= page;
+        else if (code == SB_PAGEDOWN) p += page;
+        else if (code == SB_THUMBTRACK || code == SB_THUMBPOSITION) p = (int)((unsigned)w >> 16);
+        else return 0;
+        if (p > mx) p = mx;
+        if (p < 0) p = 0;
+        SetScrollPos(h, SB_VERT, p, TRUE);
+        { RECT r; GetClientRect(h, &r); r.bottom = 8 + msgbox_area; InvalidateRect(h, &r, TRUE); }
         return 0;
     }
     case WM_COMMAND:
@@ -892,13 +911,33 @@ int MessageBox(HWND owner, LPCSTR text, LPCSTR caption, UINT type)
     cw = tr.right - tr.left;
     if (cw < total) cw = total;
     cw += 20;
-    ch = 8 + (tr.bottom - tr.top) + 14 + bh + 8;
+    msgbox_th = tr.bottom - tr.top;
+    ch = 8 + msgbox_th + 14 + bh + 8;
     W = sw > 320 ? 320 : sw;                  /* at most 320 wide, centered */
     cw = W - 2 * GetSystemMetrics(SM_CXDLGFRAME);
+    msgbox_vs = 0;
+    if (ch + 2 * GetSystemMetrics(SM_CYDLGFRAME) + GetSystemMetrics(SM_CYCAPTION) > sh) {
+        /* too tall for the screen: scroll the text (a vertical bar), laid out again for the narrower client */
+        int maxch = sh - 2 * GetSystemMetrics(SM_CYDLGFRAME) - GetSystemMetrics(SM_CYCAPTION);
+        HDC dc = GetDC(0);
+        tr.left = 0; tr.top = 0; tr.right = cw - 20 - GetSystemMetrics(SM_CXVSCROLL); tr.bottom = 0;
+        DrawText(dc, text, -1, &tr, DT_CALCRECT | DT_WORDBREAK);
+        ReleaseDC(0, dc);
+        msgbox_th = tr.bottom - tr.top;
+        ch = maxch;
+        msgbox_vs = 1;
+        cw -= GetSystemMetrics(SM_CXVSCROLL);
+        msgbox_area = ch - 8 - 14 - bh - 8;
+    }
     H = ch + 2 * GetSystemMetrics(SM_CYDLGFRAME) + GetSystemMetrics(SM_CYCAPTION);
     msgbox_result = 0;
-    h = CreateWindowEx(WS_EX_DLGMODALFRAME, "NeptuneMsgBox", caption ? caption : "", WS_POPUP | WS_CAPTION | WS_SYSMENU, (sw - W) / 2, (sh - H) / 2, W, H, 0, 0, 0, 0);   /* owner is not parent: a popup lives on the desktop */
+    h = CreateWindowEx(WS_EX_DLGMODALFRAME, "NeptuneMsgBox", caption ? caption : "", WS_POPUP | WS_CAPTION | WS_SYSMENU | (msgbox_vs ? WS_VSCROLL : 0), (sw - W) / 2, (sh - H) / 2, W, H, 0, 0, 0, 0);   /* owner is not parent: a popup lives on the desktop */
     if (!h) return 0;
+    if (msgbox_vs) {
+        SCROLLINFO si;
+        si.cbSize = sizeof(si); si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS; si.nMin = 0; si.nMax = msgbox_th - 1; si.nPage = msgbox_area; si.nPos = 0;
+        SetScrollInfo(h, SB_VERT, &si, FALSE);
+    }
     for (i = 0; i < n; i++) {
         int x = (cw - total) / 2 + i * (bw + 8);
         HWND b = CreateWindow("BUTTON", names[i], WS_CHILD | WS_VISIBLE | WS_TABSTOP | (i == defb ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON), x, ch - bh - 8, bw, bh, h, (HMENU)ids[i], 0, 0);

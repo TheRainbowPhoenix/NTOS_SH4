@@ -37,7 +37,14 @@ static LRESULT FAR PASCAL VwProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         MoveWindow(hbar, 14, 204, r.right - 28, 14, TRUE);
         return 0;
     }
-    case WM_TIMER: InvalidateRect(h, 0, TRUE); return 0;
+    case WM_TIMER: {                    /* only the memory and uptime lines change */
+        RECT r;
+        GetClientRect(h, &r);
+        r.top = 114; r.bottom = 132; r.left = 14; InvalidateRect(h, &r, TRUE);
+        GetClientRect(h, &r);
+        r.top = 168; r.bottom = 186; r.left = 14; InvalidateRect(h, &r, TRUE);
+        return 0;
+    }
     case WM_COMMAND: if (LOWORD(w) == IDOKBTN) DestroyWindow(h); return 0;
     case WM_KEYDOWN: if (w == VK_ESCAPE || w == VK_RETURN) DestroyWindow(h); return 0;
     case WM_PAINT: {

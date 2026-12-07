@@ -503,6 +503,7 @@ int sys_free_kib(void)         /* free physical memory in KiB, or -1 */
     if (!ok(NtQuerySystemInformation(0, info, sizeof(info), &length))) return -1;
     return (int)((unsigned)info[2] * (unsigned)info[0] / 1024u);      /* FreePages * PageSize */
 }
+static int spawn_retry;
 static int spawn_common(const char *path, const char *command_line, int *pprocess, int *pthread, int *ppid)
 {
     static unsigned short image_text[200];
@@ -537,6 +538,28 @@ static int spawn_common(const char *path, const char *command_line, int *pproces
     parameters.command = &command;
     parameters.directory = &directory;
     sys_spawn_status = NtCreateUserProcess(pprocess, pthread, &parameters, ppid);
+    if (sys_spawn_status == (int)0xC0000034 && !spawn_retry) {
+        /* not found: look for the same file name on the host drive (H:\, H:\TC\BIN), where tools too big for the image live */
+        static const char *const dirs[] = { "H:\\", "H:\\TC\\BIN\\", "H:\\NEPTUNE\\", 0 };
+        const char *base = full, *c;
+        char alt[200];
+        int i;
+        for (c = full; *c; c++)
+            if (*c == '\\' || *c == ':')
+                base = c + 1;
+        spawn_retry = 1;
+        for (i = 0; dirs[i]; i++) {
+            strcpy(alt, dirs[i]);
+            strcat(alt, base);
+            if (spawn_common(alt, command_line, pprocess, pthread, ppid)) {
+                spawn_retry = 0;
+                return 1;
+            }
+        }
+        spawn_retry = 0;
+        sys_spawn_status = (int)0xC0000034;
+        return 0;
+    }
     return ok(sys_spawn_status);
 }
 int sys_spawn(const char *path, const char *command_line, int wait)

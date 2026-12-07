@@ -45,6 +45,8 @@ void SimScreenshot(const char *name)
     }
     fclose(f);
 }
+void HalVideoSetCache(unsigned *table) { (void)table; }
+void HalVideoInvalidate(void) {}
 void HalVideoPresent(const USHORT *fb, int y0, int y1)
 {
     int w = HalBoard->Width;

@@ -400,6 +400,7 @@ static void page_test(HDC dc, RECT *c)
     wsprintf(s, "%d passed, %d failed", test_pass, test_fail); txt(dc, 10, 80 + i * 16 + 6, s);
 }
 
+static void inv_strip(HWND h) { RECT r; GetClientRect(h, &r); r.top = 22; r.bottom = 54; InvalidateRect(h, &r, FALSE); }   /* the speed bar only */
 static LRESULT FAR PASCAL WndProc(HWND h, UINT msg, WPARAM w, LPARAM l)
 {
     switch (msg) {
@@ -417,7 +418,7 @@ static LRESULT FAR PASCAL WndProc(HWND h, UINT msg, WPARAM w, LPARAM l)
     case WM_TIMER:
         bx += bdx; by += bdy; if (bx < 0 || bx > 4000) bdx = -bdx; if (by < 0 || by > 4000) bdy = -bdy;
         frames++;
-        if (page == 5) { RECT r; GetClientRect(h, &r); r.top = 36; InvalidateRect(h, &r, FALSE); r.top = 0; r.bottom = 20; InvalidateRect(h, &r, FALSE); }
+        if (page == 5) { RECT r; GetClientRect(h, &r); r.top = 36; InvalidateRect(h, &r, FALSE); r.top = 0; r.bottom = 34; InvalidateRect(h, &r, TRUE); }
         return 0;
     case WM_COMMAND: {
         int id = LOWORD(w);
@@ -457,6 +458,7 @@ static LRESULT FAR PASCAL WndProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         return 0;
     }
     case WM_LBUTTONDOWN:
+        if (GetFocus() != h) SetFocus(h);               /* a click on the page takes the focus back from an edit box */
         if (page == 10) {
             POINT q; RECT cr, r; int i, lim, k;
             q.x = (short)LOWORD(l); q.y = (short)HIWORD(l);
@@ -471,7 +473,7 @@ static LRESULT FAR PASCAL WndProc(HWND h, UINT msg, WPARAM w, LPARAM l)
             for (i = tb_off; i < NTB; i++) {
                 tb_btn(&r, i);
                 if (r.right > lim) break;
-                if (PtInRect(&r, q)) { tb_down = i; wsprintf(status, "GUIDEMO - speed button %d", i + 1); SetWindowText(h, status); InvalidateRect(h, 0, FALSE); SetCapture(h); return 0; }
+                if (PtInRect(&r, q)) { tb_down = i; wsprintf(status, "GUIDEMO - speed button %d", i + 1); SetWindowText(h, status); inv_strip(h); SetCapture(h); return 0; }
             }
         }
         if (page == 6) { dragging = 1; SetCapture(h); ntrail = 0; mbtn |= 1; }
@@ -479,7 +481,7 @@ static LRESULT FAR PASCAL WndProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         InvalidateRect(h, 0, FALSE);
         return 0;
     case WM_LBUTTONUP:
-        if (tb_down >= 0) { tb_down = -1; ReleaseCapture(); InvalidateRect(h, 0, FALSE); }
+        if (tb_down >= 0) { tb_down = -1; ReleaseCapture(); inv_strip(h); }
         if (dragging) { dragging = 0; ReleaseCapture(); }
         mbtn &= ~1; InvalidateRect(h, 0, FALSE);
         return 0;

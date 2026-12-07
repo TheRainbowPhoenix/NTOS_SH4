@@ -53,6 +53,8 @@ void HalMark(int stage);             /* EX-word: boot stage on the panel */
 #define HalMark(stage) ((void)0)
 #endif
 void HalVideoPresent(const USHORT *fb, int y0, int y1);
+void HalVideoSetCache(unsigned *table);   /* 33 * 33 words the kernel gives: the panel is then sent only what changed */
+void HalVideoInvalidate(void);       /* forget what the panel shows: the next present sends everything */
 /* only the rectangle changed: the ClassPad panel takes a window; the EX-word panel is only proven with whole frames */
 void HalVideoPresentRect(const USHORT *fb, int x0, int y0, int x1, int y1);
 typedef struct { USHORT Year, Month, Day, Hour, Minute, Second, Milliseconds; } HAL_TIME;

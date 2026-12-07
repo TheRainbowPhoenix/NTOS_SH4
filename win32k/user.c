@@ -510,6 +510,11 @@ static void route_mouse(int type, int x, int y)
             return;
         }
         hit = wm->hit(&wnd[target_i], x, y);
+        if (type == CON_EVENT_MOUSE_DOWN || type == CON_EVENT_MOUSE_UP) {
+            /* a window under a modal dialog (disabled itself, or through a parent) takes no clicks */
+            for (int a = target_i; a != NONE && a != DESKTOP; a = wnd[a].parent)
+                if (wnd[a].style & WS_DISABLED) { if (type == CON_EVENT_MOUSE_UP) mouse_down = 0; return; }
+        }
     }
     Wnd *w = &wnd[target_i];
     HND h = hwnd_of(target_i);

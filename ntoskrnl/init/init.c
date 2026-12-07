@@ -2,6 +2,7 @@
 #include <ntosp.h>
 #ifndef NEPTUNE_SIM
 #include "../mm/pager.h"
+static ULONG tileCache[33 * 33];                /* checksums of what the panel shows (hal/sh/io.c) */
 #endif
 
 void BvInitialize(USHORT *framebuffer);
@@ -55,6 +56,7 @@ void KiSystemStartup(const LOADER_PARAMETER_BLOCK *block)
     loaderBlock = &copy;
     HalDisableInterrupts();
     HalInitialize(loaderBlock);
+    HalVideoSetCache(tileCache);
 
     /* the frame buffer comes first so every later step can speak */
     ULONG_PTR free = PAGE_ALIGN_UP(copy.FreeBase);
@@ -150,6 +152,15 @@ NTSTATUS NtQuerySystemInformation(ULONG Class, PVOID Buffer, ULONG Length, PULON
         ULONG *u = Buffer;
         if (Length < 8) return STATUS_BUFFER_TOO_SMALL;
         if (u[1]) MmFreePages((void *)(ULONG_PTR)u[1], u[0]);
+        used = 8;
+    } else if (Class == 104) {                          /* trim: free what can be freed now (the stacks of dead threads); answers the free pages after it */
+        ULONG *u = Buffer, total, freep;
+        if (Length < 8) return STATUS_BUFFER_TOO_SMALL;
+        MmQueryStatistics(&total, &freep);
+        u[1] = freep;
+        KiReapThreads();
+        MmQueryStatistics(&total, &freep);
+        u[0] = freep;                                   /* after; u[1] is before */
         used = 8;
     } else return STATUS_INVALID_INFO_CLASS;
     if (ReturnLength) *ReturnLength = used;

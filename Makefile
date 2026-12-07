@@ -218,7 +218,7 @@ $(B)/NEPTUNE.IMG: $(PEFILES) $(TESTEXES) $(B)/pe/testdll.dll $(APPEXES) config/S
 # UPDADN2 is an EX-word update image with a 1 MB-class OS region: it carries the image without \TC.
 $(B)/notc/NEPTUNE.IMG: $(B)/notc/ntoskrnl.exe $(PEFILES) $(TESTEXES) $(B)/pe/testdll.dll $(APPEXES) config/SYSTEM config/readme.txt tools/mkimage.py
 	@mkdir -p $(@D)
-	$(PYTHON) tools/mkimage.py $@ $(subst $(B)/pe/ntoskrnl.exe,$(B)/notc/ntoskrnl.exe,$(IMAGEMAP))
+	$(PYTHON) tools/mkimage.py $@ $(subst $(B)/pe/ntoskrnl.exe,$(B)/notc/ntoskrnl.exe,$(IMAGEBASE) '\Tests\hello.exe=$(B)/pe/tests/obtest.exe')
 $(B)/sh/image_notc.o: boot/ntldr/image.S $(B)/notc/NEPTUNE.IMG
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -Wa,-I,$(B)/notc -c $< -o $@

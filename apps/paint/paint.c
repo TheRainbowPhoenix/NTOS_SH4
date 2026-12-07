@@ -34,6 +34,7 @@ static int cw = 360, ch = 200, clipw, cliph;
 static int tool = T_PENCIL, prev_tool = T_PENCIL, wsel = 0, fsel = 0, zsel = 0, zm = 1, vx, vy;
 static int drawing, sx, sy, lx, ly, can_undo, changed, bgmode;
 static int sel_on, sel_float, selx, sely, selw, selh, grabx, graby;
+static int kax, kay, kbx, kby;                  /* the end points of the curve being shaped */
 static int curve_stage, cx1, cy1, cx2, cy2, poly_on, npts, ptx[32], pty[32];
 static int show_tools = 1, show_colors = 1, show_status = 1;
 static COLORREF fg = 0x000000, bg = 0xFFFFFF;
@@ -226,8 +227,9 @@ static void draw_curve(void)
 {
     HPEN pen = CreatePen(PS_SOLID, linew(), fg), op = (HPEN)SelectObject(cur, pen);
     int i, n = 24;
-    double ax = sx, ay = sy, bx = lx, by = ly, c1x = curve_stage >= 1 ? cx1 : sx, c1y = curve_stage >= 1 ? cy1 : sy, c2x = curve_stage >= 2 ? cx2 : c1x, c2y = curve_stage >= 2 ? cy2 : c1y;
-    MoveTo(cur, sx, sy);
+    int ex0 = curve_stage ? kax : sx, ey0 = curve_stage ? kay : sy, ex1 = curve_stage ? kbx : lx, ey1 = curve_stage ? kby : ly;
+    double ax = ex0, ay = ey0, bx = ex1, by = ey1, c1x = curve_stage >= 1 ? cx1 : ex0, c1y = curve_stage >= 1 ? cy1 : ey0, c2x = curve_stage >= 2 ? cx2 : c1x, c2y = curve_stage >= 2 ? cy2 : c1y;
+    MoveTo(cur, ex0, ey0);
     for (i = 1; i <= n; i++) {
         double t = (double)i / n, u = 1.0 - t;
         double x = u * u * u * ax + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * bx;
@@ -667,20 +669,13 @@ static LRESULT on_down(HWND h, UINT msg, WPARAM w, LPARAM l)
         if (sel_on) sel_commit();
         if (tool == T_PICK) { if (right) { fg = sb; bg = GetPixel(cur, sx, sy); } else { fg = GetPixel(cur, sx, sy); } set_tool(prev_tool == T_PICK ? T_PENCIL : prev_tool); InvalidateRect(h, 0, FALSE); return 0; }
         if (tool == T_ZOOM) { set_zoom(zm == 1 ? 2 : 1); vx = sx - (v.right - v.left) / (2 * zm); vy = sy - (v.bottom - v.top) / (2 * zm); clamp_view(); bars(); InvalidateRect(h, 0, TRUE); return 0; }
-        if (tool == T_TEXT) {
-            tmsg[0] = 0;
-            DialogBox(0, MAKEINTRESOURCE(IDD_TEXT), h, TextProc);
-            if (tmsg[0]) {
-                begin_stroke();
-                SetBkMode(cur, TRANSPARENT); SetTextColor(cur, fg);
-                TextOut(cur, sx, sy, tmsg, (int)strlen(tmsg));
-                show(0, 0, CW, CH);
-            }
+        if (tool == T_TEXT) {                                /* the dialog opens when the pen comes up: not in the middle of a press */
+            drawing = 5; SetCapture(h);
             return 0;
         }
         if (tool == T_FILL) { begin_stroke(); flood(sx, sy, fg); show(0, 0, CW, CH); if (right) { fg = sf; bg = sb; } return 0; }
         if (tool == T_CURVE && curve_stage > 0) {            /* dragging a control point of the curve */
-            drawing = 4; lx = ly = -1;
+            drawing = 4;
             SetCapture(h);
             return 0;
         }
@@ -714,6 +709,7 @@ static LRESULT on_move(HWND h, UINT msg, WPARAM w, LPARAM l)
             int x, y;
             to_canvas((short)LOWORD(l), (short)HIWORD(l), &x, &y);
             status_xy(x, y);
+            if (drawing == 5) return 0;
             if (drawing == 3) {                         /* sweeping a selection */
                 selx = sx < x ? sx : x; sely = sy < y ? sy : y; selw = abs(x - sx) + 1; selh = abs(y - sy) + 1; sel_on = 1;
                 redraw_view();
@@ -749,7 +745,16 @@ static LRESULT on_up(HWND h, UINT msg, WPARAM w, LPARAM l)
             int d = drawing;
             drawing = 0; ReleaseCapture();
             if (tool == T_AIR) KillTimer(h, 1);
-            if (d == 3) {
+            if (d == 5) {
+                tmsg[0] = 0;
+                DialogBox(0, MAKEINTRESOURCE(IDD_TEXT), h, TextProc);
+                if (tmsg[0]) {
+                    begin_stroke();
+                    SetBkMode(cur, TRANSPARENT); SetTextColor(cur, fg);
+                    TextOut(cur, sx, sy, tmsg, (int)strlen(tmsg));
+                    show(0, 0, CW, CH);
+                }
+            } else if (d == 3) {
                 if (selw < 2 || selh < 2) sel_on = 0;
                 redraw_view();
             } else if (d == 2) {
@@ -758,7 +763,7 @@ static LRESULT on_up(HWND h, UINT msg, WPARAM w, LPARAM l)
                 curve_stage++;
                 if (curve_stage > 2) { curve_stage = 0; }
             } else if (tool == T_CURVE) {
-                if (lx != sx || ly != sy) curve_stage = 1;
+                if (lx != sx || ly != sy) { curve_stage = 1; kax = sx; kay = sy; kbx = lx; kby = ly; cx1 = lx; cy1 = ly; cx2 = lx; cy2 = ly; }
             } else if (tool == T_POLY) {
                 if (lx != sx || ly != sy) { ptx[1] = lx; pty[1] = ly; npts = 2; }
                 else poly_on = 1;

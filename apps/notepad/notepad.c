@@ -277,7 +277,7 @@ static LRESULT FAR PASCAL NpProc(HWND h, UINT msg, WPARAM w, LPARAM l)
             char f[128];
             if (!save_changes()) break;
             f[0] = 0;
-            if (FileDialog(h, "Open", f, sizeof f, "TXT", 0)) load(f);
+            if (FileDialog(h, "Open", f, sizeof f, "*.*", 0)) load(f);
             break;
         }
         case IDM_SAVE:
@@ -286,7 +286,7 @@ static LRESULT FAR PASCAL NpProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         case IDM_SAVEAS: {
             char f[128];
             strcpy(f, path);
-            if (FileDialog(h, "Save As", f, sizeof f, "TXT", 1)) store(f);
+            if (FileDialog(h, "Save As", f, sizeof f, "*.*", 1)) store(f);
             break;
         }
         case IDM_EXIT: SendMessage(h, WM_CLOSE, 0, 0); break;

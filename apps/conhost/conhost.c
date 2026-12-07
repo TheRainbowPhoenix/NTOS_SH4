@@ -31,7 +31,7 @@ struct c_unicode { unsigned short length, maximum; unsigned short *buffer; };
 struct c_attr { int length; int root; struct c_unicode *name; int flags; int security, quality; };
 static int con;                                  /* \??\CONOUT$ */
 static HWND hmain;
-static int cols, rows, shell, ended, seen, blink = 1, pendingVk;
+static int cols, rows, shell, ended, seen, blink = 1, pendingVk, blinkTick;
 static unsigned version, nextCheck;
 static struct { CONSOLE_HOST_VIEW view; unsigned short cells[MAXCELLS]; } snap;
 #define HMAX 240                                 /* rows of scrollback */
@@ -208,8 +208,10 @@ static LRESULT FAR PASCAL ConProc(HWND h, UINT msg, WPARAM w, LPARAM l)
 {
     switch (msg) {
     case WM_TIMER:
+        poll();                                         /* every 100 ms; the caret changes every fifth time */
+        if (++blinkTick < 5) return 0;
+        blinkTick = 0;
         blink = !blink;
-        poll();
         if (snap.view.CursorVisible) { RECT r; r.left = snap.view.CursorX * CW; r.right = r.left + CW; r.top = snap.view.CursorY * CH; r.bottom = r.top + CH; InvalidateRect(h, &r, FALSE); }
         return 0;
     case WM_PAINT: {

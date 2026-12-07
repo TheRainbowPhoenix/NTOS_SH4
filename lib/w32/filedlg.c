@@ -17,7 +17,7 @@ struct fdblk {
 int findfirst(const char *pattern, struct fdblk *b, int attrib);
 int findnext(struct fdblk *b);
 
-#define FD_MAX 160
+#define FD_MAX 400
 #define ID_NAME 5
 #define ID_UP 10
 #define ID_DOWN 11
@@ -26,7 +26,7 @@ int findnext(struct fdblk *b);
 static char names[FD_MAX][14];
 static char isdir[FD_MAX];
 static int nent, top, sel, vis, lh;
-static char cwd[80];
+static char cwd[80];             /* "" is My Computer: the list of drives */
 static const char *flt;
 static HWND dlg, lst, edt, lbl;
 static int fd_ok, fd_save;
@@ -63,7 +63,11 @@ static int fd_match(const char *name)
         int n;
         while (*e && *e != ';') e++;
         n = (int)(e - p);
-        if (n >= 2 && p[0] == '*' && p[1] == '.') {
+        if (n >= 1 && p[0] != '*' && p[0] != '.' && !memchr(p, '.', n)) {      /* a bare extension: "BMP" */
+            const char *x = dot ? dot + 1 : 0;
+            int k = 0;
+            if (x) { while (k < n && lower(x[k]) == lower(p[k])) k++; if (k == n && !x[k]) return 1; }
+        } else if (n >= 2 && p[0] == '*' && p[1] == '.') {
             if (dot) {
                 int i = 0;
                 const char *x = dot + 1, *y = p + 2;
@@ -82,7 +86,16 @@ static void fd_load(void)
     char pat[100];
     int r, i, j, first;
     nent = 0;
-    if (cwd[1]) { strcpy(names[0], ".."); isdir[0] = 1; nent = 1; }
+    if (!cwd[0]) {                                   /* My Computer: the drives that answer */
+        int c;
+        for (c = 'C'; c <= 'Z'; c++) {
+            sprintf(pat, "%c:\\*.*", c);
+            if (findfirst(pat, &b, 0x10) == 0) { sprintf(names[nent], "%c:", c); isdir[nent] = 1; nent++; }
+        }
+        top = 0; sel = 0;
+        return;
+    }
+    strcpy(names[0], ".."); isdir[0] = 1; nent = 1;
     first = nent;
     strcpy(pat, cwd);
     if (pat[strlen(pat) - 1] != '\\') strcat(pat, "\\");
@@ -119,7 +132,7 @@ static void fd_load(void)
 static void fd_show_dir(void)
 {
     fd_load();
-    SetWindowText(lbl, cwd);
+    SetWindowText(lbl, cwd[0] ? cwd : "My Computer");
     InvalidateRect(lst, 0, TRUE);
 }
 static void fd_scroll_to(int i)
@@ -148,6 +161,7 @@ static void fd_page(int dir)
 static void fd_finish(const char *name)
 {
     int n;
+    if (!cwd[0] && !(name[0] == '\\' || (name[0] && name[1] == ':'))) return;   /* My Computer: no folder to put it in */
     if (name[0] == '\\' || (name[0] && name[1] == ':')) {
         strncpy(fd_out, name, fd_max - 1);
         fd_out[fd_max - 1] = 0;
@@ -169,9 +183,15 @@ static void fd_activate(int i)
     int n;
     if (i < 0 || i >= nent) return;
     if (!isdir[i]) { fd_finish(names[i]); return; }
-    if (!strcmp(names[i], "..")) {
-        char *s = strrchr(cwd, '\\');
-        if (s && s != cwd) *s = 0; else strcpy(cwd, "\\");
+    if (!cwd[0]) { strcpy(cwd, names[i]); strcat(cwd, "\\"); }      /* a drive */
+    else if (!strcmp(names[i], "..")) {
+        int len = (int)strlen(cwd), root = cwd[1] == ':' ? 2 : 0;
+        char *sl;
+        if (len > root + 1 && cwd[len - 1] == '\\') cwd[--len] = 0;
+        sl = strrchr(cwd, '\\');
+        if (!sl || len <= root + 1) cwd[0] = 0;                                /* at the root of a drive: My Computer */
+        else if (sl == cwd + root) sl[1] = 0;                                  /* "C:\TC" -> "C:\" */
+        else *sl = 0;                                                          /* up one folder */
     } else {
         n = (int)strlen(cwd);
         if (n > 0 && cwd[n - 1] != '\\') strcat(cwd, "\\");
@@ -420,13 +440,14 @@ BOOL PickColor(HWND owner, COLORREF *color)
     cc_cur = *color; cc_ok = 0;
     sdc = GetDC(0); GetTextMetrics(sdc, &tm); ReleaseDC(0, sdc);
     th = tm.tmHeight; bw = 8 * tm.tmAveCharWidth + 6; bh = th + 8;
-    DialogRect(&dr, 98, DLG_TOP);
+    DialogRect(&dr, 50, DLG_TOP);                 /* the upper half: the on-screen keyboard takes the lower one */
     cc_dlg = CreateWindowEx(WS_EX_DLGMODALFRAME, "NeptuneColorDlg", "Color", WS_POPUP | WS_CAPTION | WS_SYSMENU,
                             dr.left, dr.top, dr.right - dr.left, dr.bottom - dr.top, 0, 0, 0, 0);
     if (!cc_dlg) return FALSE;
     GetClientRect(cc_dlg, &cr);
     cw = cr.right - cr.left; ch = cr.bottom - cr.top;
     cc_cell = (cw - 8) / CC_COLS;
+    if (cc_cell > 24) cc_cell = 24;               /* half the size it had: the dialog stays small, OK stays reachable */
     if (cc_cell * (CC_ROWS + 1) + 4 + 8 + bh + th + 20 > ch) cc_cell = (ch - 4 - 8 - bh - th - 20) / (CC_ROWS + 1);
     cc_x = (cw - cc_cell * CC_COLS) / 2; cc_y = 4;
     ey = cc_y + CC_ROWS * cc_cell + 4;

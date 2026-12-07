@@ -97,38 +97,117 @@ static void mark_again(void) { if (lastMark) mark_draw(lastMark); }
 #else
 static void mark_again(void) {}
 #endif
-void HalVideoPresent(const USHORT *fb, int y0, int y1)
+/* The picture is only sent where it differs from what the panel already shows: every 16 x 16 tile of the frame
+ * keeps a checksum of what was last sent.  A window that repaints the same pixels (an erase and a redraw that end up
+ * equal, a caret that blinked, a clock) makes no transfer at all, and a small change sends only the tiles it touched. */
+#define TILE 16
+#define TILES_X 33
+#define TILES_Y 33
+static unsigned *tile_sum;               /* TILES_X * TILES_Y checksums, given by the kernel (HalVideoSetCache); 0: not known yet.  Without it every present sends everything. */
+void HalVideoSetCache(unsigned *table) { tile_sum = table; HalVideoInvalidate(); }
+static unsigned tile_hash(const USHORT *fb, int w, int h, int tx, int ty)
+{
+    unsigned a = 0x811C9DC5u, b = 0;
+    int x0 = tx * TILE, y0 = ty * TILE, x1 = x0 + TILE, y1 = y0 + TILE;
+    if (x1 > w) x1 = w;
+    if (y1 > h) y1 = h;
+    for (int y = y0; y < y1; y++) {
+        const USHORT *p = fb + y * w;
+        for (int x = x0; x < x1; x++) {
+            a = (a ^ p[x]) * 16777619u;
+            b = b * 31u + p[x] + (unsigned)(x & 3);
+        }
+    }
+    a ^= (b << 7) ^ (b >> 25);
+    return a ? a : 1;
+}
+void HalVideoInvalidate(void)
+{
+    if (tile_sum) for (int i = 0; i < TILES_X * TILES_Y; i++) tile_sum[i] = 0;
+}
+/* check the tiles of the rectangle; mark[ty][tx] = 1 for a tile that has to be sent; returns how many */
+static int changed_tiles(const USHORT *fb, int x0, int y0, int x1, int y1, unsigned char mark[TILES_Y][TILES_X])
+{
+    int w = HalBoard->Width, h = HalBoard->Height, n = 0;
+    int tx0 = x0 / TILE, tx1 = (x1 + TILE - 1) / TILE, ty0 = y0 / TILE, ty1 = (y1 + TILE - 1) / TILE;
+    if (tx1 > TILES_X) tx1 = TILES_X;
+    if (ty1 > TILES_Y) ty1 = TILES_Y;
+    for (int ty = ty0; ty < ty1; ty++)
+        for (int tx = tx0; tx < tx1; tx++) {
+            unsigned v = tile_hash(fb, w, h, tx, ty);
+            mark[ty][tx] = 0;
+            if (tile_sum[ty * TILES_X + tx] != v) {
+                mark[ty][tx] = 1;
+                tile_sum[ty * TILES_X + tx] = v;
+                n++;
+            }
+        }
+    return n;
+}
+static void cp400_send(const USHORT *fb, int x0, int y0, int x1, int y1)
 {
     int w = HalBoard->Width;
+    int c = cp400_column();
+    window((USHORT)(c + x0), (USHORT)(c + x1 - 1), (USHORT)y0, (USHORT)(y1 - 1));
+    for (int y = y0; y < y1; y++)
+        for (int x = x0; x < x1; x++) LCD_DATA = fb[y * w + x];
+}
+static void present_rect(const USHORT *fb, int x0, int y0, int x1, int y1)
+{
+    unsigned char mark[TILES_Y][TILES_X];
+    int w = HalBoard->Width, h = HalBoard->Height;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > w) x1 = w;
+    if (y1 > h) y1 = h;
+    if (x1 <= x0 || y1 <= y0) return;
+    if (!tile_sum || w > TILES_X * TILE || h > TILES_Y * TILE) {   /* no checksums (a boot stage) or a panel larger than the table: send it all */
+        if (HalBoard->Lcd == LCD_CP400) cp400_send(fb, x0, y0, x1, y1);
+        else if (HalBoard->Lcd == LCD_EXWORD) {
+            window(0, (USHORT)(w - 1), 40, (USHORT)(40 + h - 1));
+            for (int i = 0; i < w * h; i++) LCD_DATA = fb[i];
+            lcd_command(0x29);
+            mark_again();
+        }
+        return;
+    }
+    {
+        int n = changed_tiles(fb, x0, y0, x1, y1, mark);
+        if (!n) return;                                       /* nothing differs: no transfer, no flash */
+    }
     if (HalBoard->Lcd == LCD_CP400) {
-        int x0 = cp400_column();
-        window((USHORT)x0, (USHORT)(x0 + w - 1), (USHORT)y0, (USHORT)(y1 - 1));
-        for (int i = y0 * w; i < y1 * w; i++) LCD_DATA = fb[i];
+        int tx0 = x0 / TILE, tx1 = (x1 + TILE - 1) / TILE, ty0 = y0 / TILE, ty1 = (y1 + TILE - 1) / TILE;
+        if (tx1 > TILES_X) tx1 = TILES_X;
+        if (ty1 > TILES_Y) ty1 = TILES_Y;
+        for (int ty = ty0; ty < ty1; ty++)
+            for (int tx = tx0; tx < tx1; tx++) {
+                int e;
+                if (!mark[ty][tx]) continue;
+                for (e = tx; e + 1 < tx1 && mark[ty][e + 1]; e++) ;      /* a run of changed tiles on one tile row */
+                {
+                    int rx1 = (e + 1) * TILE, ry1 = (ty + 1) * TILE;
+                    cp400_send(fb, tx * TILE, ty * TILE, rx1 > w ? w : rx1, ry1 > h ? h : ry1);
+                }
+                tx = e;
+            }
     } else if (HalBoard->Lcd == LCD_EXWORD) {
         /* Always the whole frame, as the UPDADN2 key tester does: that is the
          * only transfer proven on this panel. Panel rows start at 40. */
-        window(0, (USHORT)(w - 1), 40, (USHORT)(40 + HalBoard->Height - 1));
-        for (int i = 0; i < w * HalBoard->Height; i++) LCD_DATA = fb[i];
+        window(0, (USHORT)(w - 1), 40, (USHORT)(40 + h - 1));
+        for (int i = 0; i < w * h; i++) LCD_DATA = fb[i];
         lcd_command(0x29);
         mark_again();
+        changed_tiles(fb, 0, 0, w, h, mark);                 /* the whole frame went out: every tile is current */
     }
+}
+void HalVideoPresent(const USHORT *fb, int y0, int y1)
+{
+    present_rect(fb, 0, y0, HalBoard->Width, y1);
 }
 
 void HalVideoPresentRect(const USHORT *fb, int x0, int y0, int x1, int y1)
 {
-    int w = HalBoard->Width;
-    if (x0 < 0) x0 = 0;
-    if (y0 < 0) y0 = 0;
-    if (x1 > w) x1 = w;
-    if (y1 > HalBoard->Height) y1 = HalBoard->Height;
-    if (x1 <= x0 || y1 <= y0) return;
-    if (HalBoard->Lcd == LCD_CP400) {
-        int c = cp400_column();
-        window((USHORT)(c + x0), (USHORT)(c + x1 - 1), (USHORT)y0, (USHORT)(y1 - 1));
-        for (int y = y0; y < y1; y++)
-            for (int x = x0; x < x1; x++) LCD_DATA = fb[y * w + x];
-    } else
-        HalVideoPresent(fb, 0, HalBoard->Height);
+    present_rect(fb, x0, y0, x1, y1);
 }
 
 /* ---- KEYSC: 96-bit key image ---- */

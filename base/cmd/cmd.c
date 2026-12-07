@@ -195,8 +195,13 @@ static void cmd_md(const char *arg)
     if (NT_SUCCESS(st)) NtClose(h);
     else fail("MD", st);
 }
-static void cmd_mem(void)
+static void cmd_mem(const char *arg)
 {
+    if (arg && (arg[0] == '-' || arg[0] == '/') && (arg[1] == 'c' || arg[1] == 'C')) {
+        ULONG u[2];
+        query(104, u, sizeof(u));
+        print("Cleaned up: %u KiB free (was %u KiB)\n", u[0] * 4, u[1] * 4);
+    }
     SYSTEM_BASIC_INFORMATION i;
     query(SystemBasicInformation, &i, sizeof(i));
     ULONG k = i.PageSize / 1024;
@@ -719,7 +724,7 @@ static void execute(char *line)
         IO_STATUS_BLOCK io;
         NtDeviceIoControlFile(conOut, 0, 0, 0, &io, IOCTL_CONSOLE_CLEAR, 0, 0, 0, 0);
     } else if (!rtl_stricmp(verb, "ver")) cmd_ver();
-    else if (!rtl_stricmp(verb, "mem")) cmd_mem();
+    else if (!rtl_stricmp(verb, "mem")) cmd_mem(arg);
     else if (!rtl_stricmp(verb, "ps")) cmd_ps();
     else if (!rtl_stricmp(verb, "drivers")) cmd_drivers();
     else if (!rtl_stricmp(verb, "kill")) cmd_kill(arg);

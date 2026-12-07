@@ -24,24 +24,24 @@
 /* what a cap does; values below 0x200 are posted to the input queue */
 enum { TOGGLE = 0x200, SHIFT, CONTROL, EDITPANE, SELECT };
 
-typedef struct { short x, y, w, h; unsigned short normal, symbol; const char *label; } CAP;
-#define L(x, y, w, c, s) { x, y, w, 49, c, s, 0 }
+typedef struct { short x, y, w, h; unsigned short normal, symbol; const char *label; unsigned short symbol2; } CAP;
+#define L(x, y, w, c, s, t) { x, y, w, 49, c, s, 0, t }
 static const CAP letters[] = {
-    L(0,317,32,'q','1'), L(32,317,32,'w','2'), L(64,317,32,'e','3'), L(96,317,32,'r','4'),
-    L(128,317,32,'t','5'), L(160,317,32,'y','6'), L(192,317,32,'u','7'), L(224,317,32,'i','8'),
-    L(256,317,32,'o','9'), L(288,317,32,'p','0'),
-    L(16,370,32,'a','\\'), L(48,370,32,'s','/'), L(80,370,32,'d',':'), L(112,370,32,'f','*'),
-    L(144,370,32,'g','?'), L(176,370,32,'h','"'), L(208,370,32,'j','<'), L(240,370,32,'k','>'),
-    L(272,370,32,'l','|'),
-    { 0,422,48,49, SHIFT, SHIFT, "^" },
-    L(50,422,32,'z','_'), L(82,422,32,'x','-'), L(114,422,32,'c','+'), L(146,422,32,'v','='),
-    L(178,422,32,'b','('), L(210,422,32,'n',')'), L(242,422,32,'m','&'),
-    { 276,422,44,49, 8, 8, "<-" },
-    { 0,475,49,51, TOGGLE, TOGGLE, "123" },
-    { 50,475,31,51, ',', ';', 0 }, { 83,475,160,51, ' ', ' ', "space" },
-    { 244,475,33,51, '.', '.', 0 }, { 277,475,43,51, '\n', '\n', "ok" },
+    L(0,317,32,'q','1','!'), L(32,317,32,'w','2','@'), L(64,317,32,'e','3','#'), L(96,317,32,'r','4','$'),
+    L(128,317,32,'t','5','%'), L(160,317,32,'y','6','^'), L(192,317,32,'u','7','['), L(224,317,32,'i','8',']'),
+    L(256,317,32,'o','9','{'), L(288,317,32,'p','0','}'),
+    L(16,370,32,'a','\\','\''), L(48,370,32,'s','/','`'), L(80,370,32,'d',':','~'), L(112,370,32,'f','*',';'),
+    L(144,370,32,'g','?',':'), L(176,370,32,'h','"',','), L(208,370,32,'j','<','.'), L(240,370,32,'k','>','/'),
+    L(272,370,32,'l','|','?'),
+    { 0,422,48,49, SHIFT, SHIFT, "^", 0 },
+    L(50,422,32,'z','_','<'), L(82,422,32,'x','-','>'), L(114,422,32,'c','+','('), L(146,422,32,'v','=',')'),
+    L(178,422,32,'b','(','='), L(210,422,32,'n',')','+'), L(242,422,32,'m','&','_'),
+    { 276,422,44,49, 8, 8, "<-", 8 },
+    { 0,475,49,51, TOGGLE, TOGGLE, "123", TOGGLE },
+    { 50,475,31,51, ',', ';', 0, '|' }, { 83,475,160,51, ' ', ' ', "space", ' ' },
+    { 244,475,33,51, '.', '.', 0, '\\' }, { 277,475,43,51, '\n', '\n', "ok", '\n' },
 };
-#define K(x, y, w, h, code, text) { x, y, w, h, code, code, text }
+#define K(x, y, w, h, code, text) { x, y, w, h, code, code, text, code }
 static const CAP editing[] = {
     K(0,317,73,157, NKEY_LEFT, "<"),
     K(74,317,81,51, NKEY_UP, "^"),
@@ -83,6 +83,7 @@ static const CAP smallBottom[] = {
 static int compact;
 static int designW = DESIGN_W, designH = DESIGN_H, top = TOP;
 
+static const CAP *lit;                          /* the key under the finger: drawn pressed */
 static int symbols, shifted, controlled, editPane, selecting;
 static const CAP *held;
 static int heldTicks;
@@ -127,14 +128,19 @@ static void key_draw(int x, int y, char ch, USHORT color)
             if ((glyph[r] & (1u << c)) && x + c >= 0 && x + c < width && y + r >= 0 && y + r < height)
                 fb[(y + r) * width + x + c] = color;
 }
+static unsigned cap_code(const CAP *c)
+{
+    return symbols == 2 && !compact ? c->symbol2 : symbols ? c->symbol : c->normal;
+}
 static void draw_cap(const CAP *c)
 {
-    char one[2] = { (char)(symbols ? c->symbol : c->normal), 0 };
+    char one[2] = { (char)cap_code(c), 0 };
     const char *label = c->label ? c->label : one;
     if (!c->label && shifted && !symbols && one[0] >= 'a' && one[0] <= 'z') one[0] -= 32;
-    if (c->normal == TOGGLE && symbols) label = compact ? "SYM 2" : "abc";
+    if (c->normal == TOGGLE && symbols) label = compact ? "SYM 2" : symbols == 1 ? "#+=" : "abc";
     if (c->normal == EDITPANE && editPane) label = "abc";
     USHORT face = c->label && c->normal != ' ' ? SPECIAL : FACE;
+    if (c == lit) face = ACTIVE;
     if ((c->normal == SHIFT && shifted) || (c->normal == CONTROL && controlled) ||
         (c->normal == SELECT && selecting)) face = ACTIVE;
     int x = sx(c->x) + 1, y = sy(c->y) + 1, w = sx(c->w) - 2, h = sy(c->h) - 2;
@@ -166,9 +172,9 @@ static int moves(unsigned code)
 }
 static void press(const CAP *c)
 {
-    unsigned code = symbols && !editPane ? c->symbol : c->normal;
+    unsigned code = editPane ? c->normal : cap_code(c);
     switch (c->normal) {
-    case TOGGLE: symbols = !symbols; draw(); return;
+    case TOGGLE: symbols = compact ? !symbols : (symbols + 1) % 3; draw(); return;
     case SHIFT: shifted = !shifted; draw(); return;
     case CONTROL: controlled = !controlled; draw(); return;
     case EDITPANE:
@@ -224,6 +230,12 @@ static void poll(void)
     int x, y;
     if (!HalTouchRead(&x, &y)) {
         held = 0;
+        if (lit) {                                  /* the finger is up: the key goes back */
+            const CAP *c = lit;
+            lit = 0;
+            draw_cap(c);
+            InbvFlushRect(sx(c->x), sy(c->y), sx(c->x + c->w), sy(c->y + c->h));
+        }
         if (stripDown >= 0) {
             static const USHORT code[7] = { NKEY_SETTINGS, NKEY_MENU, NKEY_MAIN, NKEY_FULL, NKEY_SWAP, NKEY_ROTATE, 27 };
             if (stripLast == stripDown) IoPostInput(code[stripDown]);
@@ -266,7 +278,12 @@ static void poll(void)
     }
     held = c ? c : &nothing;
     heldTicks = 0;
-    if (c) press(c);
+    if (c) {
+        lit = c;                                    /* the key shows it was hit */
+        draw_cap(c);
+        InbvFlushRect(sx(c->x), sy(c->y), sx(c->x + c->w), sy(c->y + c->h));
+        press(c);
+    }
 }
 static void show(int on)
 {
@@ -288,6 +305,7 @@ static void build_small(void)
             c->normal = (UCHAR)smallPages[0][row][i];
             c->symbol = (UCHAR)smallPages[1][row][i];
             c->label = 0;
+            c->symbol2 = c->symbol;
         }
 }
 DRIVER_ENTRY(osk)
