@@ -2,6 +2,8 @@
 #include <ntosp.h>
 #ifndef NEPTUNE_SIM
 #include "../mm/pager.h"
+ULONG MmLowWater(int reset);
+ULONG ExTrimPool(void);
 static ULONG tileCache[33 * 33];                /* checksums of what the panel shows (hal/sh/io.c) */
 #endif
 
@@ -159,8 +161,15 @@ NTSTATUS NtQuerySystemInformation(ULONG Class, PVOID Buffer, ULONG Length, PULON
         MmQueryStatistics(&total, &freep);
         u[1] = freep;
         KiReapThreads();
+        ExTrimPool();
         MmQueryStatistics(&total, &freep);
         u[0] = freep;                                   /* after; u[1] is before */
+        used = 8;
+    } else if (Class == 106) {                          /* fewest free pages since the last reset: in = 1 resets */
+        ULONG *u = Buffer;
+        if (Length < 8) return STATUS_BUFFER_TOO_SMALL;
+        u[1] = MmLowWater((int)u[0]);                   /* u[1] first: u[0] is the request */
+        u[0] = u[1];
         used = 8;
     } else return STATUS_INVALID_INFO_CLASS;
     if (ReturnLength) *ReturnLength = used;

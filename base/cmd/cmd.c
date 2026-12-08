@@ -202,6 +202,13 @@ static void cmd_mem(const char *arg)
         query(104, u, sizeof(u));
         print("Cleaned up: %u KiB free (was %u KiB)\n", u[0] * 4, u[1] * 4);
     }
+    if (arg && (arg[0] == '-' || arg[0] == '/') && (arg[1] == 'l' || arg[1] == 'L')) {   /* low-water mark: the least memory free since the last look */
+        ULONG u[2];
+        u[0] = 1;
+        query(106, u, sizeof(u));
+        print("Lowest free memory since the last look: %u KiB\n", u[0] * 4);
+        return;
+    }
     SYSTEM_BASIC_INFORMATION i;
     query(SystemBasicInformation, &i, sizeof(i));
     ULONG k = i.PageSize / 1024;

@@ -3,7 +3,7 @@
 
 static UCHAR *used;
 static ULONG_PTR first;
-static ULONG count, nfree;
+static ULONG count, nfree, lowFree = 0xFFFFFFFF;       /* lowFree: fewest free pages since the last reset */
 
 void MmInitSystem(ULONG_PTR base, ULONG_PTR top)
 {
@@ -15,15 +15,34 @@ void MmInitSystem(ULONG_PTR base, ULONG_PTR top)
     count = nfree = pages - mapPages;
     memset(used, 0, count);
 }
+ULONG ExTrimPool(void);
+static int MiHasRun(ULONG pages)
+{
+    for (ULONG i = 0, run = 0; i < count; i++) {
+        run = used[i] ? 0 : run + 1;
+        if (run == pages) return 1;
+    }
+    return 0;
+}
 void *MmAllocatePages(ULONG pages)
 {
-    if (!pages || pages > nfree) return 0;
+    static int trimming;
+    if (!pages) return 0;
+    if (pages > nfree || (!trimming && !MiHasRun(pages))) {      /* no run: give back the pool chunks that are empty, once, and look again */
+        if (trimming) return 0;
+        trimming = 1;
+        ExTrimPool();
+        void *p = MmAllocatePages(pages);
+        trimming = 0;
+        return p;
+    }
     for (ULONG i = 0, run = 0; i < count; i++) {
         run = used[i] ? 0 : run + 1;
         if (run == pages) {
             ULONG start = i + 1 - pages;
             memset(used + start, 1, pages);
             nfree -= pages;
+            if (nfree < lowFree) lowFree = nfree;
             void *p = (void *)(first + (ULONG_PTR)start * PAGE_SIZE);
             memset(p, 0, (size_t)pages * PAGE_SIZE);
             return p;
@@ -38,6 +57,7 @@ void *MmAllocatePageColoured(ULONG colour)
         if (!used[i] && (((first + (ULONG_PTR)i * PAGE_SIZE) >> 12) & 1) == colour) {
             used[i] = 1;
             nfree--;
+            if (nfree < lowFree) lowFree = nfree;
             void *p = (void *)(first + (ULONG_PTR)i * PAGE_SIZE);
             memset(p, 0, PAGE_SIZE);
             return p;
@@ -59,4 +79,10 @@ void MmQueryStatistics(ULONG *total, ULONG *freePages)
 {
     *total = count;
     *freePages = nfree;
+}
+ULONG MmLowWater(int reset)
+{
+    ULONG low = lowFree < nfree ? lowFree : nfree;
+    if (reset) lowFree = nfree;
+    return low;
 }
