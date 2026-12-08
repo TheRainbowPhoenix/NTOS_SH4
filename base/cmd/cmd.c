@@ -299,6 +299,11 @@ static void cmd_run(const char *arg)
 static int program(const char *verb, const char *line)
 {
     static const char *const folders[] = { "", "C:\\Windows\\System32\\", "C:\\TC\\BIN\\", "C:\\Tests\\", "H:\\" };
+    char mk[128];
+    if (!rtl_stricmp(verb, "make")) {                     /* MAKE is CC: it builds the project (or the one source) of the current folder */
+        rtl_snprintf(mk, sizeof(mk), "cc%s", line + 4);
+        verb = "cc"; line = mk;
+    }
     ULONG n = (ULONG)strlen(verb);
     const char *suffix = n > 4 && !rtl_stricmp(verb + n - 4, ".exe") ? "" : ".exe";
     for (ULONG i = 0; i < ARRAYSIZE(folders); i++) {

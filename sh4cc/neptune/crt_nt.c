@@ -65,7 +65,8 @@ static void normalize(const char *path, char *out, int cap)
     if (path[0] && path[1] == ':') {
         drive = upper(path[0]);
         path += 2;
-    }
+    } else if ((path[0] == '\\' || path[0] == '/') && (path[1] | 32) == 't' && (path[2] | 32) == 'c' && (path[3] == '\\' || path[3] == '/' || !path[3]))
+        drive = 'C';                   /* the toolchain (\TC\BIN, INCLUDE, LIB) lives on the system drive, whatever drive is current */
     if (path[0] == '\\' || path[0] == '/')
         work[0] = 0;
     else {

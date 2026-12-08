@@ -134,7 +134,23 @@ static void n_sys_loadlib(JVM *vm, int *a)
     sprintf(path, "%.80s.DLL", n);
     f = fopen(path, "rb");
     if (f) fclose(f);
-    else sprintf(path, "\\TC\\JAVA\\LIB\\%.60s.DLL", n);
+    else {                                      /* the class path folders (the class may be run from anywhere), then the library folder */
+        const char *p = vm->classpath;
+        int found = 0;
+        while (p && *p && !found) {
+            char dir[100];
+            int k = 0;
+            while (*p && *p != ';' && !(*p == ':' && p[1] != '\\' && p[1] != '/')) { if (k < 80) dir[k++] = *p; p++; }
+            if (*p) p++;
+            dir[k] = 0;
+            if (!k || (k > 4 && (dir[k - 4] == '.'))) continue;     /* skip .PAK / .JAR entries */
+            if (dir[k - 1] != '/' && dir[k - 1] != '\\') dir[k++] = '/';
+            sprintf(path, "%.80s%.60s.DLL", dir, n);
+            f = fopen(path, "rb");
+            if (f) { fclose(f); found = 1; }
+        }
+        if (!found) sprintf(path, "\\TC\\JAVA\\LIB\\%.60s.DLL", n);
+    }
     free(n);
     jni_load_path(vm, path);
 }

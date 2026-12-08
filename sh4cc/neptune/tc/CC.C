@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <process.h>
+#include <dir.h>
 
 extern int sys_spawn_status;
 extern int sys_free_kib(void);
@@ -403,6 +404,27 @@ int main(int argc, char **argv)
                 strcpy(cpdir, argv[i]);
         } else if (strlen(argv[i]) < NAMELEN - 8)
             strcpy(name, argv[i]);
+    }
+    if (!name[0]) {                          /* "cc" / "make" alone: the project of this folder, else its only source file */
+        struct ffblk b;
+        static const char *const pats[] = { "*.prj", "*.c", "*.cpp", "*.java", 0 };
+        int k, found;
+        for (k = 0; pats[k] && !name[0]; k++) {
+            found = 0;
+            if (findfirst(pats[k], &b, 0) == 0)
+                do {
+                    if (!found && strlen(b.ff_name) < NAMELEN - 8) strcpy(name, b.ff_name);
+                    found++;
+                } while (findnext(&b) == 0);
+            if (found > 1 && k > 0) {
+                report("several sources and no project: name one (cc NAME.C) or write NAME.PRJ");
+                return 2;
+            }
+            if (found > 1 && k == 0) {
+                report("several project files here: name one (cc NAME.PRJ)");
+                return 2;
+            }
+        }
     }
     if (!name[0]) {
         printf("usage: cc [-c] [-r] [-d] [-g] [-E errfile] [-I dir] name[.c|.java|.prj]\n");

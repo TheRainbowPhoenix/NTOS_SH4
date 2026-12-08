@@ -136,7 +136,8 @@ static void fuzz2(void)
     {   /* every opcode the unit hands back: the stack must be as it was (3 words) and the exit at the opcode itself */
         long st3[3];
         int left, got, o2, nb = 0;
-        st3[0] = 11; st3[1] = 22; st3[2] = 33;
+        fake[0] = 0; fake[1] = 16;                 /* the words are valid references: on silicon the unit may run opcodes the model hands back (getfield, instanceof ...) and would read 33 as an address */
+        st3[0] = (long)fake; st3[1] = (long)fake; st3[2] = (long)fake;
         printf("handed back with a changed stack:");
         for (o2 = 0; o2 < 256; o2++) {
             if (o2 == 0xB1 || (o2 >= 0xAA && o2 <= 0xB0) || o2 == 0xC4 || o2 == 0xBA || o2 == 0xBE || (o2 >= 0x2e && o2 <= 0x35) || (o2 >= 0x4f && o2 <= 0x56)) continue;
