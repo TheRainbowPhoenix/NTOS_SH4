@@ -66,6 +66,7 @@ struct JMethod {
     JClass *owner;
     unsigned char *code;
     int code_len;
+    int nobtu;                /* J_BTU: the method has opcodes the unit must not run */
     int max_stack, max_locals;
     int nargs;                /* argument slots including the receiver */
     int nret;                 /* result slots: 0, 1 or 2 */
@@ -256,6 +257,8 @@ void vm_out(JVM *vm, int fd, const char *s, int n);
 void vm_flush(JVM *vm);
 int vm_obj_live(JVM *vm, int v);                        /* is v (any int) the handle of a live object */
 #ifdef J_BTU
+int btu_method_ok(const unsigned char *c, int len);               /* 0: has float/double/jsr/ret opcodes */
+void btu_sync(const void *p, int len);                           /* write back + invalidate for the unit */
 int btu_init(void);                                      /* 1 if the SH7305 BTU is there and runs a test program */
 int btu_run(const unsigned char *pc, int *loc, int *sp, const unsigned char **npc, int **nsp, int *info);  /* 0 trap, 1 event, 2 not running */
 void btu_shutdown(void);

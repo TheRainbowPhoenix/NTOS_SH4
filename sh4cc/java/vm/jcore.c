@@ -624,6 +624,9 @@ static JClass *define_class(JVM *vm, unsigned char *data, int len, const char *e
                 m->max_locals = rd2(c, ao + 2);
                 m->code_len = cl;
                 m->code = c->data + ao + 8;
+#ifdef J_BTU
+                if (vm->btu) { btu_sync(m->code, cl); m->nobtu = !btu_method_ok(m->code, cl); }
+#endif
                 ne = rd2(c, ao + 8 + cl);
                 m->nexc = ne;
                 m->exc = (int *)xalloc(ne * 16 + 4);

@@ -540,7 +540,7 @@ static int spawn_common(const char *path, const char *command_line, int *pproces
     sys_spawn_status = NtCreateUserProcess(pprocess, pthread, &parameters, ppid);
     if (sys_spawn_status == (int)0xC0000034 && !spawn_retry) {
         /* not found: look for the same file name on the host drive (H:\, H:\TC\BIN), where tools too big for the image live */
-        static const char *const dirs[] = { "H:\\", "H:\\TC\\BIN\\", "H:\\NEPTUNE\\", 0 };
+        static const char *const dirs[] = { "C:\\TC\\BIN\\", "H:\\", "H:\\TC\\BIN\\", "H:\\NEPTUNE\\", 0 };
         const char *base = full, *c;
         char alt[200];
         int i;
@@ -548,6 +548,14 @@ static int spawn_common(const char *path, const char *command_line, int *pproces
             if (*c == '\\' || *c == ':')
                 base = c + 1;
         spawn_retry = 1;
+        if (full[1] == ':' && full[2] == '\\' && (full[0] | 32) != 'c') {      /* \TC\BIN\X.EXE asked from H:\...: the same path on the system drive */
+            strcpy(alt, "C:");
+            strcat(alt, full + 2);
+            if (spawn_common(alt, command_line, pprocess, pthread, ppid)) {
+                spawn_retry = 0;
+                return 1;
+            }
+        }
         for (i = 0; dirs[i]; i++) {
             strcpy(alt, dirs[i]);
             strcat(alt, base);

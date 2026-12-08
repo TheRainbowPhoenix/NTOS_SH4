@@ -726,6 +726,41 @@ static int run_tool(const char *exe, char **argv)
 static void msg_window(const char *title);
 static void show_messages(void) { msg_window(lang == 0 ? "Messages" : "Messages"); }
 static void busy(const char *s) { set_status(s); refresh_status(); UpdateWindow(hmain); }
+/* Like the Borland IDE: while the compiler runs a small window in the middle of the screen says so, and nothing else answers (the main window is
+ * disabled, and whatever was typed or tapped meanwhile is thrown away when it ends). */
+static HWND hbusy;
+static LRESULT FAR PASCAL BusyProc(HWND h, UINT msg, WPARAM w, LPARAM l) { return DefWindowProc(h, msg, w, l); }
+static void busy_begin(const char *what)
+{
+    static int reg;
+    int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN), bw = 220, bh = 70;
+    MSG m;
+    if (!reg) {
+        WNDCLASS wc;
+        memset(&wc, 0, sizeof wc);
+        wc.lpfnWndProc = BusyProc; wc.hbrBackground = COLOR_BTNFACE + 1; wc.lpszClassName = "TC32Busy";
+        RegisterClass(&wc);
+        reg = 1;
+    }
+    hbusy = CreateWindowEx(WS_EX_DLGMODALFRAME, "TC32Busy", "Compiling", WS_POPUP | WS_CAPTION, (sw - bw) / 2, (sh - bh) / 2, bw, bh, hmain, 0, 0, 0);
+    if (!hbusy) return;
+    CreateWindow("STATIC", what, WS_CHILD | WS_VISIBLE | SS_CENTER, 8, 14, bw - 16 - 8, 20, hbusy, (HMENU)0, 0, 0);
+    EnableWindow(hmain, FALSE);
+    ShowWindow(hbusy, SW_SHOWNORMAL);
+    UpdateWindow(hbusy);
+    while (PeekMessage(&m, 0, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessage(&m); }   /* paint it now: the compiler call does not return for a while */
+}
+static void busy_end(void)
+{
+    MSG m;
+    if (!hbusy) return;
+    DestroyWindow(hbusy);
+    hbusy = 0;
+    EnableWindow(hmain, TRUE);
+    while (PeekMessage(&m, 0, 0x100, 0x109, PM_REMOVE)) ;
+    while (PeekMessage(&m, 0, 0x200, 0x20A, PM_REMOVE)) ;
+    SetFocus(hmain);
+}
 /* Everything goes through CC.EXE, the same driver as the TC editor and the command line: projects, resources,
  * modules without main(), and the refusal of C++ and Java sources all happen there, in one place. */
 static int is_java_target(void)
@@ -761,7 +796,9 @@ static int build(int compile_only)
     if (compile_only) argv[n++] = "-c";
     argv[n++] = "-E"; argv[n++] = err; argv[n++] = path; argv[n] = 0;
     remove(err);
+    busy_begin(compile_only ? "Compiling, please wait ..." : "Building, please wait ...");
     status = run_tool("\\TC\\BIN\\CC.EXE", argv);
+    busy_end();
     last_status = status;
     if (status != 0) {
         add_msg(status == 3 ? "Not supported:" : "Build failed:", 0);

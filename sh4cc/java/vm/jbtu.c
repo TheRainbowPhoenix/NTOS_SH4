@@ -133,6 +133,36 @@ static unsigned long tlb_count(void)
 }
 unsigned long btu_trapops[256];
 extern void btu_enter(void *c);
+/* The unit reads bytecode and the handler table from memory, not through the CPU caches: write the operand cache back and invalidate the I-cache lines (cpjvm-rs sync_code). */
+extern void btu_ocb(void *p);
+void btu_sync(const void *p, int len)
+{
+    unsigned long a = (unsigned long)p & ~31UL, end = (unsigned long)p + len;
+    for (; a < end; a += 32) btu_ocb((void *)a);
+}
+/* Opcodes the unit gets wrong on silicon (floating point, jsr/ret): cpjvm-rs default_force_sw.  A method that has one never enters the unit. */
+static const unsigned char force_sw[] = { 0x62,0x63,0x66,0x67,0x6A,0x6B,0x6E,0x6F,0x72,0x73,0x76,0x77,0x86,0x87,0x89,0x8A,0x8B,0x8C,0x8D,0x8E,0x8F,0x90,0x95,0x96,0x97,0x98,0xA8,0xA9,0xC9 };
+static int op_len(const unsigned char *c, int pc)
+{
+    int op = c[pc], a;
+    if (op == 0x10 || op == 0x12 || (op >= 0x15 && op <= 0x19) || (op >= 0x36 && op <= 0x3A) || op == 0xA9 || op == 0xBC) return 2;
+    if (op == 0x11 || op == 0x13 || op == 0x14 || op == 0x84 || (op >= 0x99 && op <= 0xA8) || (op >= 0xB2 && op <= 0xB8) || op == 0xBB || op == 0xBD || op == 0xC0 || op == 0xC1 || op == 0xC6 || op == 0xC7) return 3;
+    if (op == 0xB9 || op == 0xBA || op == 0xC8 || op == 0xC9) return 5;
+    if (op == 0xC5) return 4;
+    if (op == 0xC4) return c[pc + 1] == 0x84 ? 6 : 4;
+    if (op == 0xAA) { a = (pc + 4) & ~3; return a + 12 + 4 * ((((long)c[a+8]<<24|c[a+9]<<16|c[a+10]<<8|c[a+11]) - ((long)c[a+4]<<24|c[a+5]<<16|c[a+6]<<8|c[a+7])) + 1) - pc; }
+    if (op == 0xAB) { a = (pc + 4) & ~3; return a + 8 + 8 * (long)((long)c[a+4]<<24|c[a+5]<<16|c[a+6]<<8|c[a+7]) - pc; }
+    return 1;
+}
+int btu_method_ok(const unsigned char *c, int len)
+{
+    int pc = 0, i;
+    while (pc < len) {
+        for (i = 0; i < (int)sizeof force_sw; i++) if (c[pc] == force_sw[i]) return 0;
+        pc += op_len(c, pc);
+    }
+    return 1;
+}
 extern void btu_trap(void);
 extern void btu_event(void);
 
@@ -185,6 +215,7 @@ int btu_init(void)
     table[0] = (unsigned long)btu_event;
     test[0] = 0x05; test[1] = 0x06; test[2] = 0x60; test[3] = 0xB1;       /* iconst_2 iconst_3 iadd return */
     btu_up = 1;
+    btu_sync(test, sizeof test); btu_sync(table, 257 * 4);
     k = btu_run(test, (int *)loc, (int *)stk, &np, &nsp, &info);
     if (k != 0 || np != test + 3 || nsp != (int *)stk + 1 || stk[0] != 5) { btu_shutdown(); return 0; }
     btu_nenter = 0;
@@ -201,6 +232,13 @@ void btu_shutdown(void)
     btu_up = 0;
 }
 
+__asm__ void btu_ocb(void *p)
+{
+    "        ocbwb @r4"
+    "        icbi @r4"
+    "        rts"
+    "        nop"
+}
 __asm__ void btu_enter(void *c)
 {
     "        mov.l r8,@-r15"

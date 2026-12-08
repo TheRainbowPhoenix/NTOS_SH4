@@ -37,6 +37,8 @@ static struct { CONSOLE_HOST_VIEW view; unsigned short cells[MAXCELLS]; } snap;
 #define HMAX 240                                 /* rows of scrollback */
 #define HW 100
 static unsigned short hist[HMAX][HW];
+static unsigned short pcell[MAXCELLS];           /* the cells as last painted: only rows that differ are invalidated */
+static int pcols, prows, pcx, pcy;
 static int hn, hstart, prev_ok, scroll, sel_a = -1, sel_b = -1, selecting, scheme;
 static const COLORREF dos0[16] = {
     0x000000, 0x800000, 0x008000, 0x808000, 0x000080, 0x800080, 0x008080, 0xC0C0C0,
@@ -177,13 +179,28 @@ static void poll(void)
 {
     unsigned last = version;
     int n = (int)sizeof(CONSOLE_HOST_VIEW) + cols * rows * 2;
+    if (prev_ok && pcols == cols && prows == rows) memcpy(pcell, snap.cells, cols * rows * 2);
+    else prev_ok = 0;
     if (!ioctl(IOCTL_CONSOLE_HOST_GET, &last, 4, &snap, n)) return;
     if (snap.view.Clients > 0) seen = 1;
     if (snap.view.Scrolled > htotal) fetch_history(snap.view.Scrolled);
     if (snap.view.Changed) {
         version = snap.view.Version;
         scroll_bar();
-        InvalidateRect(hmain, 0, FALSE);
+        if (prev_ok && scroll == 0 && sel_a < 0) {
+            int y;
+            for (y = 0; y < rows; y++)
+                if (memcmp(pcell + y * cols, snap.cells + y * cols, cols * 2)) {
+                    RECT r; r.left = 0; r.right = cols * CW; r.top = y * CH; r.bottom = r.top + CH;
+                    InvalidateRect(hmain, &r, FALSE);
+                }
+            if (pcy != snap.view.CursorY && pcy >= 0 && pcy < rows) {      /* the caret left its row */
+                RECT r; r.left = 0; r.right = cols * CW; r.top = pcy * CH; r.bottom = r.top + CH;
+                InvalidateRect(hmain, &r, FALSE);
+            }
+        } else InvalidateRect(hmain, 0, FALSE);
+        pcx = snap.view.CursorX; pcy = snap.view.CursorY;
+        prev_ok = 1; pcols = cols; prows = rows;
     }
     if (seen && snap.view.Clients == 0 && !ended) {
         if (shell) { DestroyWindow(hmain); return; }

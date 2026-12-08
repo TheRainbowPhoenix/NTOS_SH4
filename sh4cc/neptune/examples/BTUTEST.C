@@ -7,10 +7,18 @@ static unsigned long BTU = 0xFF280000UL;      /* the SH7305 BTU */
 #define W(a) (*(volatile unsigned long *)(a))
 
 extern void btu_run(void *ctx);
+extern void ocb_line(void *p);
+/* the unit reads code and handler table from memory: write the operand cache back and invalidate the I-cache lines (as cpjvm-rs sync_code) */
+static void sync_code(void *p, int n)
+{
+    unsigned long a = (unsigned long)p & ~31UL, e = (unsigned long)p + n;
+    for (; a < e; a += 32) ocb_line((void *)a);
+}
 extern void btu_trap(void);
 extern void btu_event(void);
 static unsigned long ctx[9], table[257], stack[16], locals[4];
 static unsigned char code[16];
+static void btu_go(void *c) { sync_code(code, sizeof code); sync_code(table, sizeof table); btu_run(c); }
 
 int main(int argc, char **argv)
 {
@@ -48,7 +56,7 @@ int main(int argc, char **argv)
     ctx[8] = 2;
     if (stage < 3) return 0;
     printf("running\n"); fflush(stdout);
-    btu_run(ctx);
+    btu_go(ctx);
     printf("kind %lu  r0 %08lx  pc %08lx (code+%ld)  sp %08lx (+%ld words)\n", ctx[8], ctx[5], ctx[6],
            (long)(ctx[6] - (unsigned long)code), ctx[7], (long)((ctx[7] - (unsigned long)stack) / 4));
     printf("stack[0] = %ld  (expect 35 = (2+3)*7)\n", (long)stack[0]); fflush(stdout);
@@ -148,3 +156,11 @@ __asm__ void btu_event(void)
     "        nop"
 }
 
+
+__asm__ void ocb_line(void *p)
+{
+    "        ocbwb @r4"
+    "        icbi @r4"
+    "        rts"
+    "        nop"
+}

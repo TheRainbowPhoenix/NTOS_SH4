@@ -82,7 +82,7 @@ static int run_rsp(char *exe, char *name, char *first, char **w, int n)
         {
             char why[100];
             if ((unsigned)sys_spawn_status == 0xC0000034u)
-                sprintf(why, "%s not found (looked in \\TC\\BIN, H:\\, H:\\TC\\BIN): copy it from the extras folder to H:\\Neptune", exe);
+                sprintf(why, "%s not found (looked in C:\\TC\\BIN, H:\\, H:\\TC\\BIN, H:\\Neptune)", exe);
             else
                 sprintf(why, "could not start %s (status %08X, %d KiB free)", exe, sys_spawn_status, sys_free_kib());
             report(why);

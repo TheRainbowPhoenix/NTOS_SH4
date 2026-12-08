@@ -814,7 +814,7 @@ static int exec(JVM *vm, JMethod *start, int *args)
                 rp_on = 0;
             }
         }
-        if (vm->btu && !rp_on && !btu_skip[code[pc]]) {        /* the bytecode unit runs everything it knows, up to the next opcode it does not */
+        if (vm->btu && !m->nobtu && !rp_on && !btu_skip[code[pc]]) {        /* the bytecode unit runs everything it knows, up to the next opcode it does not */
             const unsigned char *np;
             int *nsp, info, k, tries, *sp0 = sp, pc0 = pc;
             if (btu_check == 3) { int q, d = (int)(sp - f->base); printf("enter %s.%s pc %d op %d depth %d loc[%d] stk:", m->name, m->name, pc, code[pc], d, m->max_locals); for (q = d > 4 ? d - 4 : 0; q < d; q++) printf(" %lx", (unsigned long)f->base[q]); printf(" L:"); for (q = 0; q < m->max_locals && q < 4; q++) printf(" %lx", (unsigned long)loc[q]); printf("\n"); fflush(stdout); }

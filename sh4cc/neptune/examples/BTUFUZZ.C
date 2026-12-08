@@ -7,10 +7,18 @@ static unsigned long BTU = 0xFF280000UL;      /* the SH7305 BTU */
 #define W(a) (*(volatile unsigned long *)(a))
 
 extern void btu_run(void *ctx);
+extern void ocb_line(void *p);
+/* the unit reads code and handler table from memory: write the operand cache back and invalidate the I-cache lines (as cpjvm-rs sync_code) */
+static void sync_code(void *p, int n)
+{
+    unsigned long a = (unsigned long)p & ~31UL, e = (unsigned long)p + n;
+    for (; a < e; a += 32) ocb_line((void *)a);
+}
 extern void btu_trap(void);
 extern void btu_event(void);
 static unsigned long ctx[9], table[257], stack[16], locals[8];
 static unsigned char code[16];
+static void btu_go(void *c) { sync_code(code, sizeof code); sync_code(table, sizeof table); btu_run(c); }
 static unsigned long fake[1200];
 static long vals[24] = {0, 1, -1, 2, -2, 3, 7, 31, 32, 33, 255, 256, 65535, 65536, 100000, -100000, 0x7FFFFFFF, 0x80000000, 0x12345678, 0x9ABCDEF0, 40, 64, 39, 2560};
 
@@ -24,7 +32,7 @@ static int run1(int op, long a, long b, int nargs, long *res)
     ctx[0] = (unsigned long)code; ctx[1] = (unsigned long)locals; ctx[2] = (unsigned long)&stack[nargs];
     ctx[3] = (unsigned long)&table[1]; ctx[4] = 0; ctx[5] = ctx[6] = ctx[7] = 0; ctx[8] = 2;
     W(BTU + 0x18) = 200000UL;
-    btu_run(ctx);
+    btu_go(ctx);
     if (ctx[8] == 1) return 2;                                    /* event */
     if (ctx[8] != 0 || ctx[6] != (unsigned long)code + 1 || ctx[7] != (unsigned long)&stack[1]) return 1;
     *res = (long)stack[0];
@@ -53,7 +61,7 @@ static int runc(long *st, int nst, int *nleft)
     ctx[0] = (unsigned long)code; ctx[1] = (unsigned long)locals; ctx[2] = (unsigned long)&stack[nst];
     ctx[3] = (unsigned long)&table[1]; ctx[4] = 0; ctx[5] = ctx[6] = ctx[7] = 0; ctx[8] = 2;
     W(BTU + 0x18) = 200000UL;
-    btu_run(ctx);
+    btu_go(ctx);
     if (ctx[8] != 0) return -1;
     *nleft = (int)((ctx[7] - (unsigned long)stack) / 4);
     return (int)(ctx[6] - (unsigned long)code);
@@ -215,7 +223,7 @@ static void fuzz2(void)
             ctx[0] = (unsigned long)code; ctx[1] = (unsigned long)stack; ctx[2] = (unsigned long)&stack[1];
             ctx[3] = (unsigned long)&table[1]; ctx[4] = 0; ctx[5] = ctx[6] = ctx[7] = 0; ctx[8] = 2;
             W(BTU + 0x18) = 200000UL;
-            btu_run(ctx);
+            btu_go(ctx);
             printf("ifne contiguous v=%ld: kind %lu pc +%ld sp %ld (want %s)\n", z[0], ctx[8], (long)(ctx[6] - (unsigned long)code), (long)((ctx[7] - (unsigned long)stack) / 4), z[0] ? "+5 sp 0" : "+3 sp 0");
         }
     }
@@ -362,3 +370,11 @@ __asm__ void btu_event(void)
     "        nop"
 }
 
+
+__asm__ void ocb_line(void *p)
+{
+    "        ocbwb @r4"
+    "        icbi @r4"
+    "        rts"
+    "        nop"
+}

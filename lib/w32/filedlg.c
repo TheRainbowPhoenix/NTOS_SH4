@@ -80,39 +80,13 @@ static int fd_match(const char *name)
     }
     return 0;
 }
-static void fd_load(void)
+/* The listing is read a few entries per timer tick (the host drive answers one entry per round trip and is slow): the list shows
+ * "Loading..." until the first entries are in, the dialog keeps answering, and the sort happens when the last entry is in. */
+static int loading, ld_drive, ld_first, ld_more;
+static struct fdblk ld_b;
+static void fd_sort(void)
 {
-    struct fdblk b;
-    char pat[100];
-    int r, i, j, first;
-    nent = 0;
-    if (!cwd[0]) {                                   /* My Computer: the drives that answer */
-        int c;
-        for (c = 'C'; c <= 'Z'; c++) {
-            sprintf(pat, "%c:\\*.*", c);
-            if (findfirst(pat, &b, 0x10) == 0) { sprintf(names[nent], "%c:", c); isdir[nent] = 1; nent++; }
-        }
-        top = 0; sel = 0;
-        return;
-    }
-    strcpy(names[0], ".."); isdir[0] = 1; nent = 1;
-    first = nent;
-    strcpy(pat, cwd);
-    if (pat[strlen(pat) - 1] != '\\') strcat(pat, "\\");
-    strcat(pat, "*.*");
-    r = findfirst(pat, &b, 0x10);
-    while (r == 0 && nent < FD_MAX) {
-        if (strcmp(b.ff_name, ".") && strcmp(b.ff_name, "..")) {
-            int d = (b.ff_attrib & 0x10) != 0;
-            if (d || fd_match(b.ff_name)) {
-                strncpy(names[nent], b.ff_name, 13);
-                names[nent][13] = 0;
-                isdir[nent] = (char)d;
-                nent++;
-            }
-        }
-        r = findnext(&b);
-    }
+    int i, j, first = ld_first;
     for (i = first + 1; i < nent; i++) {        /* directories first, then by name */
         char t[14];
         char td = isdir[i];
@@ -126,8 +100,54 @@ static void fd_load(void)
         strcpy(names[j + 1], t);
         isdir[j + 1] = td;
     }
-    top = 0;
-    sel = 0;
+}
+static void fd_step(void)
+{
+    int n = 0;
+    char pat[8];
+    if (!loading) return;
+    if (!cwd[0]) {                                   /* My Computer: the drives that answer */
+        while (ld_drive <= 'Z' && n < 2) {
+            sprintf(pat, "%c:\\*.*", ld_drive);
+            if (findfirst(pat, &ld_b, 0x10) == 0) { sprintf(names[nent], "%c:", ld_drive); isdir[nent] = 1; nent++; }
+            ld_drive++; n++;
+        }
+        if (ld_drive > 'Z') loading = 0;
+    } else {
+        while (ld_more && nent < FD_MAX && n < 10) {
+            if (strcmp(ld_b.ff_name, ".") && strcmp(ld_b.ff_name, "..")) {
+                int d = (ld_b.ff_attrib & 0x10) != 0;
+                if (d || fd_match(ld_b.ff_name)) {
+                    strncpy(names[nent], ld_b.ff_name, 13);
+                    names[nent][13] = 0;
+                    isdir[nent] = (char)d;
+                    nent++;
+                }
+            }
+            ld_more = findnext(&ld_b) == 0;
+            n++;
+        }
+        if (!ld_more || nent >= FD_MAX) { loading = 0; fd_sort(); }
+    }
+    if (!loading) KillTimer(dlg, 1);
+    InvalidateRect(lst, 0, FALSE);
+}
+static void fd_load(void)
+{
+    char pat[100];
+    nent = 0; top = 0; sel = 0;
+    ld_first = 1;
+    loading = 1;
+    if (!cwd[0]) {
+        ld_drive = 'C'; ld_first = 0;
+    } else {
+        strcpy(names[0], ".."); isdir[0] = 1; nent = 1;
+        strcpy(pat, cwd);
+        if (pat[strlen(pat) - 1] != '\\') strcat(pat, "\\");
+        strcat(pat, "*.*");
+        ld_more = findfirst(pat, &ld_b, 0x10) == 0;
+    }
+    SetTimer(dlg, 1, 20, 0);
 }
 static void fd_show_dir(void)
 {
@@ -183,6 +203,7 @@ static void fd_activate(int i)
     int n;
     if (i < 0 || i >= nent) return;
     if (!isdir[i]) { fd_finish(names[i]); return; }
+    if (loading && i > 0) return;                  /* the list is not sorted yet */
     if (!cwd[0]) { strcpy(cwd, names[i]); strcat(cwd, "\\"); }      /* a drive */
     else if (!strcmp(names[i], "..")) {
         int len = (int)strlen(cwd), root = cwd[1] == ':' ? 2 : 0;
@@ -224,6 +245,10 @@ static LRESULT list_proc(HWND h, UINT msg, WPARAM w, LPARAM l)
             strcpy(t, names[k]);
             CALL6(W32_DrawBits, dc, 3, row.top + (lh - 16) / 2, 16, 16, icon_of(names[k], isdir[k]));
             TextOut(dc, 23, row.top + (lh - 14) / 2 + 1, t, (int)strlen(t));
+        }
+        if (loading) {
+            SetTextColor(dc, GetSysColor(COLOR_GRAYTEXT));
+            TextOut(dc, 23, 1 + (nent > 0 ? nent : 0) * lh + (lh - 14) / 2 + 1, "Loading...", 10);
         }
         FrameRect(dc, &r, w32_sys_brush(COLOR_WINDOWFRAME));
         EndPaint(h, &ps);
@@ -269,7 +294,12 @@ static LRESULT dlg_proc(HWND h, UINT msg, WPARAM w, LPARAM l)
         case ID_DOWN: fd_page(1); return 0;
         }
         return 0;
+    case WM_TIMER:
+        fd_step();
+        return 0;
     case WM_CLOSE:
+        loading = 0;
+        KillTimer(h, 1);
         DestroyWindow(h);
         return 0;
     }
