@@ -117,7 +117,7 @@ int main(void)
         }
     /* refused before anything reaches the host */
     failAt = 0;
-    static const char *refused[] = { "x.d01", "X.HH3", "a.htm", "a.cji", "NEPTUNE.IMG", "..", "a\\b", "c:d", "a*", "" };
+    static const char *refused[] = { "x.d01", "X.HH3", "a.htm", "a.cji", "NEPTUNE.IMG", ".hidden", ".", "..", "a\\b", "c:d", "a*", "" };
     for (unsigned i = 0; i < sizeof(refused) / sizeof(refused[0]); i++) {
         fresh(&v);
         CHECK(!NT_SUCCESS(run(&v, HOSTOP_DELETE, refused[i], 0, 0)));

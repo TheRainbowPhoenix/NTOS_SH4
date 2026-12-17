@@ -198,7 +198,7 @@ NTSTATUS HostFsExecute(HOST_VOLUME *v, HOSTFS_REQUEST *r)
     if (mutates) {
         const char *relative = r->Path;
         while (*relative == '\\') relative++;
-        if (!*relative || protected_name(relative)) return STATUS_ACCESS_DENIED;
+        if (!*relative || (v->flat && *relative == '.') || protected_name(relative)) return STATUS_ACCESS_DENIED;
     }
     switch (r->Op) {
     case HOSTOP_STAT:

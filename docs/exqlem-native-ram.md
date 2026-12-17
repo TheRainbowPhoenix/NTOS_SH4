@@ -27,3 +27,18 @@ the pinned exword-yamero-win.zip fixture. It does not claim that a ROM is
 bootable, that a stock D01 has executed, or that the synthetic arena is safe
 on hardware. The CI-built emulator is a source-derived variant, not the
 unmodified uploaded binary. The regional package format is unchanged.
+
+## neptune-exword integration branch
+
+The public repository builds standalone local replay inputs. The strict RAM
+emulator must come from an appropriate ExQlem build; the private ExQlem
+repository runs its own source-built CI. The uploaded December 14 binary
+still maps 16 MiB even with -m 8M, so the 8 MiB test must reject it.
+
+Selected legacy changes: exact cached-ROM fallback, reject nonempty upper
+P1 memory, flat dot-file write guard, and the original read-only ROM MMU
+model with host regression test. The previous branch established a 1 MiB
+A8500 arena at 0x8c700000..0x8c800000 only. This branch refuses the existing
+unsafe 3 MiB stock A8500 configuration rather than claiming the synthetic
+arena is safe in the stock firmware. Do not ship it as a working A8500
+installer. No old kernel, shell or PE runtime is merged over Neptune.

@@ -33,14 +33,20 @@ static UCHAR bounce[HOSTFS_BOUNCE_CAP] __attribute__((aligned(4)));
 static char name[EXWORD_NAME_CAP] __attribute__((aligned(4)));
 
 /* the ROM through P2, so a stale cache line cannot answer */
-static int matches(const PROFILE *p)
+static int matches_at(const PROFILE *p, ULONG alias)
 {
     for (int i = 0; i < 3; i++) {
-        const volatile UCHAR *rom = (const volatile UCHAR *)(p->checks[i].address | 0x20000000u);
+        const volatile UCHAR *rom = (const volatile UCHAR *)(p->checks[i].address | alias);
         for (int k = 0; k < 16; k++)
             if (rom[k] != p->checks[i].bytes[k]) return 0;
     }
     return 1;
+}
+/* Ported from feat/cmd-cli-exword: try the same full fingerprint through
+ * the cached ROM view only when the uncached view fails. */
+static int matches(const PROFILE *p)
+{
+    return matches_at(p, 0x20000000u) || matches_at(p, 0);
 }
 static void purge(ULONG start, ULONG end)
 {
@@ -66,6 +72,13 @@ static int upper_memory_is_real(ULONG start, ULONG end)
         *hi = oldHi;
         *lo = oldLo;
         __asm__ volatile("synco" : : : "memory");
+    }
+    /* The old EX-word port also refused a nonempty upper arena. Never
+     * clear it merely because a ROM matched: that could destroy host data. */
+    if (good) {
+        purge(start, end);
+        for (ULONG p = start; p < end; p += 4)
+            if (*(volatile ULONG *)(p | 0x20000000u)) { good = 0; break; }
     }
     __asm__ volatile("ldc %0,sr" : : "r"(sr));
     return good;
@@ -160,7 +173,11 @@ void d01_main(void)
     if (!p) { refuse("this ROM is not a known XD-A8500 or XD-D6600"); return; }
     int upper = p->board == BOARD_EXWORD_D6600;
     say(1, upper ? "1 ROM: XD-D6600" : "1 ROM: XD-A8500");
-    if (upper && !upper_memory_is_real(p->start, p->end)) { refuse("upper memory mirrors lower memory"); return; }
+    /* Legacy A8500 ROM profile established only the final 1 MiB below
+     * 0x8c800000. Do not silently use the unverified 3 MiB span. This
+     * branch is experimental until a larger firmware-owned arena is proven. */
+    if (!upper && p->end > 0x8c800000u) { refuse("A8500 arena exceeds 8 MiB; use test harness"); return; }
+    if (upper && !upper_memory_is_real(p->start, p->end)) { refuse("upper RAM aliases low RAM or is not clear"); return; }
     const UCHAR *from = upper ? stage1_d6600 : stage1_a8500;
     const UCHAR *to = upper ? stage1_d6600_end : stage1_a8500_end;
     say(2, "2 memory checked");
