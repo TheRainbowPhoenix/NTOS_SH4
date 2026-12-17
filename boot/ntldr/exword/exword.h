@@ -14,6 +14,7 @@ typedef struct {
     /* a progress line on the panel, drawn by the .d01 (firmware mapping only);
      * may be 0 */
     void (*Say)(int row, const char *text);
+    ULONG StageBase;            /* 0: legacy stage1 at ArenaStart; otherwise explicit */
 } EXWORD_ARGS;
 #define EXWORD_NAME_CAP 512     /* findfirst may write this much */
 

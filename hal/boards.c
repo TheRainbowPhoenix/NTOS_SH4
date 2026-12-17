@@ -1,7 +1,7 @@
 /* The only place that knows one machine from another by name. A new model is
  * a new row here, plus a Boards= tag in config/SYSTEM.
  *
- * All of them have 16 MiB of RAM at 0x8C000000-0x8CFFFFFF; the low end holds
+ * EX-word XD-A8500 has 8 MiB; D6600 and CP400 have 16 MiB. The low end holds
  * boot markers and the filesystem area at 0x8E000000 is never touched.
  * OsBase/OsTop is only what a BARE boot may use. Under a running system
  * (hh3, d01) the loader passes the region that system can spare instead. */
@@ -17,11 +17,7 @@ static const HAL_BOARD boards[] = {
       0x8C000000, 16 << 20, 0x8C800000, 0x8CF00000,
       LCD_CP400, KEYS_CP400, 1, 0xA4490000, 14750000, 0, 0xA413FEC0 },
     { BOARD_EXWORD_A8500, "EX-word XD-A8500", "exword,a8500", 528, 320,
-#if defined(EXQ_TEST_RAM_MIB) && EXQ_TEST_RAM_MIB == 8
-      0x8C000000, 8 << 20, 0x8C200000, 0x8C700000,
-#else
-      0x8C000000, 16 << 20, 0x8C200000, 0x8CF00000,
-#endif
+      0x8C000000, 8 << 20, 0x8C200000, 0x8C800000,
       LCD_EXWORD, KEYS_EXWORD, 1, 0xA4490000, 14750000, 0, 0xA413FEC0 },
     { BOARD_EXWORD_D6600, "EX-word XD-D6600", "exword,d6600", 528, 320,
       0x8C000000, 16 << 20, 0x8C200000, 0x8CF00000,

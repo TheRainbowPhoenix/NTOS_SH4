@@ -20,9 +20,9 @@ CFLAGS  += -DNEPTUNE_DIAG
 endif
 # Test-only arenas; never use these layouts with stock firmware.
 ifeq ($(EXQ_PROFILE_RAM),8)
-CFLAGS += -DEXQ_TEST_MAILBOX=0xAC7F0000u -DEXQ_ARENA_START=0x8C400000u -DEXQ_ARENA_END=0x8C700000u -DEXQ_TEST_BOARD=BOARD_EXWORD_A8500 -DEXQ_TEST_RAM_MIB=8
+CFLAGS += -DEXQ_TEST_MAILBOX=0xAC7F0000u -DEXQ_ARENA_START=0x8C300000u -DEXQ_ARENA_END=0x8C600000u -DEXQ_STAGE_BASE=0x8C700000u -DEXQ_TEST_BOARD=BOARD_EXWORD_A8500 -DEXQ_TEST_RAM_MIB=8
 EXQ_PROFILE_LOAD = 0x8C100000
-EXQ_PROFILE_LIMIT = 0x8C400000
+EXQ_PROFILE_LIMIT = 0x8C300000
 else ifeq ($(EXQ_PROFILE_RAM),16)
 CFLAGS += -DEXQ_TEST_MAILBOX=0xACFF0000u -DEXQ_ARENA_START=0x8C800000u -DEXQ_ARENA_END=0x8CB00000u -DEXQ_TEST_BOARD=BOARD_EXWORD_D6600 -DEXQ_TEST_RAM_MIB=16
 EXQ_PROFILE_LOAD = 0x8CB00000
@@ -346,6 +346,8 @@ test: tests/hostfs_test.c host/gate.c sdk/include/hostfs.h
 	$(B)/pe_stream_test
 	c++ -std=c++14 -Wall -Wextra -Werror tests/exword_rom_mmu_test.cpp -o $(B)/exword_rom_mmu_test
 	$(B)/exword_rom_mmu_test
+	cc -std=c99 -Wall -Wextra -Werror -idirafter sdk/include -o $(B)/exword_arena_test tests/exword_arena_test.c
+	$(B)/exword_arena_test
 	cc -Wall -Wextra -Werror -Wno-unused-function -fsanitize=address,undefined -g -o $(B)/net_test tests/net_test.c
 	$(B)/net_test
 	python3 tools/mkfugue.py -o $(B)/fugue.img "a.txt=tests/data/a.txt" "Long File Name.txt=tests/data/a.txt" "Neptune/readme.txt=tests/data/a.txt" "big.bin=tests/data/big.bin" >/dev/null

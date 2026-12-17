@@ -42,3 +42,17 @@ A8500 arena at 0x8c700000..0x8c800000 only. This branch refuses the existing
 unsafe 3 MiB stock A8500 configuration rather than claiming the synthetic
 arena is safe in the stock firmware. Do not ship it as a working A8500
 installer. No old kernel, shell or PE runtime is merged over Neptune.
+
+## Physical D01 arena correction
+
+The A8500 D01 no longer carries an impossible 0x8c700000..0x8ca00000 OS
+span. ROM32A detection selects the 8 MiB profile. Stage1 retains its legacy
+0x8c700000 slot; the OS tries 0x8c300000..0x8c600000 (3 MiB), then either
+2 MiB subspan. A strict 8 MiB stock ROM snapshot at the Library screen had
+that 3 MiB clear, but live data in the following 6 MiB bank. All candidates
+are checked for current UTLB mappings and nonzero data before use; these
+checks are not a firmware heap reservation and do not prove future host
+allocation safety. If neither candidate fits, the D01 refuses rather than
+writing into live memory or crossing 8 MiB. D6600 retains its 16 MiB
+profile and checked upper 3 MiB. On exit restore the originally clear spans.
+The synthetic 8 MiB profile now uses the same 3 MiB OS span as the D01.

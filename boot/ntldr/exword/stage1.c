@@ -1,11 +1,12 @@
 /* EX-word stage1. The firmware stays resident and keeps owning storage:
- *   - Neptune lives entirely in the arena the .d01 checked (1 MiB, or 3 MiB on the A8500 and D6600);
+ *   - Neptune lives in the checked OS arena; A8500 stage1 is in its legacy separate slot;
  *   - the firmware's MMU entries are saved, replaced by Neptune's, and put
  *     back around every file call and on exit (host/world.c);
  *   - drive H: is the add-in's own folder, flat: no subfolders. */
 #include "../ntldr.h"
 #include "../../../host/stage.h"
 #include "exword.h"
+#include "arena.h"
 
 /* tests/loader/ rebuilds this file against a fake firmware for QEMU */
 #ifndef LOADER_HW
@@ -134,7 +135,12 @@ const char *stage1_main(const EXWORD_ARGS *a)
 {
     HalBoard = HalQueryBoard(a->Board);
     found = a->Name;
-    UCHAR *image = (UCHAR *)(a->ArenaStart + 0xC000);
+    /* The A8500 stage lives outside the OS arena, so it need not consume
+     * 48 KiB of it. Legacy harnesses and D6600 keep stage1 at the base. */
+    ULONG reserve = !a->StageBase || a->StageBase == a->ArenaStart ? EXWORD_STAGE_BYTES : 0;
+    if (a->ArenaStart >= a->ArenaEnd || a->ArenaEnd - a->ArenaStart <= reserve)
+        return "invalid EX-word OS arena";
+    UCHAR *image = (UCHAR *)(a->ArenaStart + reserve);
     static char folder[HOSTFS_PATH_CAP];
     char line[96];
     int size = 0;

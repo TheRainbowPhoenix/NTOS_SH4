@@ -36,3 +36,9 @@ exact open fails, including TCPACK.IMG. TC and CC's shared native runtime
 retries H: for both missing-file and missing-directory statuses; real load
 errors are preserved. Copy the complete matching JP/CN package, including
 TCPACK.IMG: executable fallback alone cannot supply headers and runtime objects.
+
+The adaptive D01 uses ROM fingerprints to select physical SDRAM limits:
+8 MiB for A8500 and 16 MiB for D6600. The boot screen shows the chosen OS
+arena; 2 MiB fallback can boot with less working RAM than the full 3 MiB.
+The stock-firmware A8500 candidate is experimental until confirmed on
+hardware; no larger span is assumed merely from the physical capacity.

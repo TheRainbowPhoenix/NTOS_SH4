@@ -40,7 +40,10 @@ def main():
     os.environ["EXQ_TEST_MAILBOX"] = hex(mailbox)
     from exq import ExQ
     report = {"ram_mib": a.ram, "model": "XD-A8500" if a.ram == 8 else "XD-D6600",
-              "host_bridge": "synthetic", "arena_bytes": 3 << 20, "guest_results": {}}
+              "host_bridge": "synthetic", "arena_bytes": 3 << 20,
+              "arena_start": "0x8c300000" if a.ram == 8 else "0x8c800000",
+              "arena_end_exclusive": "0x8c600000" if a.ram == 8 else "0x8cb00000",
+              "guest_results": {}}
     q = None
     try:
         report["image_bytes"] = verify_image(a.image)

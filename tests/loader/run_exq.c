@@ -1,5 +1,5 @@
 /* ExQlem (the EX-word QEMU machine): boot/ntldr/exword/stage1.c as it ships (real SH7305 hardware path: LCD, touch,
- * keys, timers) over a fake firmware file system that holds NEPTUNE.IMG, given the 3 MiB A8500 arena.
+ * keys, timers) over a fake firmware file system that holds NEPTUNE.IMG, given an explicit OS arena.
  * Run:  qemu-system-sh4eb -machine exword -kernel build/exq.elf   (linked at 0x8CB00000, outside the arena) */
 #include "fakefs.h"
 #include "../../boot/ntldr/exword/exword.h"
@@ -93,7 +93,10 @@ void stage_main(void)
 #ifndef EXQ_TEST_BOARD
 #define EXQ_TEST_BOARD BOARD_EXWORD_A8500
 #endif
-    EXWORD_ARGS a = { EXQ_TEST_BOARD, EXQ_ARENA_START, EXQ_ARENA_END, path, bounce, name, say };
+#ifndef EXQ_STAGE_BASE
+#define EXQ_STAGE_BASE 0
+#endif
+    EXWORD_ARGS a = { EXQ_TEST_BOARD, EXQ_ARENA_START, EXQ_ARENA_END, path, bounce, name, say, EXQ_STAGE_BASE };
     stage1_main(&a);
     for (;;) __asm__ volatile("sleep");
 }
