@@ -1,0 +1,24 @@
+name: Fetch stock replay fixture
+on:
+  push:
+    branches: [neptune-exword]
+    paths: ['.github/workflows/local-stock-replay.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch user-specified public fixture, unchanged
+        run: |
+          curl -fL --retry 3 https://github.com/TheRainbowPhoenix/EXeXS_test/releases/download/Test/exword-yamero-win.zip -o stock.zip
+          echo '0fc3290f29e9c6506d01ca6cc3f6eb813aedb8fee2762b2d4c179c92b7411fd1  stock.zip' | sha256sum -c -
+          unzip -Z1 stock.zip | grep -Ei 'ROM32A|admini.inf|\.dll$|\.so(\.[0-9]+)*$' || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Stock-replay-input
+          path: stock.zip
+          retention-days: 1
+          compression-level: 0
