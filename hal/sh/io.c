@@ -212,7 +212,10 @@ void HalVideoPresentRect(const USHORT *fb, int x0, int y0, int x1, int y1)
 
 /* ---- KEYSC: 96-bit key image ---- */
 #define KEYSC 0xA44B0000u
-#define EXQ_KEYS 0xACFF0000u            /* test key image for the EX-word QEMU machine, see HalKeyScan */
+#ifndef EXQ_TEST_MAILBOX
+#define EXQ_TEST_MAILBOX 0xACFF0000u
+#endif
+#define EXQ_KEYS EXQ_TEST_MAILBOX            /* test key image for the EX-word QEMU machine, see HalKeyScan */
 void HalKeyScan(USHORT words[6])
 {
     int sh7305 = HalBoard->Keys == KEYS_CP400 || HalBoard->Keys == KEYS_EXWORD;
