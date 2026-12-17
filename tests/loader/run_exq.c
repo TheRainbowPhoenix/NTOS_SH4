@@ -40,8 +40,29 @@ static char path[160], name[EXWORD_NAME_CAP];
 static UCHAR bounce[1024];
 static void say(int row, const char *text) { (void)row; (void)text; }
 
+#ifdef EXQ_TEST_MAILBOX
+#define PROBE_SOURCE(leaf) \
+    "#include <stdio.h>\n" \
+    "int main(void) {\n" \
+    "  volatile int a=19, b=23;\n" \
+    "  FILE *f=fopen(\"H:\\\\" leaf "\", \"w\");\n" \
+    "  if (!f) return 7;\n" \
+    "  if (fprintf(f,\"EXQ_RESULT=%d\\n\",a+b)<0) { fclose(f); return 8; }\n" \
+    "  if (fclose(f)) return 9;\n" \
+    "  return a+b!=42;\n" \
+    "}\n"
+static const char probe1[] = PROBE_SOURCE("P1.TXT");
+static const char probe2[] = PROBE_SOURCE("P2.TXT");
+#endif
+
 void stage_main(void)
 {
+#ifdef EXQ_TEST_MAILBOX
+    volatile UCHAR *mail = (volatile UCHAR *)EXQ_TEST_MAILBOX;
+    for (unsigned i = 0; i < 0x1000; i++) mail[i] = 0;
+    FakeAdd("\\\\drv0\\NEPTU\\_CONTENT\\PROBE.C", probe1, sizeof(probe1)-1);
+    FakeAdd("\\\\drv0\\NEPTU\\_CONTENT\\PROBE2.C", probe2, sizeof(probe2)-1);
+#endif
     FakeAdd("\\\\drv0\\NEPTU\\_CONTENT\\neptune.img", boot_image, (ULONG)(boot_image_end - boot_image));
 #ifndef EXQ_ARENA_START
 #define EXQ_ARENA_START 0x8C700000u     /* the A8500's arena: 0x8C700000-0x8C9FFFFF */
@@ -49,7 +70,10 @@ void stage_main(void)
 #ifndef EXQ_ARENA_END
 #define EXQ_ARENA_END 0x8CA00000u       /* the A8500's 3 MiB */
 #endif
-    EXWORD_ARGS a = { BOARD_EXWORD_A8500, EXQ_ARENA_START, EXQ_ARENA_END, path, bounce, name, say };
+#ifndef EXQ_TEST_BOARD
+#define EXQ_TEST_BOARD BOARD_EXWORD_A8500
+#endif
+    EXWORD_ARGS a = { EXQ_TEST_BOARD, EXQ_ARENA_START, EXQ_ARENA_END, path, bounce, name, say };
     stage1_main(&a);
     for (;;) __asm__ volatile("sleep");
 }

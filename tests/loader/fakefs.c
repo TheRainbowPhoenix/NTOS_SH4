@@ -76,6 +76,30 @@ int FakeRead(int fd, void *b, int n)
     fds[fd - 3].at += (ULONG)n;
     return n;
 }
+#ifdef EXQ_TEST_MAILBOX
+/* Publish actual guest-written evidence to a reserved uncached test page. */
+static void report_file(ULONG f)
+{
+    static const char *const names[] = {
+        "BOOT.TXT", "SH4CC.TXT", "SHLINK.TXT", "P1.TXT", "RUN1.TXT",
+        "CC.TXT", "P2.TXT", "TC.TXT", "MEM.TXT", "LOW.TXT"
+    };
+    const char *leaf = files[f].path;
+    for (const char *p = leaf; *p; p++) if (*p == '\\') leaf = p + 1;
+    for (unsigned i = 0; i < sizeof(names)/sizeof(names[0]); i++) {
+        if (rtl_stricmp(leaf, names[i])) continue;
+        volatile ULONG *slot = (volatile ULONG *)(EXQ_TEST_MAILBOX + 0x200u + i*0x100u);
+        volatile UCHAR *bytes = (volatile UCHAR *)(slot + 1);
+        ULONG size = files[f].size;
+        if (size > 252) size = 252;
+        *slot = 0;
+        for (ULONG j = 0; j < size; j++) bytes[j] = files[f].data[j];
+        __asm__ volatile("synco" ::: "memory");
+        *slot = size;
+    }
+}
+#endif
+
 int FakeWrite(int fd, const void *b, int n)
 {
     if (!valid(fd)) return -1;
@@ -83,6 +107,9 @@ int FakeWrite(int fd, const void *b, int n)
     if (files[f].data != files[f].own || at + (ULONG)n > CAPACITY) return -1;
     memcpy(files[f].own + at, b, (size_t)n);
     if (at + (ULONG)n > files[f].size) files[f].size = at + (ULONG)n;
+#ifdef EXQ_TEST_MAILBOX
+    report_file(f);
+#endif
     fds[fd - 3].at += (ULONG)n;
     return n;
 }

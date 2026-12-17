@@ -91,9 +91,12 @@ static void exword_poll(const USHORT *now)
 /* ExQlem has no key input: tools/exq.py queues characters here over the gdb stub (two magic words must match, so
  * stray firmware data is never taken for input) */
 typedef struct { unsigned magic1, magic2, head, tail; unsigned char buf[128]; } EXQ_CHARS;
+#ifndef EXQ_TEST_MAILBOX
+#define EXQ_TEST_MAILBOX 0xACFF0000u
+#endif
 static void exq_chars(void)
 {
-    volatile EXQ_CHARS *q = (volatile EXQ_CHARS *)0xACFF0100u;
+    volatile EXQ_CHARS *q = (volatile EXQ_CHARS *)(EXQ_TEST_MAILBOX + 0x100u);
     if (q->magic1 != 0x45585132u || q->magic2 != 0xC4A25EEDu) return;
     for (int n = 0; q->tail != q->head && n < 16; n++, q->tail++) IoPostInput(q->buf[q->tail & 127]);
 }

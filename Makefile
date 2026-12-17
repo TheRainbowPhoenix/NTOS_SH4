@@ -18,6 +18,16 @@ CFLAGS   = -mb -m4a-nofpu -ffreestanding -fno-builtin -O2 -fno-pic -fno-pie \
 ifeq ($(DIAG),1)
 CFLAGS  += -DNEPTUNE_DIAG
 endif
+# Test-only arenas; never use these layouts with stock firmware.
+ifeq ($(EXQ_PROFILE_RAM),8)
+CFLAGS += -DEXQ_TEST_MAILBOX=0xAC7F0000u -DEXQ_ARENA_START=0x8C400000u -DEXQ_ARENA_END=0x8C700000u -DEXQ_TEST_BOARD=BOARD_EXWORD_A8500 -DEXQ_TEST_RAM_MIB=8
+EXQ_PROFILE_LOAD = 0x8C100000
+EXQ_PROFILE_LIMIT = 0x8C400000
+else ifeq ($(EXQ_PROFILE_RAM),16)
+CFLAGS += -DEXQ_TEST_MAILBOX=0xACFF0000u -DEXQ_ARENA_START=0x8C800000u -DEXQ_ARENA_END=0x8CB00000u -DEXQ_TEST_BOARD=BOARD_EXWORD_D6600 -DEXQ_TEST_RAM_MIB=16
+EXQ_PROFILE_LOAD = 0x8CB00000
+EXQ_PROFILE_LIMIT = 0x8CF00000
+endif
 LINKPE   = $(LD) -EB --emit-relocs -z noexecstack --no-warn-rwx-segments -T config/linker.ld
 ULINKPE  = $(LD) -EB --emit-relocs -z noexecstack --no-warn-rwx-segments -z max-page-size=4096 -T config/user.ld
 PE       = $(PYTHON) tools/elf2ntx.py
@@ -299,6 +309,9 @@ $(B)/exq.elf: $(call obj,$(X)/stage1.c tests/loader/run_exq.c) $(TESTSTAGE) $(B)
 	$(LD) -EB -z noexecstack --no-warn-rwx-segments -T boot/ntldr/stage.ld --defsym LOAD=0x8CB00000 --defsym LIMIT=0x8D000000 -o $@ $(filter %.o,$^)
 $(B)/exqfull.elf: $(call obj,$(X)/stage1.c tests/loader/run_exqfull.c) $(TESTSTAGE) $(B)/sh/image.o boot/ntldr/stage.ld
 	$(LD) -EB -z noexecstack --no-warn-rwx-segments -T boot/ntldr/stage.ld --defsym LOAD=0x8C100000 --defsym LIMIT=0x8C700000 -o $@ $(filter %.o,$^)
+$(B)/exq-profile.elf: $(call obj,$(X)/stage1.c tests/loader/run_exq.c) $(TESTSTAGE) $(B)/sh/image_exword.o boot/ntldr/stage.ld
+	@test -n "$(EXQ_PROFILE_LOAD)" || { echo "EXQ_PROFILE_RAM must be 8 or 16"; exit 1; }
+	$(LD) -EB -z noexecstack --no-warn-rwx-segments -T boot/ntldr/stage.ld --defsym LOAD=$(EXQ_PROFILE_LOAD) --defsym LIMIT=$(EXQ_PROFILE_LIMIT) -o $@ $(filter %.o,$^)
 loader-tests: $(B)/test-hh3.bin $(B)/test-exword.bin
 $(B)/qemu.bin: $(B)/qemu.elf
 	$(OBJCOPY) -O binary $< $@

@@ -7,6 +7,8 @@ import json, os, socket, struct, subprocess, time, tempfile
 
 QEMU = os.environ.get("EXQ_QEMU", "/tmp/exq/bin/qemu-system-sh4eb")
 W, H = 528, 320
+KEY_MAILBOX = int(os.environ.get("EXQ_TEST_MAILBOX", "0xACFF0000"), 0)
+CHAR_MAILBOX = KEY_MAILBOX + 0x100
 
 class ExQ:
     def __init__(self, elf, extra=(), log=None):
@@ -71,7 +73,7 @@ class ExQ:
         a = words[0] | words[1] << 16; b = words[2] | words[3] << 16; c = words[4] | words[5] << 16
         img = struct.pack(">IIIIII", 0x45585131, 0xBA7A7ECE, a, b, c, a ^ b ^ c ^ 0x5A5A5A5A) if keys else bytes(24)
         # the SH is big-endian and the gdb stub writes bytes in guest order, so this is already the guest's layout
-        self.write_mem(0xACFF0000, img)
+        self.write_mem(KEY_MAILBOX, img)
     def press(self, *keys, hold=0.12, gap=0.12):
         self.matrix(list(keys)); time.sleep(hold); self.matrix([]); time.sleep(gap)
     def type(self, text, hold=0.12, gap=0.1):
@@ -91,15 +93,15 @@ class ExQ:
         """queue characters straight into the input queue (drivers/keypad.c exq_chars): any ASCII, quick"""
         data = text.encode("latin-1"); i = 0
         while i < len(data):
-            q = self.read_mem(0xACFF0100, 16); head, tail = struct.unpack(">II", q[8:16])
+            q = self.read_mem(CHAR_MAILBOX, 16); head, tail = struct.unpack(">II", q[8:16])
             if q[:8] != struct.pack(">II", 0x45585132, 0xC4A25EED): head = tail = 0
             free = 128 - (head - tail)
             n = min(chunk, free, len(data) - i)
             if n <= 0: time.sleep(0.2); continue
             first = min(n, 128 - (head & 127))
-            self.write_mem(0xACFF0110 + (head & 127), data[i:i + first])
-            if n > first: self.write_mem(0xACFF0110, data[i + first:i + n])
-            self.write_mem(0xACFF0100, struct.pack(">IIII", 0x45585132, 0xC4A25EED, head + n, tail) if q[:8] != struct.pack(">II", 0x45585132, 0xC4A25EED) else struct.pack(">II", 0x45585132, 0xC4A25EED) + struct.pack(">I", head + n))
+            self.write_mem((CHAR_MAILBOX + 16) + (head & 127), data[i:i + first])
+            if n > first: self.write_mem((CHAR_MAILBOX + 16), data[i + first:i + n])
+            self.write_mem(CHAR_MAILBOX, struct.pack(">IIII", 0x45585132, 0xC4A25EED, head + n, tail) if q[:8] != struct.pack(">II", 0x45585132, 0xC4A25EED) else struct.pack(">II", 0x45585132, 0xC4A25EED) + struct.pack(">I", head + n))
             i += n; time.sleep(0.15)
     def line(self, text, wait=0.5):
         self.send(text + "\n"); time.sleep(wait)
