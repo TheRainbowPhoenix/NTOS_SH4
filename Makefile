@@ -198,16 +198,18 @@ XTOOLS ?= 1
 XTC = $(B)/exword/tc
 $(XTC).stamp: $(B)/tc.stamp
 	rm -rf $(XTC) && mkdir -p $(XTC)/BIN $(XTC)/LIB $(XTC)/INCLUDE $(XTC)/EXAMPLES
-	for f in CC SH4CC SH4CPP SHLINK ASMSH TC NET ECHO; do cp $(TCDIR)/BIN/$$f.EXE $(XTC)/BIN/; done
+	for f in CC SH4CC SH4CPP SHLINK ASMSH TC NET ECHO RC OBJDUMP; do cp $(TCDIR)/BIN/$$f.EXE $(XTC)/BIN/; done
 	cp $(TCDIR)/INCLUDE/* $(XTC)/INCLUDE/ 2>/dev/null || true
 	for f in $(TCDIR)/LIB/*; do case `basename $$f` in user32*|gdi32*|ctl*|commctl*|menu*|res*|filedlg*|w32call*|crt_win*) ;; *) cp $$f $(XTC)/LIB/;; esac; done
 	cp $(TCDIR)/EXAMPLES/*.C $(TCDIR)/EXAMPLES/README.TXT $(XTC)/EXAMPLES/
 	rm -f $(XTC)/EXAMPLES/WINDOWS.C $(XTC)/EXAMPLES/MENU.C
 	cp -r $(TCDIR)/EXAMPLES/borland $(TCDIR)/EXAMPLES/CPP $(XTC)/EXAMPLES/ && rm -rf $(XTC)/EXAMPLES/borland/WHELLO $(XTC)/EXAMPLES/borland/WIN32   # the Win32 samples need the GUI libraries, which this tree leaves out
 	touch $@
-$(B)/exword/NEPTUNE.IMG: $(PEFILES) $(TESTEXES) $(B)/pe/testdll.dll $(APPEXES) config/SYSTEM config/readme.txt tools/mkimage.py $(if $(filter 1,$(XTOOLS)),$(XTC).stamp)
+$(B)/exword/TCPACK.IMG: $(XTC).stamp tools/pack_tc_storage.py
+	$(PYTHON) tools/pack_tc_storage.py $(XTC) $(B)/exword $(B)/exword/exq_storage.inc
+$(B)/exword/NEPTUNE.IMG: $(PEFILES) $(TESTEXES) $(B)/pe/testdll.dll $(APPEXES) config/SYSTEM config/readme.txt tools/mkimage.py $(if $(filter 1,$(XTOOLS)),$(B)/exword/TCPACK.IMG)
 	@mkdir -p $(@D)
-	$(PYTHON) tools/mkimage.py $@ $(XIMAGEMAP) $(if $(filter 1,$(XTOOLS)),--tree '\TC=$(XTC)')
+	$(PYTHON) tools/mkimage.py $@ $(XIMAGEMAP)
 	$(PYTHON) tools/check_drivers.py $@ config/SYSTEM exword,a8500 exword,d6600
 $(B)/sh/image_exword.o: boot/ntldr/image.S $(B)/exword/NEPTUNE.IMG
 	@mkdir -p $(@D)
@@ -305,11 +307,15 @@ $(B)/test-%.elf:
 $(B)/test-%.bin: $(B)/test-%.elf
 	$(OBJCOPY) -O binary $< $@
 # ExQlem: the same loader, real EX-word hardware, the image the A8500 gets
-$(B)/exq.elf: $(call obj,$(X)/stage1.c tests/loader/run_exq.c) $(TESTSTAGE) $(B)/sh/image_exword.o boot/ntldr/stage.ld
+# Link the synthetic external storage separately from NEPTUNE.IMG.
+$(B)/sh/exq_storage_runner.o: tests/loader/run_exq.c $(HEADERS) $(if $(filter 1,$(XTOOLS)),$(B)/exword/TCPACK.IMG)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(if $(filter 1,$(XTOOLS)),-DEXQ_STORAGE_PACK -I$(B)/exword -Wa,-I,$(B)/exword) -c $< -o $@
+$(B)/exq.elf: $(call obj,$(X)/stage1.c) $(B)/sh/exq_storage_runner.o $(TESTSTAGE) $(B)/sh/image_exword.o boot/ntldr/stage.ld
 	$(LD) -EB -z noexecstack --no-warn-rwx-segments -T boot/ntldr/stage.ld --defsym LOAD=0x8CB00000 --defsym LIMIT=0x8D000000 -o $@ $(filter %.o,$^)
 $(B)/exqfull.elf: $(call obj,$(X)/stage1.c tests/loader/run_exqfull.c) $(TESTSTAGE) $(B)/sh/image.o boot/ntldr/stage.ld
 	$(LD) -EB -z noexecstack --no-warn-rwx-segments -T boot/ntldr/stage.ld --defsym LOAD=0x8C100000 --defsym LIMIT=0x8C700000 -o $@ $(filter %.o,$^)
-$(B)/exq-profile.elf: $(call obj,$(X)/stage1.c tests/loader/run_exq.c) $(TESTSTAGE) $(B)/sh/image_exword.o boot/ntldr/stage.ld
+$(B)/exq-profile.elf: $(call obj,$(X)/stage1.c) $(B)/sh/exq_storage_runner.o $(TESTSTAGE) $(B)/sh/image_exword.o boot/ntldr/stage.ld
 	@test -n "$(EXQ_PROFILE_LOAD)" || { echo "EXQ_PROFILE_RAM must be 8 or 16"; exit 1; }
 	$(LD) -EB -z noexecstack --no-warn-rwx-segments -T boot/ntldr/stage.ld --defsym LOAD=$(EXQ_PROFILE_LOAD) --defsym LIMIT=$(EXQ_PROFILE_LIMIT) -o $@ $(filter %.o,$^)
 loader-tests: $(B)/test-hh3.bin $(B)/test-exword.bin

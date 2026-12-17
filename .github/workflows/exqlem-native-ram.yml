@@ -44,8 +44,8 @@ jobs:
       - name: Collect local replay tools
         run: |
           mkdir -p build/profile/replay
-          cp tools/exq.py tools/exq_profile_test.py build/profile/replay/
-          cp build/profile/exq-profile.elf build/profile/exword/NEPTUNE.IMG build/profile/replay/
+          cp tools/exq.py tools/exq_profile_test.py tools/pack_tc_storage.py build/profile/replay/
+          cp build/profile/exq-profile.elf build/profile/exword/NEPTUNE.IMG build/profile/exword/TCPACK.IMG build/profile/exword/*.EXE build/profile/replay/
       - uses: actions/upload-artifact@v4
         if: always()
         with:

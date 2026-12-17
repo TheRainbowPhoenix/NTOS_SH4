@@ -2,7 +2,7 @@ name: Neptune device builds
 
 on:
   push:
-    branches: [neptune]
+    branches: [neptune, neptune-exword]
   pull_request:
     branches: [neptune]
   workflow_dispatch:
@@ -52,6 +52,8 @@ jobs:
             folder="build/artifacts/exword-$region/NEPTU"
             test -s "$folder/neptune.d01"
             test -s "$folder/NEPTUNE.IMG"
+            test -s "$folder/TCPACK.IMG"
+            test -s "$folder/SH4CC.EXE"
             test -f "$folder/fileinfo.cji"
             test -s "$folder/diction.htm"
           done

@@ -9,7 +9,7 @@ import struct
 import time
 
 NAMES = ("BOOT", "SH4CC", "SHLINK", "P1", "RUN1", "CC", "P2", "TC", "MEM", "LOW")
-REQUIRED = ("CC", "SH4CC", "SH4CPP", "SHLINK", "ASMSH", "TC", "NET", "ECHO")
+from pack_tc_storage import verify as verify_storage
 
 
 def verify_image(path):
@@ -22,19 +22,8 @@ def verify_image(path):
         name = name.split(b"\0", 1)[0].decode("ascii").lower()
         assert size and off + size <= len(raw), name
         names[name] = raw[off:off+size]
-    for tool in REQUIRED:
-        key = "\\tc\\bin\\" + tool.lower() + ".exe"
-        data = names[key]
-        assert data[:2] == b"MZ", key
-        pe = struct.unpack_from("<I", data, 60)[0]
-        assert data[pe:pe+4] == b"PE\0\0"
-        assert struct.unpack_from("<H", data, pe+4)[0] == 0x1a8, key
-    assert "\\tc\\include\\stdio.h" in names
-    rsp = names["\\tc\\lib\\ntrt.rsp"].decode("ascii")
-    for line in rsp.splitlines():
-        if line.startswith("-l "):
-            name = line[3:].strip().strip('"').lower()
-            assert name in names, name
+    assert not any(name.startswith("\\tc\\") for name in names), "TC is resident"
+    verify_storage(path.parent)
     return len(raw)
 
 
@@ -100,8 +89,8 @@ def main():
         q.line(r"copy H:\PROBE.C C:\PROBE.C")
         q.line(r"copy H:\PROBE2.C C:\PROBE2.C")
         q.line("cd C:\\")
-        status(r"sh4cc -I \TC\INCLUDE PROBE.C -o PROBE.OBJ", "SH4CC")
-        status(r"shlink @\TC\LIB\NTRT.RSP -o PROBE.EXE PROBE.OBJ", "SHLINK")
+        status(r"H:\SH4CC.EXE -I \TC\INCLUDE PROBE.C -o PROBE.OBJ", "SH4CC")
+        status(r"H:\SHLINK.EXE @\TC\LIB\NTRT.RSP -o PROBE.EXE PROBE.OBJ", "SHLINK")
         status("PROBE.EXE", "RUN1")
         wait("P1", "EXQ_RESULT=42")
         status("cc -r PROBE2.C", "CC")

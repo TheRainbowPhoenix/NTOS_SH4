@@ -1,7 +1,11 @@
 #include "fakefs.h"
 #include <rtl.h>
 
-#define FILES 24
+#ifdef EXQ_TEST_MAILBOX
+#define FILES 40
+#else
+#define FILES 32
+#endif
 #define CAPACITY 2048
 static struct { char path[160]; const UCHAR *data; ULONG size; int used; UCHAR own[CAPACITY]; } files[FILES];
 static struct { int used, file; ULONG at; } fds[4];
@@ -35,6 +39,7 @@ static int slot(const char *path)
 void FakeAdd(const char *path, const void *data, ULONG size)
 {
     int f = slot(path);
+    if (f < 0) return;
     files[f].data = data;
     files[f].size = size;
 }

@@ -17,7 +17,7 @@ static int ends_with(const char *s, const char *suffix)
 /* The add-in, its installer metadata and the boot image are never writable. */
 static int protected_name(const char *path)
 {
-    static const char *suffix[] = { ".d01", ".htm", ".cji", ".hh3", "neptune.img" };
+    static const char *suffix[] = { ".d01", ".htm", ".cji", ".hh3", "neptune.img", "tcpack.img" };
     for (ULONG i = 0; i < sizeof(suffix) / sizeof(suffix[0]); i++)
         if (ends_with(path, suffix[i])) return 1;
     return 0;

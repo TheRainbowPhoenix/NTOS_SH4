@@ -7,6 +7,7 @@ from pathlib import Path
 
 from check_hh3 import check
 import package_exword
+import pack_tc_storage
 
 TESTS = (
     'mmtest mmrotest vmtest nativevm mmreuse mmstress obtest evtest pooltest '
@@ -16,7 +17,7 @@ ROOT_FILES = ('neptune.hh3', 'neptune.d01', 'ntos_sh.d01', 'NEPTUNE.IMG',
               'UPDADN2.BIN', 'qemu.bin')
 # The ClassPad loader reads the image into half of a 6 MiB region: the HH3 image must fit in 3 MiB (build/hh3/NEPTUNE.IMG).
 HH3_LIMIT = 3 << 20
-XFILES = ('NEPTUNE.IMG', *(name + '.exe' for name in TESTS))
+XFILES = ('NEPTUNE.IMG', *(name + '.exe' for name in TESTS), *pack_tc_storage.FILES)
 
 
 def require(condition, message):
@@ -92,6 +93,9 @@ def package(build, dist, artifacts):
     full, full_names = image(build / 'NEPTUNE.IMG')
     small, small_names = image(build / 'exword' / 'NEPTUNE.IMG')
     require(len(small) < len(full), 'EX-word image must be smaller than full image')
+    require(not any(name.startswith('\\tc\\') for name in small_names),
+            'EX-word compiler must be external, not in boot RAM')
+    pack_tc_storage.verify(build / 'exword')
     for name in TESTS:
         require('\\tests\\' + name + '.exe' in full_names,
                 f'full image missing {name}')

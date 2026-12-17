@@ -55,8 +55,26 @@ static const char probe1[] = PROBE_SOURCE("P1.TXT");
 static const char probe2[] = PROBE_SOURCE("P2.TXT");
 #endif
 
+#ifdef EXQ_STORAGE_PACK
+#define EXQ_FILE(i, leaf) \
+    __asm__(".section .rodata\n.balign 4\n.global exq_file_" #i ", exq_end_" #i "\n" \
+            "exq_file_" #i ":\n.incbin \"" leaf "\"\nexq_end_" #i ":\n.previous\n"); \
+    extern const UCHAR exq_file_##i[], exq_end_##i[];
+#include "exq_storage.inc"
+#undef EXQ_FILE
+static void add_storage(void)
+{
+#define EXQ_FILE(i, leaf) FakeAdd("\\\\drv0\\NEPTU\\_CONTENT\\" leaf, exq_file_##i, (ULONG)(exq_end_##i - exq_file_##i));
+#include "exq_storage.inc"
+#undef EXQ_FILE
+}
+#endif
+
 void stage_main(void)
 {
+#ifdef EXQ_STORAGE_PACK
+    add_storage();
+#endif
 #ifdef EXQ_TEST_MAILBOX
     volatile UCHAR *mail = (volatile UCHAR *)EXQ_TEST_MAILBOX;
     for (unsigned i = 0; i < 0x1000; i++) mail[i] = 0;
