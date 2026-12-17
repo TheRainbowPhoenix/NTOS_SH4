@@ -5,11 +5,29 @@ static void file_delete(void *body);
 const OBJECT_TYPE IoDeviceType = { "Device", 0 };
 const OBJECT_TYPE IoFileType = { "File", file_delete };
 static const void *bootImage;
-static ULONG bootImageSize;
+static ULONG bootImageSize, reclaimImage;
 static const HOST_BRIDGE *hostBridge;
 const HOST_BRIDGE *IoGetHostBridge(void) { return hostBridge; }
 
 void IoGetBootImage(const void **base, ULONG *size) { *base = bootImage; *size = bootImageSize; }
+
+int IoReleaseBootImage(void)
+{
+#ifndef NEPTUNE_SIM
+    if (!reclaimImage || !bootImage || !hostBridge || hostBridge->Kind != HOST_EXWORD) return 0;
+    ULONG_PTR base = (ULONG_PTR)bootImage;
+    if ((base & (PAGE_SIZE-1)) || !bootImageSize || base + bootImageSize < base) return 0;
+    /* All boot modules are relocated elsewhere and SYSTEM was copied
+     * before phase1. Ramfs nodes now refer to immutable file offsets. */
+    if (!MmAddMemoryRange(base, PAGE_ALIGN_UP(base + bootImageSize))) return 0;
+    bootImage = 0;
+    bootImageSize = reclaimImage = 0;
+    LdrForgetBootImage();
+    return 1;
+#else
+    return 0;
+#endif
+}
 
 NTSTATUS IoCompleteRequest(PIRP irp, NTSTATUS status, ULONG_PTR information)
 {
@@ -77,6 +95,7 @@ void IoInitSystem(const LOADER_PARAMETER_BLOCK *b)
 {
     bootImage = (const void *)b->ImageBase;
     bootImageSize = b->ImageSize;
+    reclaimImage = b->ReclaimImage;
     hostBridge = b->Host;
 }
 

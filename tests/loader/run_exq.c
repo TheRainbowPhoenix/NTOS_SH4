@@ -97,6 +97,11 @@ void stage_main(void)
 #define EXQ_STAGE_BASE 0
 #endif
     EXWORD_ARGS a = { EXQ_TEST_BOARD, EXQ_ARENA_START, EXQ_ARENA_END, path, bounce, name, say, EXQ_STAGE_BASE };
+#ifdef EXQ_FALLBACK_TEST
+    a.ArenaEnd = 0x8c500000u;
+    a.ExtraBase = 0x8c730000u;
+    a.ExtraTop = 0x8c7f0000u;
+#endif
     stage1_main(&a);
     for (;;) __asm__ volatile("sleep");
 }

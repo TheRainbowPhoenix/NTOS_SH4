@@ -32,6 +32,7 @@ def main():
     for arg in ("qemu", "elf", "image", "out"):
         p.add_argument("--"+arg, type=Path, required=True)
     p.add_argument("--ram", type=int, choices=(8, 16), required=True)
+    p.add_argument("--fallback", action="store_true", help="2 MiB A8500 primary + separate checked legacy span")
     a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     out = a.out.resolve()
@@ -40,9 +41,10 @@ def main():
     os.environ["EXQ_TEST_MAILBOX"] = hex(mailbox)
     from exq import ExQ
     report = {"ram_mib": a.ram, "model": "XD-A8500" if a.ram == 8 else "XD-D6600",
-              "host_bridge": "synthetic", "arena_bytes": 3 << 20,
+              "host_bridge": "synthetic", "arena_bytes": (2 if a.fallback else 3) << 20,
+              "extra_bytes": 0xc0000 if a.fallback else 0,
               "arena_start": "0x8c300000" if a.ram == 8 else "0x8c800000",
-              "arena_end_exclusive": "0x8c600000" if a.ram == 8 else "0x8cb00000",
+              "arena_end_exclusive": "0x8c500000" if a.fallback else "0x8c600000" if a.ram == 8 else "0x8cb00000",
               "guest_results": {}}
     q = None
     try:
@@ -88,7 +90,10 @@ def main():
         q.line(r"echo READY > H:\BOOT.TXT")
         wait("BOOT", "READY")
         q.line(r"mem > H:\MEM.TXT")
-        wait("MEM")
+        mem = wait("MEM")
+        if a.fallback:
+            managed = int(re.search(r"(\d+) KiB managed memory", mem).group(1))
+            if managed < 2000: raise RuntimeError(f"fallback extra/reclaimed RAM not available: {mem}")
         q.line(r"copy H:\PROBE.C C:\PROBE.C")
         q.line(r"copy H:\PROBE2.C C:\PROBE2.C")
         q.line("cd C:\\")

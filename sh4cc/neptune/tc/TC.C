@@ -1244,7 +1244,9 @@ static void read_diagnostics(char *file, char *tool)
                 sprintf(why, "%s not found: check H: and C:\\TC\\BIN (%08X)", tool, sys_spawn_status);
             else
                 sprintf(why, "%s start failed: %08X, %d KiB free", tool, sys_spawn_status, sys_free_kib());
-        } else if (tool_status)
+        } else if (tool_status < 0)
+            sprintf(why, "%s exited with %08X (%d KiB free)", tool, tool_status, sys_free_kib());
+        else if (tool_status)
             sprintf(why, "%s ended with %d and wrote no diagnostics", tool, tool_status);
         else
             return;                         /* no error file is normal after a successful build */

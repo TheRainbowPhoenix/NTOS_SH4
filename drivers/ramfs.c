@@ -8,7 +8,7 @@ typedef struct node {
     char name[48];
     UCHAR *data;
     ULONG size, capacity, dir, readonlyData, opens, deletePending, deny;
-    ULONG backing, offset;             /* 1: TCPACK.IMG; 2: flat executable on H: */
+    ULONG backing, offset;             /* 1: TCPACK.IMG; 2: flat EXE; 3: NEPTUNE.IMG */
 } NODE;
 static NODE root = { .dir = 1 };
 #define TAG 0x52614673u
@@ -56,7 +56,7 @@ static NTSTATUS storage_read(const char *path, ULONG at, void *out, ULONG len, U
 
 static NTSTATUS read_backed(NODE *n, ULONG at, void *out, ULONG len)
 {
-    return storage_read(n->backing == 1 ? TC_PACK : n->name,
+    return storage_read(n->backing == 1 ? TC_PACK : n->backing == 3 ? "NEPTUNE.IMG" : n->name,
                         n->offset + at, out, len, 0);
 }
 
@@ -247,15 +247,33 @@ static NTSTATUS fs_directory(PDEVICE_OBJECT dev, PIRP irp)
     i->FileNameLength = len * 2;
     return IoCompleteRequest(irp, STATUS_SUCCESS, sizeof(*i));
 }
+static void finish_boot_nodes(NODE *dir, int released)
+{
+    for (NODE *n = dir->child; n; n = n->next) {
+        if (n->dir) finish_boot_nodes(n, released);
+        else if (n->backing == 3) {
+            if (released) n->data = 0;
+            else n->backing = n->offset = 0;
+        }
+    }
+}
 static void populate(void)
 {
     const void *base;
     ULONG size;
     IoGetBootImage(&base, &size);
     const NIMG_HEADER *h = base;
-    if (!base || h->Magic != NIMG_MAGIC) return;
+    if (!base || size < sizeof(*h) || h->Magic != NIMG_MAGIC ||
+        h->Count > (size-sizeof(*h))/sizeof(NIMG_ENTRY)) return;
+    /* Probe the exact boot file on the same host volume before switching
+     * away from the resident copy. If the check or release fails, retain RAM. */
+    NIMG_HEADER disk;
+    ULONG diskSize = 0;
+    int backed = NT_SUCCESS(storage_read("NEPTUNE.IMG", 0, &disk, sizeof(disk), &diskSize)) &&
+                 diskSize == size && disk.Magic == h->Magic && disk.Count == h->Count;
     const NIMG_ENTRY *e = (const NIMG_ENTRY *)(h + 1);
     for (ULONG i = 0; i < h->Count; i++) {
+        if (e[i].Offset > size || e[i].Size > size-e[i].Offset) goto failed;
         NODE *dir = &root;
         const char *p = e[i].Path;
         while (*p == '\\') p++;
@@ -266,18 +284,27 @@ static void populate(void)
             part[n] = 0;
             NODE *c = find(dir, part);
             if (!c) c = add(dir, part, p[n] == '\\');
-            if (!c) return;
+            if (!c) goto failed;
             if (!p[n]) {
                 /* files point into the image until first written */
                 c->data = (UCHAR *)base + e[i].Offset;
                 c->size = e[i].Size;
                 c->readonlyData = 1;
+                if (backed) { c->backing = 3; c->offset = e[i].Offset; }
                 break;
             }
             dir = c;
             p += n + 1;
         }
     }
+    if (backed) {
+        int released = IoReleaseBootImage();
+        finish_boot_nodes(&root, released);
+        DbgPrint("Boot image storage backing: %s (%u KiB)\n", released ? "released RAM" : "retained RAM", size / 1024);
+    }
+    return;
+failed:
+    if (backed) finish_boot_nodes(&root, 0);
 }
 /* The pack is a flat firmware file, but presents the ordinary C:\TC
  * directory tree. Offset zero is a reference to a separate H:\*.EXE.

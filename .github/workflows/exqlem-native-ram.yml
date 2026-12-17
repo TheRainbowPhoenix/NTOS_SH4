@@ -14,15 +14,16 @@ concurrency:
 
 jobs:
   native:
-    name: ${{ matrix.model }} (${{ matrix.ram }} MiB SDRAM, local replay build, synthetic host)
+    name: ${{ matrix.model }} (${{ matrix.ram }} MiB SDRAM, synthetic host)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {model: XD-A8500, ram: 8}
-          - {model: XD-D6600, ram: 16}
+          - {model: XD-A8500, ram: 8, fallback: 0}
+          - {model: XD-A8500-2MiB, ram: 8, fallback: 1}
+          - {model: XD-D6600, ram: 16, fallback: 0}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,7 +37,7 @@ jobs:
         run: |
           make -C sh4cc clean
           rm -f sh4cc/sh4cpp
-          make XTOOLS=1 EXQ_PROFILE_RAM=${{ matrix.ram }} B=build/profile build/profile/exq-profile.elf
+          make XTOOLS=1 EXQ_PROFILE_RAM=${{ matrix.ram }} EXQ_FALLBACK=${{ matrix.fallback }} B=build/profile build/profile/exq-profile.elf
           sh4-linux-gnu-readelf -l build/profile/exq-profile.elf
       - name: Verify native compiler image
         run: |

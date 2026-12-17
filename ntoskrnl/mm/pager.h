@@ -25,5 +25,5 @@ extern ULONG MiPte[MI_PAGES];
 void MiInitializePager(void);
 void MiFlushTlb(void);
 int MiCommitDemand(ULONG index);          /* virtual.c: commit one zero page of a demand range; 0 when memory is short */
-int MiRefill(ULONG address);              /* 1: mapping loaded, retry */
+int MiRefill(ULONG address);              /* 1: retry; 0: invalid; -1: out of physical pages */
 void MiTlbStatistics(ULONG *refills);

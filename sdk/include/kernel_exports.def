@@ -2,6 +2,7 @@ IoCreateDevice
 IoCreateSymbolicLink
 IoCompleteRequest
 IoGetBootImage
+IoReleaseBootImage
 IoGetHostBridge
 IoPostInput
 IoReadInput

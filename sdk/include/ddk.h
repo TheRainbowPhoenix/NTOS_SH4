@@ -63,6 +63,8 @@ NTSTATUS IoCreateDevice(PDRIVER_OBJECT Driver, ULONG ExtensionSize, const char *
 NTSTATUS IoCreateSymbolicLink(const char *Link, const char *Target);
 NTSTATUS IoCompleteRequest(PIRP Irp, NTSTATUS Status, ULONG_PTR Information);
 void IoGetBootImage(const void **Base, ULONG *Size);
+/* After ramfs converts all boot-file nodes to immutable storage backing. */
+int IoReleaseBootImage(void);
 const HOST_BRIDGE *IoGetHostBridge(void);      /* 0 on a bare boot */
 void IoPostInput(ULONG Character);
 void IoGrabInput(int On);                       /* the window system takes the input from the console */

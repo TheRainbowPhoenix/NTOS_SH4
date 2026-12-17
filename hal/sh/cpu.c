@@ -307,7 +307,21 @@ void KiTrapDispatch(KTRAP_FRAME *f, ULONG vector)
         system_call(f);
         return;
     }
-    if ((event == 0x040 || event == 0x060) && MiRefill(address)) return;
+    if (event == 0x040 || event == 0x060) {
+        int refill = MiRefill(address);
+        if (refill > 0) return;
+        if (refill < 0 && PsGetCurrentProcess() != PsInitialSystemProcess &&
+            f->spc >= MI_BASE && f->spc < MI_LIMIT) {
+            EPROCESS *p = PsGetCurrentProcess();
+            ULONG total, free;
+            char line[120];
+            MmQueryStatistics(&total, &free);
+            rtl_snprintf(line, sizeof(line), "\n%s: demand page out of memory at %08X (%u KiB free)\n",
+                         p->ImageName, address, free * 4);
+            InbvDisplayString(line);
+            PsTerminateProcess(p, STATUS_NO_MEMORY);
+        }
+    }
     if (event == 0x040 || event == 0x060 || event == 0x080 || event == 0x0A0 || event == 0x0C0 ||
         event == 0x0E0 || event == 0x100 || event == 0x180 || event == 0x1A0) {
         access_fault(f, event, address);

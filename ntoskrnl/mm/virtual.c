@@ -271,7 +271,12 @@ void *MmAllocateImage(EPROCESS *p, ULONG pages, const UCHAR *map)
     for (ULONG i = 0; i < pages; i++) live += map ? (map[i >> 3] >> (i & 7)) & 1 : 1;
     ULONG available, total;
     MmQueryStatistics(&total, &available);
-    if (live > available) return 0;
+    if (live > available) {
+        ULONG ExTrimPool(void);
+        ExTrimPool();
+        MmQueryStatistics(&total, &available);
+        if (live > available) return 0;
+    }
     if (!NT_SUCCESS(reserve(p, 0, pages, PAGE_READWRITE, &v))) return 0;
     ULONG first = index_of(v->Base);
     for (ULONG i = 0; i < pages; i++) {

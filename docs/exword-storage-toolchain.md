@@ -42,3 +42,19 @@ The adaptive D01 uses ROM fingerprints to select physical SDRAM limits:
 arena; 2 MiB fallback can boot with less working RAM than the full 3 MiB.
 The stock-firmware A8500 candidate is experimental until confirmed on
 hardware; no larger span is assumed merely from the physical capacity.
+
+## Real A8500 2 MiB fallback
+
+A report of 1180 KiB managed / 616 KiB free was reproduced with the 2 MiB
+primary arena, not the earlier 3 MiB emulator profile. If it is only 2 MiB,
+the D01 checks pages within the legacy final MiB (0x8c730000..0x8c7f0000)
+and passes the largest clear unmapped run as a separate allocator region,
+never joining across a hole. This is still an experimental ownership
+check; if busy, that extra is not used. The OS also reclaims the original
+aligned NEPTUNE.IMG buffer after ramfs has installed immutable storage-backed
+file nodes and the registry has copied SYSTEM. Loaded modules are not
+reclaimed. The boot image remains protected on H:; C: modifications still
+use copy-on-write. Demand-zero exhaustion is reported as STATUS_NO_MEMORY
+rather than a misleading access violation. CC distinguishes an actual
+child fault from a failed launch. The additional 2 MiB synthetic profile
+tests TC Run and CC with the split memory map.

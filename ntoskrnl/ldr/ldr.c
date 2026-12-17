@@ -39,6 +39,7 @@ void *LdrFindBootFile(const char *path, ULONG *size)
         }
     return 0;
 }
+void LdrForgetBootImage(void) { image = 0; }
 void LdrInitSystem(const LOADER_PARAMETER_BLOCK *b)
 {
     image = (const UCHAR *)b->ImageBase;
