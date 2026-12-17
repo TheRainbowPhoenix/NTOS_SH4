@@ -13,6 +13,8 @@ typedef struct {
     ULONG ImageSize;
     ULONG_PTR OsBase, OsTop;            /* 0: the board's default */
     const HOST_BRIDGE *Host;            /* 0: a bare boot */
+    ULONG_PTR ExtraBase, ExtraTop;
+    ULONG ReclaimImage;
 } BOOT_REQUEST;
 
 /* Does not return. */

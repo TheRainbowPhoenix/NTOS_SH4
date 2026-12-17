@@ -213,6 +213,7 @@ void d01_main(void)
     int upper = p->board == BOARD_EXWORD_D6600;
     say(1, upper ? "1 ROM: XD-D6600" : "1 ROM: XD-A8500");
     EXWORD_ARENA arena = { EXWORD_D6600_STAGE, 0x8cb00000u, EXWORD_D6600_STAGE };
+    ULONG extraStart = 0, extraEnd = 0;
     if (upper) {
         if (!upper_memory_is_real(arena.Start, arena.End)) {
             refuse("D6600 upper RAM aliases low RAM or is not clear"); return;
@@ -222,6 +223,8 @@ void d01_main(void)
         __asm__ volatile("stc sr,%0" : "=r"(sr));
         __asm__ volatile("ldc %0,sr" : : "r"(sr | 0xF0) : "memory");
         int found = ExwordSelectA8500Arena(clear_a8500, 0, &arena);
+        if (found && arena.End - arena.Start < 0x300000u)
+            ExwordSelectA8500Extra(clear_a8500, 0, &extraStart, &extraEnd);
         __asm__ volatile("ldc %0,sr" : : "r"(sr) : "memory");
         if (!found) {
             refuse("A8500: no clear 2 MiB OS arena below 6 MiB"); return;
@@ -247,6 +250,12 @@ void d01_main(void)
     args.ArenaStart = arena.Start;
     args.ArenaEnd = arena.End;
     args.StageBase = arena.Stage;
+    args.ExtraBase = extraStart;
+    args.ExtraTop = extraEnd;
+    if (extraStart) {
+        rtl_snprintf(line, sizeof(line), "Extra RAM %08X-%08X (%u KiB)", extraStart, extraEnd - 1, (extraEnd - extraStart) / 1024);
+        say(10, line);
+    }
     args.Path = path;
     args.Bounce = bounce;
     args.Name = name;
@@ -262,6 +271,7 @@ void d01_main(void)
     __asm__ volatile("stc sr,%0" : "=r"(sr));
     __asm__ volatile("ldc %0,sr" : : "r"(sr | 0xF0) : "memory");
     clear_owned(arena.Start, arena.End);
+    if (extraStart) clear_owned(extraStart, extraEnd);
     if (!upper) clear_owned(arena.Stage, arena.Stage + EXWORD_STAGE_BYTES);
     __asm__ volatile("ldc %0,sr" : : "r"(sr) : "memory");
     if (why) refuse(error);

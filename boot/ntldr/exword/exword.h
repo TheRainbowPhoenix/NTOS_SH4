@@ -15,6 +15,7 @@ typedef struct {
      * may be 0 */
     void (*Say)(int row, const char *text);
     ULONG StageBase;            /* 0: legacy stage1 at ArenaStart; otherwise explicit */
+    ULONG ExtraBase, ExtraTop;   /* optional checked discontiguous RAM */
 } EXWORD_ARGS;
 #define EXWORD_NAME_CAP 512     /* findfirst may write this much */
 

@@ -167,6 +167,13 @@ const char *stage1_main(const EXWORD_ARGS *a)
     volume.path = a->Path;
     volume.bounce = a->Bounce;
     BOOT_REQUEST r = { a->Board, image, (ULONG)size, PAGE_ALIGN_UP((ULONG)image + (ULONG)size), a->ArenaEnd, 0 };
+    r.ReclaimImage = 1;
+    if (a->Board == BOARD_EXWORD_A8500 && a->ExtraBase >= EXWORD_A8500_EXTRA_START &&
+        a->ExtraTop <= EXWORD_A8500_EXTRA_END && a->ExtraTop > a->ExtraBase &&
+        !((a->ExtraBase | a->ExtraTop) & 4095u)) {
+        r.ExtraBase = a->ExtraBase;
+        r.ExtraTop = a->ExtraTop;
+    }
     USHORT held[6];
     keys_released(held);
     if (a->Say) {

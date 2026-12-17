@@ -30,6 +30,8 @@ typedef struct {
     ULONG ImageSize;
     ULONG DebugBoot;                 /* print every step */
     const HOST_BRIDGE *Host;         /* 0: nothing to go back to */
+    ULONG_PTR ExtraBase, ExtraTop;
+    ULONG ReclaimImage;
     ULONG ModuleCount;
     LOADER_MODULE Modules[LOADER_MAX_MODULES]; /* kernel first, then boot drivers */
 } LOADER_PARAMETER_BLOCK;

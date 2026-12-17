@@ -158,6 +158,9 @@ void NtldrBoot(const BOOT_REQUEST *request)
     block.BoardId = boardId;
     block.ImageBase = (ULONG_PTR)image;
     block.ImageSize = imageSize;
+    block.ExtraBase = request->ExtraBase;
+    block.ExtraTop = request->ExtraTop;
+    block.ReclaimImage = request->ReclaimImage;
     block.DebugBoot = (ULONG)debugBoot;
     if (debugBoot) say("Neptune Boot Manager: debug boot\n");
     else say("Starting Neptune...");

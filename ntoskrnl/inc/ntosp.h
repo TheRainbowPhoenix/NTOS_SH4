@@ -9,6 +9,8 @@
 
 /* ---- Mm ---- */
 void MmInitSystem(ULONG_PTR base, ULONG_PTR top);
+int MmAddMemoryRange(ULONG_PTR base, ULONG_PTR top);
+void LdrForgetBootImage(void);
 void *MmAllocatePages(ULONG pages);            /* contiguous, zeroed */
 void MmFreePages(void *p, ULONG pages);
 void MmQueryStatistics(ULONG *total, ULONG *freePages);

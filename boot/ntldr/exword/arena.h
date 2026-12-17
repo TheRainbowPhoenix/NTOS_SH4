@@ -13,6 +13,11 @@
 #define EXWORD_D6600_STAGE    0x8c800000u
 #define EXWORD_STAGE_BYTES    0xc000u
 #define EXWORD_A8500_MIN_OS   0x200000u
+/* Optional discontiguous memory within the original legacy final-MiB
+ * arena. Leave the stage, firmware registry area and last 64 KiB alone. */
+#define EXWORD_A8500_EXTRA_START 0x8c730000u
+#define EXWORD_A8500_EXTRA_END   0x8c7f0000u
+#define EXWORD_A8500_EXTRA_MIN   0x10000u
 
 typedef struct {
     ULONG Start, End, Stage;
@@ -39,6 +44,21 @@ static inline int ExwordSelectA8500Arena(EXWORD_CLEAR clear, void *ctx, EXWORD_A
         }
     }
     return 0;
+}
+/* Find the largest clear page run, without crossing any occupied page. */
+static inline void ExwordSelectA8500Extra(EXWORD_CLEAR clear, void *ctx, ULONG *start, ULONG *end)
+{
+    ULONG run = EXWORD_A8500_EXTRA_START, best = 0;
+    *start = *end = 0;
+    for (ULONG p = run; p < EXWORD_A8500_EXTRA_END; p += 4096u) {
+        if (!clear(p, p + 4096u, ctx)) { run = p + 4096u; continue; }
+        ULONG len = p + 4096u - run;
+        if (len >= EXWORD_A8500_EXTRA_MIN && len > best) {
+            best = len;
+            *start = run;
+            *end = p + 4096u;
+        }
+    }
 }
 static inline int ExwordArenaValid(ULONG board, const EXWORD_ARENA *a)
 {

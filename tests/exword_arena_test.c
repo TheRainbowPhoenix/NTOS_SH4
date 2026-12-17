@@ -32,6 +32,13 @@ int main(void)
     a = (EXWORD_ARENA){ EXWORD_D6600_STAGE, 0x8cb00000u, EXWORD_D6600_STAGE };
     assert(ExwordArenaValid(BOARD_EXWORD_D6600, &a));
     assert(!ExwordArenaValid(BOARD_EXWORD_A8500, &a));
+    ULONG start, end;
+    t = (TEST){ 0x8c740000u, 0x8c741000u, 0 };
+    ExwordSelectA8500Extra(clear, &t, &start, &end);
+    assert(start == 0x8c741000u && end == EXWORD_A8500_EXTRA_END);
+    t = (TEST){ EXWORD_A8500_EXTRA_START, EXWORD_A8500_EXTRA_END, 0 };
+    ExwordSelectA8500Extra(clear, &t, &start, &end);
+    assert(!start && !end);
     puts("PASS adaptive A8500 arena: 8 MiB bound, 3/2 MiB choices, occupied stage refusal, D6600 16 MiB");
     return 0;
 }

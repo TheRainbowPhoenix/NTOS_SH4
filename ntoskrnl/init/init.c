@@ -70,7 +70,13 @@ void KiSystemStartup(const LOADER_PARAMETER_BLOCK *block)
         rtl_snprintf(line, sizeof(line), "HAL: %s %ux%u", HalBoard->Name, HalBoard->Width, HalBoard->Height);
         step(line);
     }
+    if (free >= copy.FreeTop || copy.FreeTop - free < 2 * PAGE_SIZE)
+        KeBugCheck(0x31, 0, (ULONG)free, (ULONG)copy.FreeTop);
     MmInitSystem(free, copy.FreeTop);
+#ifndef NEPTUNE_SIM
+    if (copy.ExtraBase && !MmAddMemoryRange(copy.ExtraBase, copy.ExtraTop))
+        KeBugCheck(0x31, 0, (ULONG)copy.ExtraBase, (ULONG)copy.ExtraTop);
+#endif
 #ifndef NEPTUNE_SIM
     MiInitializePager();
 #endif
