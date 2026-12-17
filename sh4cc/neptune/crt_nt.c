@@ -505,6 +505,11 @@ int sys_free_kib(void)         /* free physical memory in KiB, or -1 */
     return (int)((unsigned)info[2] * (unsigned)info[0] / 1024u);      /* FreePages * PageSize */
 }
 static int spawn_retry;
+static int spawn_missing(int status)
+{
+    /* A flat EX-word H: has no TC/BIN directories at all. */
+    return (unsigned)status == 0xC0000034u || (unsigned)status == 0xC000003Au;
+}
 static int spawn_common(const char *path, const char *command_line, int *pprocess, int *pthread, int *ppid)
 {
     static unsigned short image_text[200];
@@ -539,12 +544,12 @@ static int spawn_common(const char *path, const char *command_line, int *pproces
     parameters.command = &command;
     parameters.directory = &directory;
     sys_spawn_status = NtCreateUserProcess(pprocess, pthread, &parameters, ppid);
-    if (sys_spawn_status == (int)0xC0000034 && !spawn_retry) {
+    if (spawn_missing(sys_spawn_status) && !spawn_retry) {
         /* not found: look for the same file name on the host drive (H:\, H:\TC\BIN), where tools too big for the image live */
         static const char *const dirs[] = { "C:\\TC\\BIN\\", "H:\\", "H:\\TC\\BIN\\", "H:\\NEPTUNE\\", 0 };
         const char *base = full, *c;
         char alt[200];
-        int i;
+        int i, original_status = sys_spawn_status;
         for (c = full; *c; c++)
             if (*c == '\\' || *c == ':')
                 base = c + 1;
@@ -556,6 +561,7 @@ static int spawn_common(const char *path, const char *command_line, int *pproces
                 spawn_retry = 0;
                 return 1;
             }
+            if (!spawn_missing(sys_spawn_status)) { spawn_retry = 0; return 0; }
         }
         for (i = 0; dirs[i]; i++) {
             strcpy(alt, dirs[i]);
@@ -564,9 +570,11 @@ static int spawn_common(const char *path, const char *command_line, int *pproces
                 spawn_retry = 0;
                 return 1;
             }
+            /* Do not hide a real load error by trying a different executable. */
+            if (!spawn_missing(sys_spawn_status)) { spawn_retry = 0; return 0; }
         }
         spawn_retry = 0;
-        sys_spawn_status = (int)0xC0000034;
+        sys_spawn_status = original_status;
         return 0;
     }
     return ok(sys_spawn_status);

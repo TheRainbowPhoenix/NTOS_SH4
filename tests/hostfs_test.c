@@ -16,7 +16,14 @@ static int fail(void)
     if (closeFailed) afterPoison++;
     return failAt && ++calls == failAt;
 }
-static int m_open(const char *p, int w) { (void)p; (void)w; if (fail()) return -1; openFiles++; return 3; }
+static int lower_case;
+static int m_open(const char *p, int w) {
+    (void)w;
+    if (fail()) return -1;
+    if (lower_case && strcmp(p, "R:\\one.txt")) return -1;
+    openFiles++;
+    return 3;
+}
 static int m_close(int fd)
 {
     (void)fd;
@@ -36,9 +43,10 @@ static int entry(char *name, ULONG *kind, ULONG *size)
 {
     static const char *names[] = { ".", "..", "ONE.TXT", "TWO.TXT" };
     if (findAt >= 4) return -1;
-    strcpy(name, names[findAt++]);
+    strcpy(name, lower_case && findAt == 2 ? "one.txt" : names[findAt]);
+    findAt++;
     *kind = HOSTFS_FILE;
-    *size = 7;
+    *size = lower_case ? 0 : 7;
     return 0;
 }
 static int m_find_first(const char *p, int *h, char *name, ULONG *kind, ULONG *size)
@@ -124,6 +132,13 @@ int main(void)
         CHECK(!NT_SUCCESS(run(&v, HOSTOP_WRITE, refused[i], 8, 0)));
         CHECK(hostCalls == 0);
     }
+    lower_case = 1;
+    fresh(&v);
+    CHECK(run(&v, HOSTOP_STAT, "ONE.TXT", 0, 0) == STATUS_SUCCESS);
+    CHECK(!strcmp(path, "R:\\one.txt"));
+    CHECK(run(&v, HOSTOP_READ, "ONE.TXT", 3000, 0) == STATUS_SUCCESS);
+    CHECK(!openFiles && !openFinds && v.opens == v.closes);
+    lower_case = 0;
     printf("hostfs_test: %d injected-failure runs, %d failures\n", runs, failures);
     return failures != 0;
 }

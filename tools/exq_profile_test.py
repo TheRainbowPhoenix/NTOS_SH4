@@ -8,8 +8,8 @@ import re
 import struct
 import time
 
-NAMES = ("BOOT", "SH4CC", "SHLINK", "P1", "RUN1", "CC", "P2", "TC", "MEM", "LOW")
-from pack_tc_storage import verify as verify_storage
+NAMES = ("BOOT", "SH4CC", "SHLINK", "P1", "RUN1", "CC", "P2", "TC", "MEM", "LOW", "P3", "CC2", "BINDEL")
+from pack_tc_storage import verify as verify_storage, TOOLS
 
 
 def verify_image(path):
@@ -95,11 +95,29 @@ def main():
         wait("P1", "EXQ_RESULT=42")
         status("cc -r PROBE2.C", "CC")
         wait("P2", "EXQ_RESULT=42")
-        q.line("tc PROBE.C", 3)
+        # Simulate the reported PATH_NOT_FOUND, not merely a missing leaf.
+        # All compiler EXEs are still present on H:, and SDK data stays mounted.
+        for tool in TOOLS:
+            q.line("del C:\\TC\\BIN\\" + tool + ".EXE", .2)
+        status(r"del C:\TC\BIN", "BINDEL")
+        q.line(r"copy H:\PROBE3.C C:\NONAME00.C")
+        q.line("tc NONAME00.C", 3)
         q.shot(str(out / "tc.png"))
+        # Ctrl-R is the same command(C_RUN) as Run -> Run in TC.C.
+        q.send("\x12")
+        wait("P3", "EXQ_RESULT=42", seconds=150)
+        q.wait(2)
+        q.shot(str(out / "tc-run.png"))
+        q.send(" ")
+        q.wait(2)
         q.send("\x18")
         q.line(r"echo %ERRORLEVEL% > H:\TC.TXT", 1)
         wait("TC", "0")
+        # Remove the evidence first so a stale result cannot pass the next run.
+        q.line(r"del H:\P3.TXT")
+        # Re-use P2 output, but wait for a fresh CC2 exit marker; this also
+        # tests an extensionless source name from C: after exiting TC.
+        status("cc -r noname00", "CC2")
         q.line(r"mem -l > H:\LOW.TXT")
         wait("LOW")
         q.shot(str(out / "final.png"))

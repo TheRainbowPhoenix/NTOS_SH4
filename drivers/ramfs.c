@@ -313,9 +313,15 @@ static void mount_tc(void)
     NIMG_HEADER h;
     ULONG size = 0;
     NTSTATUS st = storage_read(TC_PACK, 0, &h, sizeof(h), &size);
-    if (!NT_SUCCESS(st)) return;                 /* old/bare package without external TC */
+    if (!NT_SUCCESS(st)) {
+        DbgPrint("TC storage: cannot read H:\\TCPACK.IMG (%08X); SDK not mounted.\n", st);
+        return;                                  /* old/bare package without external TC */
+    }
     if (h.Magic != TCPK_MAGIC || !h.Count || h.Count > 512 ||
-        size < sizeof(h) + h.Count * sizeof(NIMG_ENTRY)) return;
+        size < sizeof(h) + h.Count * sizeof(NIMG_ENTRY)) {
+        DbgPrint("TC storage: invalid TCPACK.IMG header; SDK not mounted.\n");
+        return;
+    }
     ULONG bytes = h.Count * sizeof(NIMG_ENTRY);
     NIMG_ENTRY *table = ExAllocatePoolWithTag(bytes, TAG);
     if (!table) return;

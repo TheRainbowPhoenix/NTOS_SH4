@@ -67,10 +67,15 @@ static NTSTATUS close_file(HOST_VOLUME *v, int fd)
     v->poisoned = 1;
     return STATUS_DEVICE_DATA_ERROR;
 }
+/* A transfer utility may lowercase the flat EX-word filenames. Resolve
+ * the actual spelling through the firmware directory before retrying an open.
+ * Keep the open/close poisoning contract, including failed search closes. */
+static NTSTATUS open_read(HOST_VOLUME *v, HOSTFS_REQUEST *r, int *fd);
 static NTSTATUS do_read(HOST_VOLUME *v, HOSTFS_REQUEST *r)
 {
-    int fd = open_file(v, 0);
-    if (fd < 0) return STATUS_OBJECT_NAME_NOT_FOUND;
+    int fd;
+    NTSTATUS opened = open_read(v, r, &fd);
+    if (!NT_SUCCESS(opened)) return opened;
     NTSTATUS st = STATUS_SUCCESS;
     int size = v->ops->size(fd);
     if (size < 0) st = STATUS_DEVICE_DATA_ERROR;
@@ -128,7 +133,7 @@ static int same(const char *a, const char *b)
  * the entry of that name. The search handle is closed before returning. */
 static NTSTATUS scan(HOST_VOLUME *v, HOSTFS_REQUEST *r, int want, const char *leaf)
 {
-    int handle = -1, index = 0;
+    int handle = -1, index = 0, steps = 0;
     char name[HOSTFS_NAME];
     ULONG kind = 0, size = 0;
     if (v->ops->find_first(v->path, &handle, name, &kind, &size) != 0)
@@ -144,13 +149,29 @@ static NTSTATUS scan(HOST_VOLUME *v, HOSTFS_REQUEST *r, int want, const char *le
             st = STATUS_SUCCESS;
             break;
         }
-    } while (index < 4096 && v->ops->find_next(handle, name, &kind, &size) == 0);
+    } while (++steps < 4096 && v->ops->find_next(handle, name, &kind, &size) == 0);
     if (v->ops->find_close(handle) != 0) {
         v->poisoned = 1;
         return STATUS_DEVICE_DATA_ERROR;
     }
     v->closes++;
     return st;
+}
+static NTSTATUS open_read(HOST_VOLUME *v, HOSTFS_REQUEST *r, int *fd)
+{
+    *fd = open_file(v, 0);
+    if (*fd >= 0) return STATUS_SUCCESS;
+    if (!v->flat) return STATUS_OBJECT_NAME_NOT_FOUND;
+    const char *leaf = r->Path;
+    while (*leaf == '\\') leaf++;
+    NTSTATUS st = build_path(v, "", "\\*");
+    if (NT_SUCCESS(st)) st = scan(v, r, -1, leaf);
+    if (!NT_SUCCESS(st)) return st;
+    if (r->Kind != HOSTFS_FILE) return STATUS_FILE_IS_A_DIRECTORY;
+    st = build_path(v, r->Name, 0);
+    if (!NT_SUCCESS(st)) return st;
+    *fd = open_file(v, 0);
+    return *fd < 0 ? STATUS_OBJECT_NAME_NOT_FOUND : STATUS_SUCCESS;
 }
 static NTSTATUS do_stat(HOST_VOLUME *v, HOSTFS_REQUEST *r)
 {
@@ -176,7 +197,7 @@ static NTSTATUS do_stat(HOST_VOLUME *v, HOSTFS_REQUEST *r)
     if (!NT_SUCCESS(st) || r->Kind != HOSTFS_FILE || r->Size) return st;
     /* Some listings carry no sizes (EX-word): ask an open file, then close it.
      * A file that cannot be opened keeps the size 0 of its listing. */
-    st = build_path(v, relative, 0);
+    st = build_path(v, v->flat ? r->Name : relative, 0);
     if (!NT_SUCCESS(st)) return st;
     int fd = open_file(v, 0);
     if (fd < 0) return STATUS_SUCCESS;

@@ -53,10 +53,11 @@ static void say(int row, const char *text) { (void)row; (void)text; }
     "}\n"
 static const char probe1[] = PROBE_SOURCE("P1.TXT");
 static const char probe2[] = PROBE_SOURCE("P2.TXT");
+static const char probe3[] = PROBE_SOURCE("P3.TXT");
 #endif
 
 #ifdef EXQ_STORAGE_PACK
-#define EXQ_FILE(i, leaf) \
+#define EXQ_FILE(i, leaf, storage_leaf) \
     __asm__(".section .rodata\n.balign 4\n.global exq_file_" #i ", exq_end_" #i "\n" \
             "exq_file_" #i ":\n.incbin \"" leaf "\"\nexq_end_" #i ":\n.previous\n"); \
     extern const UCHAR exq_file_##i[], exq_end_##i[];
@@ -64,7 +65,7 @@ static const char probe2[] = PROBE_SOURCE("P2.TXT");
 #undef EXQ_FILE
 static void add_storage(void)
 {
-#define EXQ_FILE(i, leaf) FakeAdd("\\\\drv0\\NEPTU\\_CONTENT\\" leaf, exq_file_##i, (ULONG)(exq_end_##i - exq_file_##i));
+#define EXQ_FILE(i, leaf, storage_leaf) FakeAdd("\\\\drv0\\NEPTU\\_CONTENT\\" storage_leaf, exq_file_##i, (ULONG)(exq_end_##i - exq_file_##i));
 #include "exq_storage.inc"
 #undef EXQ_FILE
 }
@@ -80,6 +81,7 @@ void stage_main(void)
     for (unsigned i = 0; i < 0x1000; i++) mail[i] = 0;
     FakeAdd("\\\\drv0\\NEPTU\\_CONTENT\\PROBE.C", probe1, sizeof(probe1)-1);
     FakeAdd("\\\\drv0\\NEPTU\\_CONTENT\\PROBE2.C", probe2, sizeof(probe2)-1);
+    FakeAdd("\\\\drv0\\NEPTU\\_CONTENT\\PROBE3.C", probe3, sizeof(probe3)-1);
 #endif
     FakeAdd("\\\\drv0\\NEPTU\\_CONTENT\\neptune.img", boot_image, (ULONG)(boot_image_end - boot_image));
 #ifndef EXQ_ARENA_START

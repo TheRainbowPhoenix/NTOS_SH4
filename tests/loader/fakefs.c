@@ -87,7 +87,8 @@ static void report_file(ULONG f)
 {
     static const char *const names[] = {
         "BOOT.TXT", "SH4CC.TXT", "SHLINK.TXT", "P1.TXT", "RUN1.TXT",
-        "CC.TXT", "P2.TXT", "TC.TXT", "MEM.TXT", "LOW.TXT"
+        "CC.TXT", "P2.TXT", "TC.TXT", "MEM.TXT", "LOW.TXT",
+        "P3.TXT", "CC2.TXT", "BINDEL.TXT"
     };
     const char *leaf = files[f].path;
     for (const char *p = leaf; *p; p++) if (*p == '\\') leaf = p + 1;

@@ -1229,6 +1229,8 @@ static void goto_line_dialog(void)
 }
 
 /* ---- the compiler and linker ---- */
+extern int sys_spawn_status;
+extern int sys_free_kib(void);
 static int tool_status;      /* what the last tool returned: -1 means it could not even start (memory, disk, file name) */
 static void read_diagnostics(char *file, char *tool)
 {
@@ -1237,8 +1239,15 @@ static void read_diagnostics(char *file, char *tool)
     int n, c;
     if (!f) {
         char why[MSG_LEN];
-        sprintf(why, "%s ended with %d and wrote no diagnostics%s", tool, tool_status,
-                tool_status < 0 ? " (could not start: out of memory or disk space?)" : "");
+        if (tool_status == -1 && sys_spawn_status < 0) {
+            if ((unsigned)sys_spawn_status == 0xC0000034u || (unsigned)sys_spawn_status == 0xC000003Au)
+                sprintf(why, "%s not found: check H: and C:\\TC\\BIN (%08X)", tool, sys_spawn_status);
+            else
+                sprintf(why, "%s start failed: %08X, %d KiB free", tool, sys_spawn_status, sys_free_kib());
+        } else if (tool_status)
+            sprintf(why, "%s ended with %d and wrote no diagnostics", tool, tool_status);
+        else
+            return;                         /* no error file is normal after a successful build */
         add_message(why, 0);
         return;
     }

@@ -92,7 +92,7 @@ def build(source, out, header):
     size, count, total = verify(out)
     print(f"External TC: {count} files, pack {size} bytes, total {total} bytes")
     # Fake firmware test fixture: storage lives in the harness, outside the OS arena.
-    header.write_text("\n".join(f'EXQ_FILE({i}, "{name}")' for i, name in enumerate(FILES)) + "\n")
+    header.write_text("\n".join(f'EXQ_FILE({i}, "{name}", "{name.lower()}")' for i, name in enumerate(FILES)) + "\n")
 
 
 def main():

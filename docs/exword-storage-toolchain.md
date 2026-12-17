@@ -28,3 +28,11 @@ The header page is freed and the file object closed before the child executes.
 This eliminates the whole-EXE scratch allocation, including for nested CC →
 SH4CC/SHLINK launches. BSS remains demand-zero. This is section streaming,
 not storage-backed fault-time paging or a swap file.
+
+## Transfer filename compatibility
+
+The EX-word host bridge resolves flat read paths case-insensitively when an
+exact open fails, including TCPACK.IMG. TC and CC's shared native runtime
+retries H: for both missing-file and missing-directory statuses; real load
+errors are preserved. Copy the complete matching JP/CN package, including
+TCPACK.IMG: executable fallback alone cannot supply headers and runtime objects.
