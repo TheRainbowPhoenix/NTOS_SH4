@@ -19,3 +19,12 @@ Disk-backed executable demand faults or swap are not enabled: firmware calls
 restore the host's interrupt vectors, MMU and stack, which is not safe inside
 the current UTLB refill exception handler. The existing demand-zero BSS
 remains enabled. A future fault worker must run in a schedulable context.
+
+## PE image streaming
+
+The kernel reads a single 4 KiB header page, reserves the image's virtual range,
+commits file-filled pages, then reads each section to its final destination.
+The header page is freed and the file object closed before the child executes.
+This eliminates the whole-EXE scratch allocation, including for nested CC →
+SH4CC/SHLINK launches. BSS remains demand-zero. This is section streaming,
+not storage-backed fault-time paging or a swap file.

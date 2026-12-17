@@ -122,6 +122,34 @@ static NTSTATUS transfer(FILE_OBJECT *f, UCHAR major, void *buffer, ULONG length
     if (iosb) *iosb = irp.IoStatus;
     return st;
 }
+/* The image loader holds a Neptune file object, never a firmware descriptor.
+ * Read at explicit offsets; short successful IRPs are not valid image data. */
+NTSTATUS IoOpenImage(const char *path, FILE_OBJECT **file, ULONG *size)
+{
+    FILE_OBJECT *f;
+    NTSTATUS st = open_file(path, FILE_OPEN, 0, &f, 0);
+    if (!NT_SUCCESS(st)) return st;
+    FILE_STANDARD_INFORMATION info;
+    IRP irp = { .MajorFunction = IRP_MJ_QUERY_INFORMATION, .FileObject = f, .Buffer = &info,
+                .Length = sizeof(info), .Code = FileStandardInformation };
+    st = call_driver(f->DeviceObject, &irp);
+    if (NT_SUCCESS(st) && (!info.EndOfFile || (info.Attributes & FILE_ATTRIBUTE_DIRECTORY)))
+        st = STATUS_INVALID_IMAGE_FORMAT;
+    if (!NT_SUCCESS(st)) { ObDereferenceObject(f); return st; }
+    *file = f;
+    *size = info.EndOfFile;
+    return STATUS_SUCCESS;
+}
+NTSTATUS IoReadImageAt(void *file, ULONG offset, void *dest, ULONG length)
+{
+    LARGE_INTEGER at;
+    IO_STATUS_BLOCK io;
+    at.u.High = 0;
+    at.u.Low = offset;
+    NTSTATUS st = transfer(file, IRP_MJ_READ, dest, length, &at, &io);
+    if (NT_SUCCESS(st) && io.Information != length) return STATUS_END_OF_FILE;
+    return st;
+}
 NTSTATUS IoReadWholeFile(const char *path, void **data, ULONG *size, ULONG *pages)
 {
     FILE_OBJECT *f;

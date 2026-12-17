@@ -62,45 +62,50 @@ static ULONG_PTR resolve(void *ctx, const char *module, const char *name)
 ULONG LdrStackReserve;
 NTSTATUS LdrLoadImage(const char *path, EPROCESS *owner, void **base, ULONG *pages, ULONG_PTR *entry)
 {
-    /* \SystemRoot-relative and absolute names both go through Io */
-    void *file;
-    ULONG size, filePages;
-    NTSTATUS st = IoReadWholeFile(path, &file, &size, &filePages);
+    /* One header page, then read each section directly into the image.
+     * H: and the virtual C:\TC tree can both serve the reader. The old
+     * complete-file allocation doubled the peak cost of starting SH4CC. */
+    FILE_OBJECT *file;
+    ULONG size;
+    NTSTATUS st = IoOpenImage(path, &file, &size);
     if (!NT_SUCCESS(st)) return st;
-    {
-        const UCHAR *f = file;
-        ULONG pe = size > 0x40 ? f[0x3c] | f[0x3d] << 8 | f[0x3e] << 16 | (ULONG)f[0x3f] << 24 : 0;
-        LdrStackReserve = 0;
-        if (pe && pe + 24 + 76 < size) {
-            const UCHAR *o = f + pe + 24 + 72;
-            LdrStackReserve = o[0] | o[1] << 8 | o[2] << 16 | (ULONG)o[3] << 24;
-        }
+    UCHAR *header = MmAllocatePages(1);
+    if (!header) { ObDereferenceObject(file); return STATUS_NO_MEMORY; }
+    ULONG head = size < PAGE_SIZE ? size : PAGE_SIZE;
+    st = IoReadImageAt(file, 0, header, head);
+    if (!NT_SUCCESS(st)) goto end;
+    ULONG need = pe_image_size(header, head);
+    if (!need || need > 8u * 1024 * 1024) { st = STATUS_INVALID_IMAGE_FORMAT; goto end; }
+    LdrStackReserve = 0;
+    ULONG pe = header[0x3c] | (ULONG)header[0x3d] << 8 |
+               (ULONG)header[0x3e] << 16 | (ULONG)header[0x3f] << 24;
+    if (pe <= head && head - pe >= 24 + 76) {
+        const UCHAR *o = header + pe + 24 + 72;
+        LdrStackReserve = o[0] | (ULONG)o[1] << 8 | (ULONG)o[2] << 16 | (ULONG)o[3] << 24;
     }
-    ULONG need = pe_image_size(file, size);
     *pages = (ULONG)(PAGE_ALIGN_UP(need) / PAGE_SIZE);
-    UCHAR liveMap[128];                 /* pages the file fills; an image over 4 MiB cannot be mapped anyway */
-    const UCHAR *map = owner && pe_image_live(file, size, liveMap, sizeof(liveMap)) ? liveMap : 0;
-    *base = !need ? 0 : owner ? MmAllocateImage(owner, *pages, map) : MmAllocatePages(*pages);
-    if (!need) st = STATUS_INVALID_IMAGE_FORMAT;
-    else if (!*base) st = STATUS_NO_MEMORY;
-    else {
-        st = owner && map ? pe_load_live(file, size, *base, resolve, 0, entry, map) : pe_load(file, size, *base, resolve, 0, entry);
-        if (NT_SUCCESS(st)) {
-            if (!map) HalSweepCache(*base, *pages * PAGE_SIZE);
-            else for (ULONG pg = 0; pg < *pages; pg++)      /* not the .bss pages: touching one would commit it */
-                if ((map[pg >> 3] >> (pg & 7)) & 1) HalSweepCache((char *)*base + pg * PAGE_SIZE, PAGE_SIZE);
-            if (owner) {
-                /* headers and every section that is not writable: read-only */
-                ULONG rva, length;
-                int writable;
-                MmProtectImageRange(*base, PAGE_SIZE, PAGE_READONLY);
-                for (ULONG i = 0; pe_section(file, size, i, &rva, &length, &writable); i++)
-                    if (!writable && !(rva & (PAGE_SIZE - 1)))
-                        MmProtectImageRange((char *)*base + rva, length, PAGE_READONLY);
-            }
-        } else if (!owner) MmFreePages(*base, *pages);      /* else: with the process */
-    }
-    MmFreePages(file, filePages);
+    UCHAR liveMap[256];                 /* one bit per page of the 8 MiB pager window */
+    const UCHAR *map = owner && pe_image_live(header, head, liveMap, sizeof(liveMap)) ? liveMap : 0;
+    *base = owner ? MmAllocateImage(owner, *pages, map) : MmAllocatePages(*pages);
+    if (!*base) { st = STATUS_NO_MEMORY; goto end; }
+    st = pe_load_stream(header, head, size, *base, resolve, 0, entry, map, IoReadImageAt, file);
+    if (NT_SUCCESS(st)) {
+        if (!map) HalSweepCache(*base, *pages * PAGE_SIZE);
+        else for (ULONG pg = 0; pg < *pages; pg++)
+            if ((map[pg >> 3] >> (pg & 7)) & 1)
+                HalSweepCache((char *)*base + pg * PAGE_SIZE, PAGE_SIZE);
+        if (owner) {
+            ULONG rva, length;
+            int writable;
+            MmProtectImageRange(*base, PAGE_SIZE, PAGE_READONLY);
+            for (ULONG i = 0; pe_section(header, head, i, &rva, &length, &writable); i++)
+                if (!writable && !(rva & (PAGE_SIZE - 1)))
+                    MmProtectImageRange((char *)*base + rva, length, PAGE_READONLY);
+        }
+    } else if (!owner) MmFreePages(*base, *pages);
+end:
+    MmFreePages(header, 1);
+    ObDereferenceObject(file);
     return st;
 }
 int LdrIsNtdllAddress(ULONG_PTR a) { return ntdllBase && a >= ntdllBase && a - ntdllBase < ntdllSize; }

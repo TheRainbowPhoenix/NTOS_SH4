@@ -4,7 +4,7 @@
 #include <rtl.h>
 
 static ULONG le16(const UCHAR *p) { return p[0] | (p[1] << 8); }
-static ULONG le32(const UCHAR *p) { return le16(p) | (le16(p + 2) << 16); }
+static ULONG le32(const UCHAR *p) { return le16(p) | ((ULONG)le16(p + 2) << 16); }
 
 static const UCHAR *nt_header(const UCHAR *f, ULONG len)
 {
@@ -62,27 +62,49 @@ ULONG_PTR pe_export(ULONG_PTR base, const char *name)
             return base + le32(funcs + 4 * le16(ords + 2 * i));
     return 0;
 }
-static NTSTATUS load(const void *file, ULONG length, void *dest, PE_RESOLVE resolve, void *ctx, ULONG_PTR *entry,
-                     const UCHAR *map)
+static NTSTATUS load(const void *header, ULONG headerLength, ULONG length, void *dest,
+                     PE_RESOLVE resolve, void *ctx, ULONG_PTR *entry,
+                     const UCHAR *map, PE_READ read, void *readCtx)
 {
-    const UCHAR *f = file, *nt = nt_header(f, length);
+    const UCHAR *f = header, *nt = nt_header(f, headerLength);
     UCHAR *d = dest;
     if (!nt) return STATUS_INVALID_IMAGE_FORMAT;
     const UCHAR *opt = nt + 24;
     ULONG nsec = le16(nt + 6), size = le32(opt + 56), preferred = le32(opt + 28);
     const UCHAR *sec = opt + le16(nt + 20);
-    if ((ULONG)(sec - f) + nsec * 40 > length) return STATUS_INVALID_IMAGE_FORMAT;
+    ULONG hdr = le32(opt + 60);
+    if ((ULONG)(sec - f) + nsec * 40 > headerLength || !size ||
+        hdr > size || hdr > length || hdr < (ULONG)(sec - f) + nsec * 40 ||
+        le32(opt + 16) >= size)
+        return STATUS_INVALID_IMAGE_FORMAT;
+    /* Reject invalid section offsets before touching destination memory. */
+    for (ULONG i = 0; i < nsec; i++) {
+        const UCHAR *s = sec + i * 40;
+        ULONG va = le32(s + 12), raw = le32(s + 16), at = le32(s + 20);
+        if (va > size || raw > size - va || at > length || raw > length - at)
+            return STATUS_INVALID_IMAGE_FORMAT;
+    }
 
     if (!map) memset(d, 0, size);
     else    /* the pages that are not in the map are the caller's own zero pages: leave them alone (and untouched) */
         for (ULONG pg = 0; pg < (size + 0xFFF) >> 12; pg++)
             if ((map[pg >> 3] >> (pg & 7)) & 1) memset(d + pg * 4096, 0, 4096);
-    memcpy(d, f, le32(opt + 60) < length ? le32(opt + 60) : length);
+    if (hdr <= headerLength) memcpy(d, f, hdr);
+    else {
+        if (!read) return STATUS_INVALID_IMAGE_FORMAT;
+        NTSTATUS st = read(readCtx, 0, d, hdr);
+        if (!NT_SUCCESS(st)) return st;
+    }
     for (ULONG i = 0; i < nsec; i++, sec += 40) {
         ULONG va = le32(sec + 12), raw = le32(sec + 16), at = le32(sec + 20);
         if (va > size || raw > size - va || at > length || raw > length - at)
             return STATUS_INVALID_IMAGE_FORMAT;
-        memcpy(d + va, f + at, raw);
+        if (raw) {
+            if (read) {
+                NTSTATUS st = read(readCtx, at, d + va, raw);
+                if (!NT_SUCCESS(st)) return st;
+            } else memcpy(d + va, f + at, raw);
+        }
     }
 
     ULONG rel = le32(opt + 96 + 5 * 8), rel_len = le32(opt + 96 + 5 * 8 + 4);
@@ -118,11 +140,20 @@ static NTSTATUS load(const void *file, ULONG length, void *dest, PE_RESOLVE reso
 }
 NTSTATUS pe_load(const void *file, ULONG length, void *dest, PE_RESOLVE resolve, void *ctx, ULONG_PTR *entry)
 {
-    return load(file, length, dest, resolve, ctx, entry, 0);
+    return load(file, length, length, dest, resolve, ctx, entry, 0, 0, 0);
 }
 /* the pages outside `map` (see pe_image_live) are already zero: only the others are cleared */
 NTSTATUS pe_load_live(const void *file, ULONG length, void *dest, PE_RESOLVE resolve, void *ctx, ULONG_PTR *entry,
                       const UCHAR *map)
 {
-    return load(file, length, dest, resolve, ctx, entry, map);
+    return load(file, length, length, dest, resolve, ctx, entry, map, 0, 0);
+}
+
+NTSTATUS pe_load_stream(const void *header, ULONG headerLength, ULONG fileLength,
+                        void *dest, PE_RESOLVE resolve, void *ctx, ULONG_PTR *entry,
+                        const UCHAR *map, PE_READ read, void *readCtx)
+{
+    if (!read || headerLength > fileLength) return STATUS_INVALID_PARAMETER;
+    return load(header, headerLength, fileLength, dest, resolve, ctx, entry,
+                map, read, readCtx);
 }

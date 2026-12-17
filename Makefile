@@ -341,6 +341,8 @@ test: tests/hostfs_test.c host/gate.c sdk/include/hostfs.h
 	@mkdir -p $(B)
 	cc -Wall -Wextra -Werror -fsanitize=address,undefined -g -idirafter sdk/include -o $(B)/hostfs_test tests/hostfs_test.c host/gate.c
 	$(B)/hostfs_test
+	cc -Wall -Wextra -Werror -g -idirafter sdk/include -o $(B)/pe_stream_test tests/pe_stream_test.c lib/peload.c
+	$(B)/pe_stream_test
 	c++ -std=c++14 -Wall -Wextra -Werror tests/exword_rom_mmu_test.cpp -o $(B)/exword_rom_mmu_test
 	$(B)/exword_rom_mmu_test
 	cc -Wall -Wextra -Werror -Wno-unused-function -fsanitize=address,undefined -g -o $(B)/net_test tests/net_test.c

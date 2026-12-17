@@ -113,6 +113,8 @@ void ExInitSystem(void);
 void IoInitSystem(const LOADER_PARAMETER_BLOCK *block);
 NTSTATUS IoLoadDriver(const char *name, ULONG_PTR entry);
 NTSTATUS IoReadWholeFile(const char *path, void **data, ULONG *size, ULONG *pages);
+NTSTATUS IoOpenImage(const char *path, FILE_OBJECT **file, ULONG *size);
+NTSTATUS IoReadImageAt(void *file, ULONG offset, void *dest, ULONG length);
 void PsInitSystem(void);
 NTSTATUS PsCreateProcess(const char *imagePath, const char *commandLine, const char *currentDir,
                          EPROCESS **process, KTHREAD **thread);
