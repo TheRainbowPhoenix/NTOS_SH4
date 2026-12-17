@@ -308,9 +308,10 @@ $(B)/test-%.bin: $(B)/test-%.elf
 	$(OBJCOPY) -O binary $< $@
 # ExQlem: the same loader, real EX-word hardware, the image the A8500 gets
 # Link the synthetic external storage separately from NEPTUNE.IMG.
+EXQ_STORAGE_FLAGS = -DEXQ_STORAGE_PACK -I$(B)/exword -Wa,-I,$(B)/exword
 $(B)/sh/exq_storage_runner.o: tests/loader/run_exq.c $(HEADERS) $(if $(filter 1,$(XTOOLS)),$(B)/exword/TCPACK.IMG)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(if $(filter 1,$(XTOOLS)),-DEXQ_STORAGE_PACK -I$(B)/exword -Wa,-I,$(B)/exword) -c $< -o $@
+	$(CC) $(CFLAGS) $(if $(filter 1,$(XTOOLS)),$(EXQ_STORAGE_FLAGS)) -c $< -o $@
 $(B)/exq.elf: $(call obj,$(X)/stage1.c) $(B)/sh/exq_storage_runner.o $(TESTSTAGE) $(B)/sh/image_exword.o boot/ntldr/stage.ld
 	$(LD) -EB -z noexecstack --no-warn-rwx-segments -T boot/ntldr/stage.ld --defsym LOAD=0x8CB00000 --defsym LIMIT=0x8D000000 -o $@ $(filter %.o,$^)
 $(B)/exqfull.elf: $(call obj,$(X)/stage1.c tests/loader/run_exqfull.c) $(TESTSTAGE) $(B)/sh/image.o boot/ntldr/stage.ld
