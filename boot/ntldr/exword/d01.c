@@ -14,8 +14,8 @@
 
 extern const UCHAR stage1_a8500[], stage1_a8500_end[], stage1_d6600[], stage1_d6600_end[];
 
-/* Only these two ROM revisions have a known free arena (NTOS_SH4's exword
- * port, after Edelweiss). This is not a reservation by the firmware. */
+/* ROM fingerprints select a RAM profile, not a boot allowlist.
+ * Unknown revisions use the conservative 8 MiB profile. */
 typedef struct { ULONG address; UCHAR bytes[16]; } SIGNATURE;
 typedef struct { ULONG board; SIGNATURE checks[3]; } PROFILE;
 static const PROFILE profiles[2] = {
@@ -209,16 +209,17 @@ void d01_main(void)
     const PROFILE *p = matches(&profiles[0]) ? &profiles[0] : matches(&profiles[1]) ? &profiles[1] : 0;
     say(0, "Neptune OS 0.3.4 loader (these lines show how far it got)");
     MARK(2);                                    /* ROM looked at, text drawn */
-    if (!p) { refuse("this ROM is not a known XD-A8500 or XD-D6600"); return; }
-    int upper = p->board == BOARD_EXWORD_D6600;
-    say(1, upper ? "1 ROM: XD-D6600" : "1 ROM: XD-A8500");
+    int upper = p && p->board == BOARD_EXWORD_D6600;
+    say(1, upper ? "1 ROM: XD-D6600" : p ? "1 ROM: XD-A8500" : "1 ROM: unknown; using 8 MiB profile");
     EXWORD_ARENA arena = { EXWORD_D6600_STAGE, 0x8cb00000u, EXWORD_D6600_STAGE };
     ULONG extraStart = 0, extraEnd = 0;
-    if (upper) {
-        if (!upper_memory_is_real(arena.Start, arena.End)) {
-            refuse("D6600 upper RAM aliases low RAM or is not clear"); return;
-        }
-    } else {
+    if (upper && (!unmapped(arena.Start, arena.End) ||
+                  !upper_memory_is_real(arena.Start, arena.End))) {
+        upper = 0;
+        say(1, "1 Upper RAM unavailable; using 8 MiB profile");
+    }
+    ULONG board = upper ? BOARD_EXWORD_D6600 : BOARD_EXWORD_A8500;
+    if (!upper) {
         ULONG sr;
         __asm__ volatile("stc sr,%0" : "=r"(sr));
         __asm__ volatile("ldc %0,sr" : : "r"(sr | 0xF0) : "memory");
@@ -230,7 +231,7 @@ void d01_main(void)
             refuse("A8500: no clear 2 MiB OS arena below 6 MiB"); return;
         }
     }
-    if (!ExwordArenaValid(p->board, &arena)) { refuse("invalid model RAM arena"); return; }
+    if (!ExwordArenaValid(board, &arena)) { refuse("invalid model RAM arena"); return; }
     const UCHAR *from = upper ? stage1_d6600 : stage1_a8500;
     const UCHAR *to = upper ? stage1_d6600_end : stage1_a8500_end;
     char line[68];
@@ -246,7 +247,7 @@ void d01_main(void)
     __asm__ volatile("synco" : : : "memory");
 
     static EXWORD_ARGS args;
-    args.Board = p->board;
+    args.Board = board;
     args.ArenaStart = arena.Start;
     args.ArenaEnd = arena.End;
     args.StageBase = arena.Stage;
