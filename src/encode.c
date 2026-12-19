@@ -86,8 +86,7 @@ void emit_load_literal(int r, int kind, int val, struct Sym *s)
 	for (i = 0; i < pool_count; i++)
 		if (pool_kind[i] == kind && pool_value[i] == val && pool_symbol[i] == s)
 			break;
-	if (i == pool_count)
-	{
+	if (i == pool_count) {
 		if (pool_count >= POOL_ENTRY_MAX)
 			compile_error("literal pool full");
 		pool_kind[i] = kind;
@@ -110,13 +109,11 @@ void flush_literal_pool(void)
 		return;
 	if (code_pos & 2)
 		emit_nop();
-	for (i = 0; i < pool_count; i++)
-	{
+	for (i = 0; i < pool_count; i++) {
 		at = code_pos;
 		put32(at, pool_value[i]);
 		code_pos += 4;
-		if (pool_kind[i])
-		{
+		if (pool_kind[i]) {
 			if (fixup_count >= FIXUP_MAX)
 				compile_error("too many fixups");
 			fixup_pos[fixup_count] = at;
@@ -125,8 +122,7 @@ void flush_literal_pool(void)
 			fixup_symbol[fixup_count++] = pool_symbol[i];
 		}
 		for (j = 0; j < pool_use_count; j++)
-			if (pool_use_entry[j] == i)
-			{
+			if (pool_use_entry[j] == i) {
 				d = (at - ((pool_use_pos[j] & ~3) + 4)) >> 2;
 				if (d < 0 || d > 255)
 					compile_error("literal out of range");
@@ -143,27 +139,20 @@ void emit_load_const(int r, int v)
 {
 	if (v >= -128 && v <= 127)
 		emit_mov_imm(r, v);
-	else if (v > 127 && v <= 254)
-	{ /* two 2-byte instructions beat a 6-byte literal load */
+	else if (v > 127 &&
+	         v <= 254) { /* two 2-byte instructions beat a 6-byte literal load */
 		emit_mov_imm(r, 127);
 		emit_add_imm(r, v - 127);
-	}
-	else if (v < -128 && v >= -256)
-	{
+	} else if (v < -128 && v >= -256) {
 		emit_mov_imm(r, -128);
 		emit_add_imm(r, v + 128);
-	}
-	else if (!(v & 255) && v >= -32768 && v <= 32767)
-	{
+	} else if (!(v & 255) && v >= -32768 && v <= 32767) {
 		emit_mov_imm(r, v >> 8);
 		emit16(0x4018 | (r << 8));
-	}
-	else if (!(v & 65535) && v >= -8388608 && v <= 8323072)
-	{
+	} else if (!(v & 65535) && v >= -8388608 && v <= 8323072) {
 		emit_mov_imm(r, v >> 16);
 		emit16(0x4028 | (r << 8));
-	}
-	else
+	} else
 		emit_load_literal(r, 0, v, 0);
 }
 
@@ -177,8 +166,7 @@ int take_delay_slot(void)
 	op = get16(code_pos - 2);
 	h = op >> 12;
 	if (h == 1 || h == 2 || h == 3 || h == 5 || h == 6 || h == 7 || h == 14 ||
-	    (h == 4 && op != 0x4F26 && op != 0x4F22))
-	{
+	    (h == 4 && op != 0x4F26 && op != 0x4F22)) {
 		code_pos -= 2;
 		return op;
 	}
@@ -209,33 +197,24 @@ void emit_jump(int kind, int l)
 		compile_error("function too big");
 	jump_label[j] = l;
 	jump_kind[j] = kind;
-	if (!jump_size[j])
-	{
-		if (kind)
-		{
+	if (!jump_size[j]) {
+		if (kind) {
 			jump_pos[j] = code_pos;
 			emit16(0);
-		}
-		else
-		{
+		} else {
 			delayed = take_delay_slot();
 			jump_pos[j] = code_pos;
 			emit16(0);
 			emit16(delayed);
 		}
-	}
-	else
-	{
+	} else {
 		jump_pos[j] = code_pos;
 		if (kind)
 			emit16(0);
-		if (jump_size[j] == 1)
-		{
+		if (jump_size[j] == 1) {
 			emit16(0);
 			emit_nop();
-		}
-		else
-		{
+		} else {
 			for (i = 0; i < 5; i++)
 				emit16(0);
 			emit16(0x0123);
@@ -270,54 +249,37 @@ int relax_jumps(void)
 	int j, d, at, k;
 	int changed = 0;
 
-	for (j = 0; j < jump_count; j++)
-	{
+	for (j = 0; j < jump_count; j++) {
 		at = jump_pos[j];
 		k = jump_kind[j];
-		if (!jump_size[j])
-		{
+		if (!jump_size[j]) {
 			d = (label_pos[jump_label[j]] - at - 4) >> 1;
-			if (k)
-			{
-				if (d < -128 || d > 127)
-				{
+			if (k) {
+				if (d < -128 || d > 127) {
 					jump_size[j] = 1;
 					changed = 1;
-				}
-				else
+				} else
 					put16(at, (k == 1 ? 0x8900 : 0x8B00) | (d & 255));
-			}
-			else
-			{
-				if (d < -2048 || d > 2047)
-				{
+			} else {
+				if (d < -2048 || d > 2047) {
 					jump_size[j] = 2;
 					changed = 1;
-				}
-				else
+				} else
 					put16(at, 0xA000 | (d & 4095));
 			}
-		}
-		else if (jump_size[j] == 1)
-		{
-			if (k)
-			{
+		} else if (jump_size[j] == 1) {
+			if (k) {
 				put16(at, (k == 1 ? 0x8B00 : 0x8900) | 1);
 				at += 2;
 			}
 			d = (label_pos[jump_label[j]] - at - 4) >> 1;
-			if (d < -2048 || d > 2047)
-			{
+			if (d < -2048 || d > 2047) {
 				jump_size[j] = 2;
 				changed = 1;
-			}
-			else
+			} else
 				put16(at, 0xA000 | (d & 4095));
-		}
-		else
-		{
-			if (k)
-			{
+		} else {
+			if (k) {
 				put16(at, (k == 1 ? 0x8B00 : 0x8900) | 6);
 				at += 2;
 			}
@@ -336,20 +298,15 @@ void emit_call(struct Sym *s)
 
 	s->uses = 1;
 	d = (s->offset - (code_pos + 4)) >> 1;
-	if (s->defined == 1 && d >= -2040 && d <= 2047)
-	{
+	if (s->defined == 1 && d >= -2040 && d <= 2047) {
 		delayed = take_delay_slot();
 		d = (s->offset - (code_pos + 4)) >> 1;
 		emit16(0xB000 | (d & 4095));
-	}
-	else
-	{
-		if (code_pos - 2 >= delay_barrier)
-		{
+	} else {
+		if (code_pos - 2 >= delay_barrier) {
 			op = get16(code_pos - 2);
 			if (((op >> 12) == 6 || (op >> 12) == 14) && ((op >> 8) & 15) >= 4 &&
-			    ((op >> 8) & 15) <= 7 && (op & 0xF00F) != 0x6006)
-			{
+			    ((op >> 8) & 15) <= 7 && (op & 0xF00F) != 0x6006) {
 				delayed = op;
 				code_pos -= 2;
 			}

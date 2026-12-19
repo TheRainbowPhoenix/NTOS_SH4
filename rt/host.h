@@ -38,8 +38,7 @@ int string_length(char *s)
 
 int string_equal(char *a, char *b)
 {
-	while (*a && *a == *b)
-	{
+	while (*a && *a == *b) {
 		a++;
 		b++;
 	}
@@ -59,8 +58,7 @@ void print_number(int fd, unsigned int value, int width, int radix)
 	int digit;
 
 	text[15] = 0;
-	do
-	{
+	do {
 		digit = value % radix;
 		text[--i] = digit < 10 ? '0' + digit : 'A' + digit - 10;
 		value /= radix;

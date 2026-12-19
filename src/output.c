@@ -2,8 +2,7 @@
 
 /* SH ELF objects. Leading _ on C names, addends in section data. */
 
-enum
-{
+enum {
 	SECTION_TEXT = 1,
 	SECTION_RELA_TEXT,
 	SECTION_RODATA,
@@ -16,14 +15,7 @@ enum
 	SECTION_COUNT
 };
 /* Symbols 1..4 reserved for sections */
-enum
-{
-	SYMBOL_TEXT = 1,
-	SYMBOL_RODATA,
-	SYMBOL_DATA,
-	SYMBOL_BSS,
-	SYMBOL_FIRST
-};
+enum { SYMBOL_TEXT = 1, SYMBOL_RODATA, SYMBOL_DATA, SYMBOL_BSS, SYMBOL_FIRST };
 
 int needs_symbol(struct Sym *s)
 {
@@ -100,11 +92,9 @@ void copy_spool(struct Spool *s, int relocations)
 	fd = open(spool_path(s), 0, 0);
 	if (fd < 0)
 		compile_error("cannot reread a temporary file");
-	while (left > 0)
-	{
+	while (left > 0) {
 		want = left < 384 ? left : 384;
-		for (n = 0; n < want; n += got)
-		{
+		for (n = 0; n < want; n += got) {
 			got = read(fd, chunk + n, want - n);
 			if (got <= 0)
 				compile_error("temporary file truncated");
@@ -159,8 +149,7 @@ void write_object(char *path)
 		add_string_byte(0);
 	/* uninitialized named objects are placed after the static locals */
 	for (s = globals; s; s = s->next)
-		if (needs_symbol(s) && s->kind == SGLOBAL && !s->defined && !s->value)
-		{
+		if (needs_symbol(s) && s->kind == SGLOBAL && !s->defined && !s->value) {
 			bss_size = align_up(bss_size, 4);
 			s->offset = bss_size;
 			bss_size += s->type->size;
@@ -170,11 +159,9 @@ void write_object(char *path)
 	count = SYMBOL_FIRST;
 	names = 1;
 	first_global = SYMBOL_FIRST;
-	for (pass = 0; pass < 2; pass++)
-	{
+	for (pass = 0; pass < 2; pass++) {
 		for (s = globals; s; s = s->next)
-			if (needs_symbol(s) && is_local_symbol(s) != pass)
-			{
+			if (needs_symbol(s) && is_local_symbol(s) != pass) {
 				s->index = count++;
 				names += string_length(s->name) + 2;
 			}
@@ -209,8 +196,7 @@ void write_object(char *path)
 	offset = 1;
 	for (pass = 0; pass < 2; pass++)
 		for (s = globals; s; s = s->next)
-			if (needs_symbol(s) && is_local_symbol(s) != pass)
-			{
+			if (needs_symbol(s) && is_local_symbol(s) != pass) {
 				j = symbol_section(s);
 				elf_symbol(offset, j ? s->offset : 0,
 				           s->kind == SGLOBAL ? s->type->size : 0,
@@ -220,8 +206,7 @@ void write_object(char *path)
 	elf_byte(0);
 	for (pass = 0; pass < 2; pass++)
 		for (s = globals; s; s = s->next)
-			if (needs_symbol(s) && is_local_symbol(s) != pass)
-			{
+			if (needs_symbol(s) && is_local_symbol(s) != pass) {
 				elf_byte('_');
 				elf_bytes(s->name, string_length(s->name) + 1);
 			}
@@ -257,8 +242,7 @@ void compile_unit(void)
 	file_name = 0;
 	line = 0;
 	/* Local divide routines on demand */
-	if (signed_div->uses)
-	{
+	if (signed_div->uses) {
 		signed_div->offset = code_pos;
 		signed_div->defined = 1;
 		signed_div->is_static = 1;
@@ -266,8 +250,7 @@ void compile_unit(void)
 		globals = signed_div;
 		emit_divide_helper(0);
 	}
-	if (unsigned_div->uses)
-	{
+	if (unsigned_div->uses) {
 		unsigned_div->offset = code_pos;
 		unsigned_div->defined = 1;
 		unsigned_div->is_static = 1;

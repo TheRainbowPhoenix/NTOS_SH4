@@ -2,8 +2,7 @@
 
 /* Tree to three-address code. Still virtual registers here. */
 
-enum
-{
+enum {
 	INOP,
 	IIMM,
 	IADDRL,
@@ -38,21 +37,8 @@ enum
 #define TABLE_MAX 1024
 int switch_labels[SWITCH_MAX];
 int switch_label_count;
-enum
-{
-	CEQ,
-	CNE,
-	CGE,
-	CLT,
-	CGT,
-	CLE,
-	CHS,
-	CLO,
-	CHI,
-	CLS
-}; /* inverse of c is c^1 */
-struct Ins
-{
+enum { CEQ, CNE, CGE, CLT, CGT, CLE, CHS, CLO, CHI, CLS }; /* inverse of c is c^1 */
+struct Ins {
 	int op, dest, src1, src2, imm;
 	int aux, label, depth;
 	struct Sym *sym;
@@ -226,20 +212,16 @@ int gen_address(struct Node *n)
 {
 	int b, off;
 
-	if (n->op == NCOMMA)
-	{
+	if (n->op == NCOMMA) {
 		gen_value(n->lhs);
 		return gen_address(n->rhs);
 	}
-	if (n->op == NVAR)
-	{
-		if (n->sym->kind == SLOCAL && n->sym->byref)
-		{
+	if (n->op == NVAR) {
+		if (n->sym->kind == SLOCAL && n->sym->byref) {
 			address_offset = 0;
 			return n->sym->vreg - 1;
 		}
-		if (n->sym->kind == SLOCAL)
-		{
+		if (n->sym->kind == SLOCAL) {
 			address_offset = n->sym->offset;
 			return -1;
 		}
@@ -251,15 +233,12 @@ int gen_address(struct Node *n)
 		                  n->sym->section == REL_SYMBOL ? 0 : n->sym->offset,
 		                  n->sym->section == REL_SYMBOL ? n->sym : 0);
 	}
-	if (n->op == NSTR)
-	{
+	if (n->op == NSTR) {
 		address_offset = 0;
 		return ir_address(REL_STRING, n->value, 0);
 	}
-	if (n->op == NDEREF)
-	{
-		if (n->lhs->op == NADD && n->lhs->rhs->op == NNUM)
-		{
+	if (n->op == NDEREF) {
+		if (n->lhs->op == NADD && n->lhs->rhs->op == NNUM) {
 			b = gen_value(n->lhs->lhs);
 			address_offset = n->lhs->rhs->value;
 			return b;
@@ -268,8 +247,7 @@ int gen_address(struct Node *n)
 		address_offset = 0;
 		return b;
 	}
-	if (n->op == NMEMBER)
-	{
+	if (n->op == NMEMBER) {
 		b = gen_address(n->lhs);
 		off = address_offset + n->value;
 		address_offset = off;
@@ -298,8 +276,7 @@ int gen_load(struct Type *t, int base, int off)
 
 	if (is_aggregate(t))
 		return gen_address_value(base, off);
-	if (!fits_displacement(t, off))
-	{
+	if (!fits_displacement(t, off)) {
 		base = gen_address_value(base, off);
 		off = 0;
 	}
@@ -315,8 +292,7 @@ void gen_store(struct Type *t, int base, int off, int v)
 {
 	struct Ins *i;
 
-	if (!fits_displacement(t, off))
-	{
+	if (!fits_displacement(t, off)) {
 		base = gen_address_value(base, off);
 		off = 0;
 	}
@@ -341,8 +317,7 @@ int gen_binary(int op, int a, struct Node *b, int u)
 	int k, c, t, d;
 	struct Ins *i;
 
-	if (b->op == NNUM)
-	{
+	if (b->op == NNUM) {
 		c = b->value;
 		k = exact_log2(c);
 		if (op == NADD)
@@ -355,8 +330,7 @@ int gen_binary(int op, int a, struct Node *b, int u)
 			return ir_shift(a, c & 31, u ? 1 : 2);
 		if (op == NMUL && k)
 			return ir_shift(a, k, 0);
-		if (op == NAND && (c == 255 || c == 65535))
-		{ /* a mask is a zero extension */
+		if (op == NAND && (c == 255 || c == 65535)) { /* a mask is a zero extension */
 			d = new_vreg();
 			i = ir_add(IEXT, d, a, -1);
 			i->imm = c == 255 ? 1 : 2;
@@ -367,8 +341,7 @@ int gen_binary(int op, int a, struct Node *b, int u)
 			return ir_shift(a, k, 1);
 		if (op == NMOD && k && u)
 			return ir_binary(IAND, a, ir_const(c - 1));
-		if (op == NDIV && k)
-		{
+		if (op == NDIV && k) {
 			t = ir_shift(ir_shift(a, 31, 2), 32 - k, 1);
 			return ir_shift(ir_binary(IADD, a, t), k, 2);
 		}
@@ -427,8 +400,7 @@ int gen_compare_operands(struct Node *n, int *a, int *b, int *imm)
 	struct Node *r = n->rhs;
 	int cc = condition_of(n->op, n->value);
 
-	if (l->op == NNUM && r->op != NNUM)
-	{
+	if (l->op == NNUM && r->op != NNUM) {
 		l = n->rhs;
 		r = n->lhs;
 		cc = mirror_condition(cc);
@@ -480,8 +452,7 @@ int gen_call(struct Node *n)
 	struct Node *a;
 	struct Ins *x;
 
-	for (a = n->lhs; a; a = a->next)
-	{
+	for (a = n->lhs; a; a = a->next) {
 		if (c >= 16)
 			compile_error("too many args");
 		av[c++] = gen_value(a->lhs);
@@ -507,142 +478,137 @@ int gen_value(struct Node *n)
 	struct Type *ty;
 	struct Ins *x;
 
-	switch (n->op)
-	{
-		case NNUM:
-			return ir_const(n->value);
-		case NSTR:
-			return ir_address(REL_STRING, n->value, 0);
-		case NFUNCADDR:
-			n->sym->uses = 1;
-			return ir_address(REL_SYMBOL, 0, n->sym);
-		case NCOPY:
-			a = gen_address(n->lhs);
-			a = gen_address_value(a, address_offset);
-			b = gen_address(n->rhs);
-			b = gen_address_value(b, address_offset);
-			gen_block_copy(a, b, n->value, n->third->value);
-			return a;
-		case NVAR:
-			if (is_register_var(n))
-				return n->sym->vreg - 1;
-			a = gen_address(n);
-			return gen_load(n->type, a, address_offset);
-		case NDEREF:
-		case NMEMBER:
-			a = gen_address(n);
-			return gen_load(n->type, a, address_offset);
-		case NADDR:
-			a = gen_address(n->lhs);
-			return gen_address_value(a, address_offset);
-		case NCAST:
-			return ir_extend(n->type, gen_value(n->lhs));
-		case NCOMMA:
-			gen_value(n->lhs);
-			return gen_value(n->rhs);
-		case NNEG:
-			return ir_unary(INEG, gen_value(n->lhs));
-		case NBNOT:
-			return ir_unary(INOT, gen_value(n->lhs));
-		case NNOT:
-			a = gen_value(n->lhs);
-			d = new_vreg();
-			x = ir_add(ISET, d, a, -1);
-			x->aux = CEQ;
+	switch (n->op) {
+	case NNUM:
+		return ir_const(n->value);
+	case NSTR:
+		return ir_address(REL_STRING, n->value, 0);
+	case NFUNCADDR:
+		n->sym->uses = 1;
+		return ir_address(REL_SYMBOL, 0, n->sym);
+	case NCOPY:
+		a = gen_address(n->lhs);
+		a = gen_address_value(a, address_offset);
+		b = gen_address(n->rhs);
+		b = gen_address_value(b, address_offset);
+		gen_block_copy(a, b, n->value, n->third->value);
+		return a;
+	case NVAR:
+		if (is_register_var(n))
+			return n->sym->vreg - 1;
+		a = gen_address(n);
+		return gen_load(n->type, a, address_offset);
+	case NDEREF:
+	case NMEMBER:
+		a = gen_address(n);
+		return gen_load(n->type, a, address_offset);
+	case NADDR:
+		a = gen_address(n->lhs);
+		return gen_address_value(a, address_offset);
+	case NCAST:
+		return ir_extend(n->type, gen_value(n->lhs));
+	case NCOMMA:
+		gen_value(n->lhs);
+		return gen_value(n->rhs);
+	case NNEG:
+		return ir_unary(INEG, gen_value(n->lhs));
+	case NBNOT:
+		return ir_unary(INOT, gen_value(n->lhs));
+	case NNOT:
+		a = gen_value(n->lhs);
+		d = new_vreg();
+		x = ir_add(ISET, d, a, -1);
+		x->aux = CEQ;
+		return d;
+	case NEQ:
+	case NNE:
+	case NLT:
+	case NLE:
+		l1 = gen_compare_operands(n, &a, &b, &off);
+		d = new_vreg();
+		x = ir_add(ISET, d, a, b);
+		x->aux = l1;
+		x->imm = off;
+		return d;
+	case NASSIGN:
+		if (is_register_var(n->lhs)) {
+			d = n->lhs->sym->vreg - 1;
+			assign_to(d, ir_extend(n->type, gen_value(n->rhs)));
 			return d;
-		case NEQ:
-		case NNE:
-		case NLT:
-		case NLE:
-			l1 = gen_compare_operands(n, &a, &b, &off);
-			d = new_vreg();
-			x = ir_add(ISET, d, a, b);
-			x->aux = l1;
-			x->imm = off;
-			return d;
-		case NASSIGN:
-			if (is_register_var(n->lhs))
-			{
-				d = n->lhs->sym->vreg - 1;
-				assign_to(d, ir_extend(n->type, gen_value(n->rhs)));
-				return d;
-			}
-			a = gen_address(n->lhs);
-			off = address_offset;
-			b = gen_value(n->rhs);
-			gen_store(n->type, a, off, b);
-			return ir_extend(n->type, b);
-		case NOPASSIGN:
-			ty = n->lhs->type;
-			if (is_register_var(n->lhs))
-			{
-				d = n->lhs->sym->vreg - 1;
-				b = gen_binary(
-				    n->value, d, n->rhs,
-				    is_unsigned_type(ty) ||
-				        (is_unsigned_type(n->rhs->type) && n->value != NSHR));
-				assign_to(d, ir_extend(ty, b));
-				return d;
-			}
-			a = gen_address(n->lhs);
-			off = address_offset;
-			old = gen_load(ty, a, off);
-			b = gen_binary(n->value, old, n->rhs,
+		}
+		a = gen_address(n->lhs);
+		off = address_offset;
+		b = gen_value(n->rhs);
+		gen_store(n->type, a, off, b);
+		return ir_extend(n->type, b);
+	case NOPASSIGN:
+		ty = n->lhs->type;
+		if (is_register_var(n->lhs)) {
+			d = n->lhs->sym->vreg - 1;
+			b = gen_binary(n->value, d, n->rhs,
 			               is_unsigned_type(ty) ||
 			                   (is_unsigned_type(n->rhs->type) && n->value != NSHR));
-			gen_store(ty, a, off, b);
-			return ir_extend(ty, b);
-		case NPOSTINC:
-			ty = n->lhs->type;
-			if (is_register_var(n->lhs))
-			{
-				d = n->lhs->sym->vreg - 1;
-				old = ir_unary(IMOV, d);
-				assign_to(d, ir_extend(ty, ir_add_const(d, n->value)));
-				return old;
-			}
-			a = gen_address(n->lhs);
-			off = address_offset;
-			old = gen_load(ty, a, off);
-			gen_store(ty, a, off, ir_add_const(old, n->value));
+			assign_to(d, ir_extend(ty, b));
+			return d;
+		}
+		a = gen_address(n->lhs);
+		off = address_offset;
+		old = gen_load(ty, a, off);
+		b = gen_binary(n->value, old, n->rhs,
+		               is_unsigned_type(ty) ||
+		                   (is_unsigned_type(n->rhs->type) && n->value != NSHR));
+		gen_store(ty, a, off, b);
+		return ir_extend(ty, b);
+	case NPOSTINC:
+		ty = n->lhs->type;
+		if (is_register_var(n->lhs)) {
+			d = n->lhs->sym->vreg - 1;
+			old = ir_unary(IMOV, d);
+			assign_to(d, ir_extend(ty, ir_add_const(d, n->value)));
 			return old;
-		case NCALL:
-			return gen_call(n);
-		case NCOND:
-			l1 = new_label();
-			l2 = new_label();
-			d = new_vreg();
-			is_variable[d] = 1;
-			gen_branch(n->lhs, 0, l1);
-			a = gen_value(n->rhs);
-			if (a >= 0)
-				ir_add(IMOV, d, a, -1);
-			ir_jump(l2);
-			ir_label(l1);
-			a = gen_value(n->third);
-			if (a >= 0)
-				ir_add(IMOV, d, a, -1);
-			ir_label(l2);
-			return d;
-		case NLAND:
-		case NLOR:
-			l1 = new_label();
-			l2 = new_label();
-			d = new_vreg();
-			is_variable[d] = 1;
-			gen_branch(n, 0, l1);
-			x = ir_add(IIMM, d, -1, -1);
-			x->imm = 1;
-			ir_jump(l2);
-			ir_label(l1);
-			x = ir_add(IIMM, d, -1, -1);
-			x->imm = 0;
-			ir_label(l2);
-			return d;
-		default:
-			a = gen_value(n->lhs);
-			return gen_binary(n->op, a, n->rhs,
-			                  n->value || (n->type->kind == TPTR && n->op == NSHR));
+		}
+		a = gen_address(n->lhs);
+		off = address_offset;
+		old = gen_load(ty, a, off);
+		gen_store(ty, a, off, ir_add_const(old, n->value));
+		return old;
+	case NCALL:
+		return gen_call(n);
+	case NCOND:
+		l1 = new_label();
+		l2 = new_label();
+		d = new_vreg();
+		is_variable[d] = 1;
+		gen_branch(n->lhs, 0, l1);
+		a = gen_value(n->rhs);
+		if (a >= 0)
+			ir_add(IMOV, d, a, -1);
+		ir_jump(l2);
+		ir_label(l1);
+		a = gen_value(n->third);
+		if (a >= 0)
+			ir_add(IMOV, d, a, -1);
+		ir_label(l2);
+		return d;
+	case NLAND:
+	case NLOR:
+		l1 = new_label();
+		l2 = new_label();
+		d = new_vreg();
+		is_variable[d] = 1;
+		gen_branch(n, 0, l1);
+		x = ir_add(IIMM, d, -1, -1);
+		x->imm = 1;
+		ir_jump(l2);
+		ir_label(l1);
+		x = ir_add(IIMM, d, -1, -1);
+		x->imm = 0;
+		ir_label(l2);
+		return d;
+	default:
+		a = gen_value(n->lhs);
+		return gen_binary(n->op, a, n->rhs,
+		                  n->value || (n->type->kind == TPTR && n->op == NSHR));
 	}
 	return 0;
 }
@@ -651,28 +617,22 @@ void gen_branch(struct Node *n, int when, int lab)
 {
 	int a, b, cc, skip;
 
-	if (n->op >= NEQ && n->op <= NLE)
-	{
+	if (n->op >= NEQ && n->op <= NLE) {
 		cc = gen_compare_operands(n, &a, &b, &skip);
 		if (!when)
 			cc ^= 1;
 		ir_branch(cc, a, b, skip, lab);
 		return;
 	}
-	if (n->op == NNOT)
-	{
+	if (n->op == NNOT) {
 		gen_branch(n->lhs, !when, lab);
 		return;
 	}
-	if (n->op == NLAND || n->op == NLOR)
-	{
-		if ((n->op == NLOR) == when)
-		{
+	if (n->op == NLAND || n->op == NLOR) {
+		if ((n->op == NLOR) == when) {
 			gen_branch(n->lhs, when, lab);
 			gen_branch(n->rhs, when, lab);
-		}
-		else
-		{
+		} else {
 			skip = new_label();
 			gen_branch(n->lhs, !when, skip);
 			gen_branch(n->rhs, when, lab);
@@ -680,8 +640,7 @@ void gen_branch(struct Node *n, int when, int lab)
 		}
 		return;
 	}
-	if (n->op == NNUM)
-	{
+	if (n->op == NNUM) {
 		if ((n->value != 0) == when)
 			ir_jump(lab);
 		return;
@@ -700,8 +659,7 @@ void gen_switch(struct Node *n, int v)
 	int high = 0;
 	int range, fallback, i, first;
 
-	for (s = n->third; s; s = s->third)
-	{
+	for (s = n->third; s; s = s->third) {
 		s->body->value = new_label();
 		if (!count || s->value < low)
 			low = s->value;
@@ -710,15 +668,13 @@ void gen_switch(struct Node *n, int v)
 		count++;
 	}
 	fallback = break_label;
-	if (n->rhs)
-	{
+	if (n->rhs) {
 		fallback = new_label();
 		n->rhs->body->value = fallback;
 	}
 	range = high - low + 1;
 	if (count >= 5 && range > 0 && range <= TABLE_MAX && range <= 3 * count &&
-	    low > -8000000 && low < 8000000)
-	{
+	    low > -8000000 && low < 8000000) {
 		if (switch_label_count + range > SWITCH_MAX)
 			compile_error("switch tables too large");
 		first = switch_label_count;
@@ -748,91 +704,88 @@ void gen_stmt(struct Node *n)
 
 	if (!n)
 		return;
-	switch (n->op)
-	{
-		case SEXPR:
-			gen_value(n->lhs);
-			break;
-		case SBLOCK:
-			for (s = n->lhs; s; s = s->next)
-				gen_stmt(s);
-			break;
-		case SIF:
-			l1 = new_label();
-			gen_branch(n->lhs, 0, l1);
-			gen_stmt(n->rhs);
-			if (n->third)
-			{
-				l2 = new_label();
-				ir_jump(l2);
-				ir_label(l1);
-				gen_stmt(n->third);
-				ir_label(l2);
-			}
-			else
-				ir_label(l1);
-			break;
-		case SFOR:
-		case SDO:
-			ob = break_label;
-			oc = continue_label;
-			l1 = new_label();
-			break_label = new_label();
-			continue_label = new_label();
-			l3 = new_label();
-			gen_stmt(n->lhs);
-			if (n->op == SFOR && n->rhs)
-				ir_jump(l3);
-			loop_depth++;
+	switch (n->op) {
+	case SEXPR:
+		gen_value(n->lhs);
+		break;
+	case SBLOCK:
+		for (s = n->lhs; s; s = s->next)
+			gen_stmt(s);
+		break;
+	case SIF:
+		l1 = new_label();
+		gen_branch(n->lhs, 0, l1);
+		gen_stmt(n->rhs);
+		if (n->third) {
+			l2 = new_label();
+			ir_jump(l2);
 			ir_label(l1);
-			gen_stmt(n->body);
-			ir_label(continue_label);
 			gen_stmt(n->third);
-			ir_label(l3);
-			if (n->rhs)
-				gen_branch(n->rhs, 1, l1);
-			else
-				ir_jump(l1);
-			loop_depth--;
-			ir_label(break_label);
-			break_label = ob;
-			continue_label = oc;
-			break;
-		case SSWITCH:
-			ob = break_label;
-			break_label = new_label();
-			v = gen_value(n->lhs);
-			gen_switch(n, v);
-			gen_stmt(n->body);
-			ir_label(break_label);
-			break_label = ob;
-			break;
-		case SCASE:
-		case SDEFAULT:
-			ir_label(n->body->value);
-			break;
-		case SRET:
-			v = -1;
-			if (n->lhs)
-				v = ir_extend(current_function->type,
-				              gen_value(n->lhs)); /* Hidden first arg for struct return */
-			ir_add(IRET, -1, v, -1);
-			break;
-		case SBREAK:
-			ir_jump(break_label);
-			break;
-		case SCONT:
-			ir_jump(continue_label);
-			break;
-		case SLABEL:
-			if (goto_ir[n->value] < 0)
-				goto_ir[n->value] = new_label();
-			ir_label(goto_ir[n->value]);
-			break;
-		case SGOTO:
-			if (goto_ir[n->value] < 0)
-				goto_ir[n->value] = new_label();
-			ir_jump(goto_ir[n->value]);
-			break;
+			ir_label(l2);
+		} else
+			ir_label(l1);
+		break;
+	case SFOR:
+	case SDO:
+		ob = break_label;
+		oc = continue_label;
+		l1 = new_label();
+		break_label = new_label();
+		continue_label = new_label();
+		l3 = new_label();
+		gen_stmt(n->lhs);
+		if (n->op == SFOR && n->rhs)
+			ir_jump(l3);
+		loop_depth++;
+		ir_label(l1);
+		gen_stmt(n->body);
+		ir_label(continue_label);
+		gen_stmt(n->third);
+		ir_label(l3);
+		if (n->rhs)
+			gen_branch(n->rhs, 1, l1);
+		else
+			ir_jump(l1);
+		loop_depth--;
+		ir_label(break_label);
+		break_label = ob;
+		continue_label = oc;
+		break;
+	case SSWITCH:
+		ob = break_label;
+		break_label = new_label();
+		v = gen_value(n->lhs);
+		gen_switch(n, v);
+		gen_stmt(n->body);
+		ir_label(break_label);
+		break_label = ob;
+		break;
+	case SCASE:
+	case SDEFAULT:
+		ir_label(n->body->value);
+		break;
+	case SRET:
+		v = -1;
+		if (n->lhs)
+			v = ir_extend(current_function->type,
+			              gen_value(n->lhs)); /* Hidden first arg for struct return */
+		ir_add(IRET, -1, v, -1);
+		break;
+	case SBREAK:
+		ir_jump(break_label);
+		break;
+	case SCONT:
+		ir_jump(continue_label);
+		break;
+	case SLABEL:
+		if (goto_ir[n->value] < 0)
+			goto_ir[n->value] = new_label();
+		ir_label(goto_ir[n->value]);
+		break;
+	case SGOTO:
+		if (goto_ir[n->value] < 0)
+			goto_ir[n->value] = new_label();
+		ir_jump(goto_ir[n->value]);
+		break;
 	}
 }

@@ -6,8 +6,7 @@ unsigned __f_pack(int sign, int exp, unsigned m, int extra, int sticky)
 {
 	unsigned low, half;
 
-	if (extra > 0)
-	{
+	if (extra > 0) {
 		low = m & ((1u << extra) - 1);
 		half = 1u << (extra - 1);
 		m >>= extra;
@@ -15,11 +14,9 @@ unsigned __f_pack(int sign, int exp, unsigned m, int extra, int sticky)
 			m++;
 		else if (low == half && !sticky && !(m & 1))
 			;
-	}
-	else if (sticky && 0)
+	} else if (sticky && 0)
 		m++;
-	if (m >= (1u << 24))
-	{
+	if (m >= (1u << 24)) {
 		m >>= 1;
 		exp++;
 	}
@@ -42,23 +39,19 @@ int __f_msb(unsigned v)
 {
 	int n = 0;
 
-	if (v >> 16)
-	{
+	if (v >> 16) {
 		n += 16;
 		v >>= 16;
 	}
-	if (v >> 8)
-	{
+	if (v >> 8) {
 		n += 8;
 		v >>= 8;
 	}
-	if (v >> 4)
-	{
+	if (v >> 4) {
 		n += 4;
 		v >>= 4;
 	}
-	if (v >> 2)
-	{
+	if (v >> 2) {
 		n += 2;
 		v >>= 2;
 	}
@@ -80,8 +73,7 @@ unsigned __fadd(unsigned a, unsigned b)
 
 	if (__f_is_nan(a) || __f_is_nan(b))
 		return 0x7FC00000u;
-	if (ea == 255)
-	{
+	if (ea == 255) {
 		if (eb == 255 && sa != sb)
 			return 0x7FC00000u;
 		return a;
@@ -96,8 +88,7 @@ unsigned __fadd(unsigned a, unsigned b)
 		return a;
 	ma = ((a & 0x7FFFFFu) | 0x800000u) << 3;
 	mb = ((b & 0x7FFFFFu) | 0x800000u) << 3;
-	if (ea < eb || (ea == eb && ma < mb))
-	{
+	if (ea < eb || (ea == eb && ma < mb)) {
 		m = ma;
 		ma = mb;
 		mb = m;
@@ -109,15 +100,11 @@ unsigned __fadd(unsigned a, unsigned b)
 		sb = diff;
 	}
 	diff = ea - eb;
-	if (diff)
-	{
-		if (diff > 27)
-		{
+	if (diff) {
+		if (diff > 27) {
 			sticky = mb != 0;
 			mb = 0;
-		}
-		else
-		{
+		} else {
 			sticky = (mb & ((1u << diff) - 1)) != 0;
 			mb >>= diff;
 		}
@@ -133,16 +120,14 @@ unsigned __fadd(unsigned a, unsigned b)
 	if (!m)
 		return 0;
 	top = __f_msb(m);
-	if (top > 26)
-	{
+	if (top > 26) {
 		sticky = m & 1;
 		m >>= 1;
 		m |= sticky;
 		e++;
 		top = 26;
 	}
-	while (top < 26)
-	{
+	while (top < 26) {
 		m <<= 1;
 		e--;
 		top++;
@@ -171,8 +156,7 @@ unsigned __fmul(unsigned a, unsigned b)
 
 	if (__f_is_nan(a) || __f_is_nan(b))
 		return 0x7FC00000u;
-	if (ea == 255 || eb == 255)
-	{
+	if (ea == 255 || eb == 255) {
 		if ((ea == 255 && eb == 0) || (eb == 255 && ea == 0))
 			return 0x7FC00000u;
 		return ((unsigned)s << 31) | 0x7F800000u;
@@ -219,16 +203,14 @@ unsigned __fdiv(unsigned a, unsigned b)
 
 	if (__f_is_nan(a) || __f_is_nan(b))
 		return 0x7FC00000u;
-	if (ea == 255)
-	{
+	if (ea == 255) {
 		if (eb == 255)
 			return 0x7FC00000u;
 		return ((unsigned)s << 31) | 0x7F800000u;
 	}
 	if (eb == 255)
 		return (unsigned)s << 31;
-	if (eb == 0)
-	{
+	if (eb == 0) {
 		if (ea == 0)
 			return 0x7FC00000u;
 		return ((unsigned)s << 31) | 0x7F800000u;
@@ -238,11 +220,9 @@ unsigned __fdiv(unsigned a, unsigned b)
 	ma = (a & 0x7FFFFFu) | 0x800000u;
 	mb = (b & 0x7FFFFFu) | 0x800000u;
 	r = ma;
-	for (i = 0; i < 27; i++)
-	{
+	for (i = 0; i < 27; i++) {
 		q <<= 1;
-		if (r >= mb)
-		{
+		if (r >= mb) {
 			q |= 1;
 			r -= mb;
 		}
@@ -328,8 +308,7 @@ int __ftoi(unsigned a)
 {
 	unsigned v;
 
-	if ((a >> 31) == 0)
-	{
+	if ((a >> 31) == 0) {
 		v = __ftou(a);
 		return v > 0x7FFFFFFFu ? 0x7FFFFFFF : v;
 	}

@@ -16,3 +16,26 @@ citron: all
 	$(RUN) ./shlink$(EXE) -f elf -base 0x8cfd0000 -e _start -o build/citron.elf build/boot.o build/citron.o
 
 .PHONY: all citron
+
+# Neptune simulator and TRAPA 34 runtime
+NEPTUNE ?= ../neptune
+SIM = build/sh4sim
+SIMLINK = ./shlink -f bin -e _sim_start
+.PHONY: bootstrap
+bootstrap: citron
+	$(CC) -O2 $(NEPTUNE)/sh4cc/sh4sim.c -o $(SIM)
+	./sh4cc $(NEPTUNE)/sh4cc/rt/simrt.c -o build/simrt.o
+	./sh4cc sh4cc.c -o build/stage1.o
+	$(SIMLINK) -o build/stage1.bin build/simrt.o build/stage1.o
+	set -e; for src in sh4cc.c shlink.c asm/asmsh_lite.c; do \
+		tool=$${src##*/}; tool=build/$${tool%.c}; \
+		./sh4cc $$src -o $$tool.host.o; \
+		$(SIM) build/stage1.bin $$src -o $$tool.sh.o; \
+		cmp $$tool.host.o $$tool.sh.o; \
+		$(SIMLINK) -o $$tool.bin build/simrt.o $$tool.sh.o; \
+		echo "PASS $$src"; \
+	done
+	$(SIM) build/sh4cc.bin examples/citron/citron.c -o build/kernel.sh.o
+	$(SIM) build/asmsh_lite.bin examples/citron/boot.src -object build/boot.sh.o
+	$(SIM) build/shlink.bin -f elf -base 0x8cfd0000 -e _start -o build/citron.sh.elf build/boot.sh.o build/kernel.sh.o
+	cmp build/citron.elf build/citron.sh.elf

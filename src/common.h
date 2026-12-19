@@ -54,49 +54,13 @@
 #define FILE_DEPTH   12
 #define TOKEN_MAX    2048
 
-enum
-{
-	TVOID,
-	TCHAR,
-	TSHORT,
-	TINT,
-	TPTR,
-	TARR,
-	TSTRUCT,
-	TFUNC,
-	TFLOAT
-};
-enum
-{
-	SLOCAL,
-	SGLOBAL,
-	SFUNC,
-	SENUM,
-	STYPEDEF,
-	STAG,
-	SMEMBER
-};
-enum
-{
-	KEOF,
-	KNUM,
-	KID,
-	KSTR,
-	KPUNCT
-};
+enum { TVOID, TCHAR, TSHORT, TINT, TPTR, TARR, TSTRUCT, TFUNC, TFLOAT };
+enum { SLOCAL, SGLOBAL, SFUNC, SENUM, STYPEDEF, STAG, SMEMBER };
+enum { KEOF, KNUM, KID, KSTR, KPUNCT };
 /* Reloc target, symbol or section */
-enum
-{
-	REL_NONE,
-	REL_SYMBOL,
-	REL_TEXT,
-	REL_STRING,
-	REL_DATA,
-	REL_BSS
-};
+enum { REL_NONE, REL_SYMBOL, REL_TEXT, REL_STRING, REL_DATA, REL_BSS };
 /* expression nodes, then statement nodes */
-enum
-{
+enum {
 	NNUM = 1,
 	NVAR,
 	NSTR,
@@ -147,14 +111,12 @@ enum
 	SGOTO
 };
 
-struct Type
-{
+struct Type {
 	int kind, size, align, uns;
 	struct Type *base;
 	struct Sym *members;
 };
-struct Sym
-{
+struct Sym {
 	char *name;
 	struct Type *type;
 	struct Sym *next;
@@ -168,16 +130,14 @@ struct Sym
 	int byref; /* Pointer to caller's struct copy */
 	char *sig; /* f float, i integer, . varargs */
 };
-struct Node
-{
+struct Node {
 	int op, value;
 	struct Type *type;
 	struct Node *lhs, *rhs, *third, *body, *next;
 	struct Sym *sym;
 };
 /* Resume here after #include or macro expansion */
-struct Input
-{
+struct Input {
 	char *resume, *file_name;
 	int line, is_file, source_mark, expand_mark;
 };
@@ -197,8 +157,7 @@ struct Type *type_void, *type_char, *type_int, *type_uint, *type_float;
 unsigned char code[CODE_MAX];
 int code_pos;
 /* Older bytes on disk */
-struct Spool
-{
+struct Spool {
 	char *suffix;
 	int fd, flushed;
 };

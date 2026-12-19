@@ -2,14 +2,8 @@
 
 /* ELF32 output, high byte first */
 
-enum
-{
-	ELF_REL = 1,
-	ELF_EXEC = 2,
-	ELF_SH = 42
-};
-enum
-{
+enum { ELF_REL = 1, ELF_EXEC = 2, ELF_SH = 42 };
+enum {
 	SHT_PROGBITS = 1,
 	SHT_SYMTAB = 2,
 	SHT_STRTAB = 3,
@@ -17,18 +11,8 @@ enum
 	SHT_NOBITS = 8,
 	SHT_REL = 9
 };
-enum
-{
-	SHF_WRITE = 1,
-	SHF_ALLOC = 2,
-	SHF_EXECINSTR = 4,
-	SHF_INFO_LINK = 64
-};
-enum
-{
-	R_SH_DIR32 = 1,
-	R_SH_REL32 = 2
-};
+enum { SHF_WRITE = 1, SHF_ALLOC = 2, SHF_EXECINSTR = 4, SHF_INFO_LINK = 64 };
+enum { R_SH_DIR32 = 1, R_SH_REL32 = 2 };
 
 #define ELF_BUFFER 1024
 char elf_buffer[ELF_BUFFER];

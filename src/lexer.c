@@ -11,8 +11,7 @@ char token_text[TOKEN_MAX];
 int token_length;
 char *macro_name[MACRO_MAX];
 char *macro_body[MACRO_MAX];
-char *macro_params
-    [MACRO_MAX]; /* Comma list or null for plain macro */
+char *macro_params[MACRO_MAX]; /* Comma list or null for plain macro */
 char expand_arena[EXPAND_MAX];
 int expand_used;
 int next_mark = -1;
@@ -41,8 +40,7 @@ int token_serial;
 void compile_error(char *message);
 void need_progress(int *mark)
 {
-	if (*mark == token_serial)
-	{
+	if (*mark == token_serial) {
 		if (token_kind == KEOF)
 			compile_error("unexpected end of file (missing } or ; ?)");
 		compile_error(
@@ -58,8 +56,7 @@ void compile_error(char *message)
 	int n = line;
 
 	digits[i] = 0;
-	do
-	{
+	do {
 		digits[--i] = '0' + n % 10;
 		n /= 10;
 	} while (n);
@@ -131,19 +128,15 @@ void pop_input(void)
 {
 	input_depth--;
 	cursor = inputs[input_depth].resume;
-	if (inputs[input_depth].is_file)
-	{
+	if (inputs[input_depth].is_file) {
 		line = inputs[input_depth].line;
 		file_name = inputs[input_depth].file_name;
 		file_depth--;
-		if (file_fd[file_depth] >= 0)
-		{
+		if (file_fd[file_depth] >= 0) {
 			close(file_fd[file_depth]);
 			source_used = file_base[file_depth];
 		}
-	}
-	else
-	{
+	} else {
 		macro_depth--;
 		expand_used = inputs[input_depth].expand_mark;
 	}
@@ -170,16 +163,14 @@ void refill(void)
 	for (i = 0; i < kept; i++)
 		base[i] = cursor[i];
 	cursor = base;
-	while (kept < WINDOW - 1)
-	{
+	while (kept < WINDOW - 1) {
 		n = read(file_fd[level], base + kept, WINDOW - 1 - kept);
 		if (n < 0)
 			compile_error("cannot read source");
 		if (!n)
 			break;
 		for (i = 0; i < n; i++)
-			if (base[kept + i] == 26)
-			{ /* DOS end-of-file marker (Ctrl-Z) */
+			if (base[kept + i] == 26) { /* DOS end-of-file marker (Ctrl-Z) */
 				n = i;
 				eof = 1;
 				break;
@@ -265,8 +256,7 @@ void read_word(char *out)
 
 void skip_line(void)
 {
-	for (;;)
-	{
+	for (;;) {
 		refill();
 		if (!*cursor || *cursor == '\n')
 			return;
@@ -293,8 +283,7 @@ int pp_primary(void)
 	char *saved;
 
 	pp_space();
-	if (*cursor == '(')
-	{
+	if (*cursor == '(') {
 		cursor++;
 		v = pp_ternary();
 		pp_space();
@@ -302,43 +291,35 @@ int pp_primary(void)
 			cursor++;
 		return v;
 	}
-	if (*cursor == '!')
-	{
+	if (*cursor == '!') {
 		cursor++;
 		return !pp_primary();
 	}
-	if (*cursor == '~')
-	{
+	if (*cursor == '~') {
 		cursor++;
 		return ~pp_primary();
 	}
-	if (*cursor == '-')
-	{
+	if (*cursor == '-') {
 		cursor++;
 		return -pp_primary();
 	}
-	if (*cursor == '+')
-	{
+	if (*cursor == '+') {
 		cursor++;
 		return pp_primary();
 	}
-	if (*cursor == '\'')
-	{
+	if (*cursor == '\'') {
 		cursor++;
 		v = read_char();
 		if (*cursor == '\'')
 			cursor++;
 		return v;
 	}
-	if (*cursor >= '0' && *cursor <= '9')
-	{
+	if (*cursor >= '0' && *cursor <= '9') {
 		int radix = 10;
-		if (*cursor == '0')
-		{
+		if (*cursor == '0') {
 			radix = 8;
 			cursor++;
-			if (*cursor == 'x' || *cursor == 'X')
-			{
+			if (*cursor == 'x' || *cursor == 'X') {
 				radix = 16;
 				cursor++;
 			}
@@ -350,8 +331,7 @@ int pp_primary(void)
 		return v;
 	}
 	read_word(word);
-	if (string_equal(word, "defined"))
-	{
+	if (string_equal(word, "defined")) {
 		pp_space();
 		paren = *cursor == '(';
 		if (paren)
@@ -362,15 +342,13 @@ int pp_primary(void)
 			cursor++;
 		return find_macro(word) >= 0;
 	}
-	if (!word[0])
-	{
+	if (!word[0]) {
 		if (*cursor && *cursor != '\n')
 			cursor++;
 		return 0;
 	}
 	m = find_macro(word);
-	if (m >= 0 && !macro_params[m])
-	{
+	if (m >= 0 && !macro_params[m]) {
 		saved = cursor;
 		cursor = macro_body[m];
 		v = pp_ternary();
@@ -413,8 +391,7 @@ int pp_binary(int min_level)
 	int r, level;
 	char op[3];
 
-	for (;;)
-	{
+	for (;;) {
 		pp_space();
 		op[0] = cursor[0];
 		op[1] = cursor[0] ? cursor[1] : 0;
@@ -499,40 +476,33 @@ void skip_conditional(int stop_at_else)
 	int level = 0;
 	char word[256];
 
-	for (;;)
-	{
+	for (;;) {
 		refill();
 		if (!*cursor)
 			return;
-		if (*cursor == '\n')
-		{
+		if (*cursor == '\n') {
 			line++;
 			cursor++;
 			while (*cursor == ' ' || *cursor == '\t')
 				cursor++;
-			if (*cursor == '#')
-			{
+			if (*cursor == '#') {
 				cursor++;
 				read_word(word);
 				if (string_equal(word, "ifdef") || string_equal(word, "ifndef") ||
 				    string_equal(word, "if"))
 					level++;
-				else if (string_equal(word, "endif"))
-				{
+				else if (string_equal(word, "endif")) {
 					if (!level)
 						return;
 					level--;
-				}
-				else if (string_equal(word, "else") && !level && stop_at_else)
+				} else if (string_equal(word, "else") && !level && stop_at_else)
 					return;
-				else if (string_equal(word, "elif") && !level && stop_at_else)
-				{
+				else if (string_equal(word, "elif") && !level && stop_at_else) {
 					if (eval_condition())
 						return;
 				}
 			}
-		}
-		else
+		} else
 			cursor++;
 	}
 }
@@ -551,8 +521,7 @@ int find_parameter(char *body, int at, int length)
 	int k, e;
 
 	for (k = 0; k < par_count; k++)
-		if (par_len[k] == length)
-		{
+		if (par_len[k] == length) {
 			for (e = 0; e < length && par_names[par_start[k] + e] == body[at + e];
 			     e++)
 				;
@@ -573,8 +542,7 @@ void arena_put_argument(int *out, int k, int quoted)
 {
 	int i, c;
 
-	for (i = mac_start[k]; i < mac_end[k]; i++)
-	{
+	for (i = mac_start[k]; i < mac_end[k]; i++) {
 		c = expand_arena[i];
 		if (quoted && (c == '"' || c == '\\'))
 			arena_put(out, '\\');
@@ -594,8 +562,7 @@ int expand_function_macro(int m)
 	char *params = macro_params[m];
 	int out, i, j, k, c;
 
-	for (;;)
-	{
+	for (;;) {
 		refill();
 		if (*cursor == '\n' && !macro_depth)
 			line++;
@@ -604,8 +571,7 @@ int expand_function_macro(int m)
 		else
 			break;
 	}
-	if (*cursor != '(')
-	{
+	if (*cursor != '(') {
 		cursor = saved;
 		line = saved_line;
 		return 0;
@@ -613,41 +579,32 @@ int expand_function_macro(int m)
 	cursor++;
 	mac_args = 0;
 	mac_start[0] = expand_used;
-	for (;;)
-	{
+	for (;;) {
 		refill();
 		c = *cursor;
 		if (!c)
 			compile_error("unterminated macro arguments");
 		cursor++;
-		if (c == '\n')
-		{
+		if (c == '\n') {
 			if (!macro_depth)
 				line++;
 			c = ' ';
 		}
-		if (quote)
-		{
-			if (c == '\\' && *cursor)
-			{
+		if (quote) {
+			if (c == '\\' && *cursor) {
 				arena_put(&expand_used, c);
 				c = *cursor++;
-			}
-			else if (c == quote)
+			} else if (c == quote)
 				quote = 0;
-		}
-		else if (c == '"' || c == '\'')
+		} else if (c == '"' || c == '\'')
 			quote = c;
 		else if (c == '(')
 			depth++;
-		else if (c == ')')
-		{
+		else if (c == ')') {
 			if (!depth)
 				break;
 			depth--;
-		}
-		else if (c == ',' && !depth)
-		{
+		} else if (c == ',' && !depth) {
 			mac_end[mac_args] = expand_used;
 			if (++mac_args >= 8)
 				compile_error("too many macro arguments");
@@ -658,8 +615,7 @@ int expand_function_macro(int m)
 	}
 	mac_end[mac_args] = expand_used;
 	mac_args++;
-	for (i = 0; i < mac_args; i++)
-	{
+	for (i = 0; i < mac_args; i++) {
 		while (mac_start[i] < mac_end[i] && expand_arena[mac_start[i]] == ' ')
 			mac_start[i]++;
 		while (mac_end[i] > mac_start[i] && expand_arena[mac_end[i] - 1] == ' ')
@@ -668,8 +624,7 @@ int expand_function_macro(int m)
 	par_names = params;
 	par_count = 0;
 	if (params[0])
-		for (i = 0; par_count < 8; i++)
-		{
+		for (i = 0; par_count < 8; i++) {
 			par_start[par_count] = i;
 			while (params[i] && params[i] != ',')
 				i++;
@@ -679,11 +634,9 @@ int expand_function_macro(int m)
 				break;
 		}
 	out = expand_used;
-	for (i = 0; body[i];)
-	{
+	for (i = 0; body[i];) {
 		c = body[i];
-		if (is_identifier_char(c) && !(c >= '0' && c <= '9'))
-		{
+		if (is_identifier_char(c) && !(c >= '0' && c <= '9')) {
 			for (j = i; is_identifier_char(body[j]); j++)
 				;
 			k = find_parameter(body, i, j - i);
@@ -693,37 +646,28 @@ int expand_function_macro(int m)
 				for (k = i; k < j; k++)
 					arena_put(&out, body[k]);
 			i = j;
-		}
-		else if (c == '#' && body[i + 1] == '#')
-		{
+		} else if (c == '#' && body[i + 1] == '#') {
 			while (out > expand_used && expand_arena[out - 1] == ' ')
 				out--;
 			i += 2;
 			while (body[i] == ' ')
 				i++;
-		}
-		else if (c == '#')
-		{
+		} else if (c == '#') {
 			for (j = i + 1; body[j] == ' '; j++)
 				;
 			for (k = j; is_identifier_char(body[k]); k++)
 				;
 			c = find_parameter(body, j, k - j);
-			if (c < 0)
-			{
+			if (c < 0) {
 				arena_put(&out, '#');
 				i++;
-			}
-			else
-			{
+			} else {
 				arena_put(&out, '"');
 				arena_put_argument(&out, c, 1);
 				arena_put(&out, '"');
 				i = k;
 			}
-		}
-		else
-		{
+		} else {
 			arena_put(&out, c);
 			i++;
 		}
@@ -783,13 +727,10 @@ int open_source_any_case(char *path)
 	for (i = 0; i < n; i++)
 		if (path[i] == '/' || path[i] == '\\')
 			base = i + 1;
-	for (mode = 0; mode < 2; mode++)
-	{
-		for (i = 0; i < n; i++)
-		{
+	for (mode = 0; mode < 2; mode++) {
+		for (i = 0; i < n; i++) {
 			char c = path[i];
-			if (i >= base)
-			{
+			if (i >= base) {
 				if (mode == 0 && c >= 'a' && c <= 'z')
 					c -= 32;
 				if (mode == 1 && c >= 'A' && c <= 'Z')
@@ -821,24 +762,21 @@ void handle_include(void)
 		name[n++] = *cursor++;
 	name[n] = 0;
 	skip_line();
-	if (closing == '"')
-	{
+	if (closing == '"') {
 		for (i = 0; file_name[i]; i++)
 			if (file_name[i] == '/' || file_name[i] == '\\')
 				slash = i + 1;
 		path = join_path(file_name, slash, name);
 		found = open_source_any_case(path);
 	}
-	for (i = 0; !found && i < include_dir_count; i++)
-	{
+	for (i = 0; !found && i < include_dir_count; i++) {
 		path = join_path(include_dirs[i], string_length(include_dirs[i]), name);
 		found = open_source_any_case(path);
 	}
 	if (found)
 		return;
 	text = builtin_header(name);
-	if (!text)
-	{
+	if (!text) {
 		error_detail(name);
 		compile_error(": include file not found (use -I)");
 	}
@@ -853,13 +791,11 @@ void handle_directive(void)
 	int i;
 
 	read_word(word);
-	if (string_equal(word, "include"))
-	{
+	if (string_equal(word, "include")) {
 		handle_include();
 		return;
 	}
-	if (string_equal(word, "define"))
-	{
+	if (string_equal(word, "define")) {
 		char *name;
 		char body[1024];
 		char params[256];
@@ -867,32 +803,26 @@ void handle_directive(void)
 		int np = -1;
 		read_word(word);
 		name = intern_string(word, string_length(word));
-		if (*cursor == '(')
-		{
+		if (*cursor == '(') {
 			cursor++;
 			np = 0;
-			for (;;)
-			{
+			for (;;) {
 				pp_space();
-				if (*cursor == '\\' && (cursor[1] == '\n' || cursor[1] == '\r'))
-				{
+				if (*cursor == '\\' && (cursor[1] == '\n' || cursor[1] == '\r')) {
 					cursor += cursor[1] == '\n' ? 2 : 3;
 					line++;
 					continue;
 				}
-				if (*cursor == ')' || !*cursor || *cursor == '\n')
-				{
+				if (*cursor == ')' || !*cursor || *cursor == '\n') {
 					if (*cursor == ')')
 						cursor++;
 					break;
 				}
-				if (*cursor == ',')
-				{
+				if (*cursor == ',') {
 					params[np++] = *cursor++;
 					continue;
 				}
-				if (*cursor == '.')
-				{
+				if (*cursor == '.') {
 					while (*cursor == '.')
 						cursor++;
 					continue;
@@ -907,14 +837,12 @@ void handle_directive(void)
 		}
 		while (*cursor == ' ' || *cursor == '\t')
 			cursor++;
-		for (;;)
-		{
+		for (;;) {
 			refill();
 			if (!*cursor || *cursor == '\n')
 				break;
 			if (*cursor == '\\' &&
-			    (cursor[1] == '\n' || (cursor[1] == '\r' && cursor[2] == '\n')))
-			{
+			    (cursor[1] == '\n' || (cursor[1] == '\r' && cursor[2] == '\n'))) {
 				cursor += cursor[1] == '\n' ? 2 : 3;
 				line++;
 				body[n++] = ' ';
@@ -922,11 +850,9 @@ void handle_directive(void)
 			}
 			if (*cursor == '/' && cursor[1] == '/')
 				break;
-			if (*cursor == '/' && cursor[1] == '*')
-			{
+			if (*cursor == '/' && cursor[1] == '*') {
 				cursor += 2;
-				while (*cursor && !(*cursor == '*' && cursor[1] == '/'))
-				{
+				while (*cursor && !(*cursor == '*' && cursor[1] == '/')) {
 					if (*cursor == '\n')
 						line++;
 					cursor++;
@@ -947,33 +873,26 @@ void handle_directive(void)
 		define_macro(name, intern_string(body, n));
 		if (np >= 0)
 			macro_params[macro_count - 1] = intern_string(params, np);
-	}
-	else if (string_equal(word, "ifdef") || string_equal(word, "ifndef"))
-	{
+	} else if (string_equal(word, "ifdef") || string_equal(word, "ifndef")) {
 		negate = word[2] == 'n';
 		read_word(word);
 		if ((find_macro(word) >= 0) == negate)
 			skip_conditional(1);
-	}
-	else if (string_equal(word, "if"))
-	{
+	} else if (string_equal(word, "if")) {
 		if (!eval_condition())
 			skip_conditional(1);
-	}
-	else if (string_equal(word, "else") || string_equal(word, "elif"))
+	} else if (string_equal(word, "else") || string_equal(word, "elif"))
 		skip_conditional(0);
 	else if (string_equal(word, "error"))
 		compile_error("#error");
-	else if (string_equal(word, "undef"))
-	{
+	else if (string_equal(word, "undef")) {
 		int m;
 		read_word(word);
 		m = find_macro(word);
 		if (m >= 0)
 			macro_name[m] = "";
-	}
-	else if (!string_equal(word, "endif") && !string_equal(word, "pragma") &&
-	         !string_equal(word, "line") && word[0])
+	} else if (!string_equal(word, "endif") && !string_equal(word, "pragma") &&
+	           !string_equal(word, "line") && word[0])
 		compile_error("unsupported preprocessor directive");
 	skip_line();
 }
@@ -997,15 +916,13 @@ int read_char(void)
 	if (c != '\\')
 		return c;
 	c = *cursor++;
-	if (c >= '0' && c <= '7')
-	{
+	if (c >= '0' && c <= '7') {
 		value = c - '0';
 		for (i = 0; i < 2 && *cursor >= '0' && *cursor <= '7'; i++)
 			value = value * 8 + *cursor++ - '0';
 		return value;
 	}
-	if (c == 'x')
-	{
+	if (c == 'x') {
 		value = 0;
 		while (digit_value(*cursor) < 16)
 			value = value * 16 + digit_value(*cursor++);
@@ -1039,25 +956,19 @@ void read_float_literal(void)
 	unsigned ten = 0x41200000u;
 	unsigned scale;
 
-	while (*cursor >= '0' && *cursor <= '9')
-	{
-		if (digits < 9)
-		{
+	while (*cursor >= '0' && *cursor <= '9') {
+		if (digits < 9) {
 			mantissa = mantissa * 10 + (*cursor - '0');
 			if (mantissa)
 				digits++;
-		}
-		else
+		} else
 			exponent++;
 		cursor++;
 	}
-	if (*cursor == '.')
-	{
+	if (*cursor == '.') {
 		cursor++;
-		while (*cursor >= '0' && *cursor <= '9')
-		{
-			if (digits < 9)
-			{
+		while (*cursor >= '0' && *cursor <= '9') {
+			if (digits < 9) {
 				mantissa = mantissa * 10 + (*cursor - '0');
 				if (mantissa)
 					digits++;
@@ -1066,8 +977,7 @@ void read_float_literal(void)
 			cursor++;
 		}
 	}
-	if (*cursor == 'e' || *cursor == 'E')
-	{
+	if (*cursor == 'e' || *cursor == 'E') {
 		cursor++;
 		if (*cursor == '-' || *cursor == '+')
 			negative = *cursor++ == '-';
@@ -1079,15 +989,12 @@ void read_float_literal(void)
 	if (*cursor == 'f' || *cursor == 'F' || *cursor == 'l' || *cursor == 'L')
 		cursor++;
 	scale = __utof(mantissa);
-	if (exponent > 0)
-	{
+	if (exponent > 0) {
 		if (exponent > 38)
 			exponent = 38;
 		while (exponent--)
 			scale = __fmul(scale, ten);
-	}
-	else if (exponent < 0)
-	{
+	} else if (exponent < 0) {
 		value = 0;
 		negative = 0x3F800000;
 		for (value = 0; value < -exponent && value < 45; value++)
@@ -1109,14 +1016,11 @@ void next_token(void)
 	int i, length, macro;
 	char *p;
 
-	for (;;)
-	{
+	for (;;) {
 		refill();
 		c = *cursor;
-		if (!c)
-		{
-			if (input_depth > 1)
-			{
+		if (!c) {
+			if (input_depth > 1) {
 				pop_input();
 				continue;
 			}
@@ -1124,28 +1028,23 @@ void next_token(void)
 			token_text[0] = 0;
 			return;
 		}
-		if (c == '\n')
-		{
+		if (c == '\n') {
 			if (!macro_depth)
 				line++;
 			cursor++;
 			continue;
 		}
-		if (c == ' ' || c == '\t' || c == '\r')
-		{
+		if (c == ' ' || c == '\t' || c == '\r') {
 			cursor++;
 			continue;
 		}
-		if (c == '/' && cursor[1] == '/')
-		{
+		if (c == '/' && cursor[1] == '/') {
 			skip_line();
 			continue;
 		}
-		if (c == '/' && cursor[1] == '*')
-		{
+		if (c == '/' && cursor[1] == '*') {
 			cursor += 2;
-			for (;;)
-			{
+			for (;;) {
 				refill();
 				if (!*cursor || (*cursor == '*' && cursor[1] == '/'))
 					break;
@@ -1157,8 +1056,7 @@ void next_token(void)
 				cursor += 2;
 			continue;
 		}
-		if (c == '#')
-		{
+		if (c == '#') {
 			cursor++;
 			handle_directive();
 			continue;
@@ -1167,11 +1065,10 @@ void next_token(void)
 	}
 	token_length = 0;
 	token_float = 0;
-	if ((c >= '0' && c <= '9') || (c == '.' && cursor[1] >= '0' && cursor[1] <= '9'))
-	{
+	if ((c >= '0' && c <= '9') ||
+	    (c == '.' && cursor[1] >= '0' && cursor[1] <= '9')) {
 		p = cursor;
-		if (!(c == '0' && (cursor[1] == 'x' || cursor[1] == 'X')))
-		{
+		if (!(c == '0' && (cursor[1] == 'x' || cursor[1] == 'X'))) {
 			while (*p >= '0' && *p <= '9')
 				p++;
 			if (*p == '.' ||
@@ -1179,8 +1076,7 @@ void next_token(void)
 			     ((p[1] >= '0' && p[1] <= '9') || p[1] == '-' || p[1] == '+')))
 				token_float = 1;
 		}
-		if (token_float)
-		{
+		if (token_float) {
 			read_float_literal();
 			return;
 		}
@@ -1188,20 +1084,17 @@ void next_token(void)
 		token_value = 0;
 		token_unsigned = 0;
 		token_kind = KNUM;
-		if (c == '0')
-		{
+		if (c == '0') {
 			radix = 8;
 			cursor++;
-			if (*cursor == 'x' || *cursor == 'X')
-			{
+			if (*cursor == 'x' || *cursor == 'X') {
 				radix = 16;
 				cursor++;
 			}
 		}
 		while (digit_value(*cursor) < radix)
 			token_value = token_value * radix + digit_value(*cursor++);
-		while (*cursor == 'u' || *cursor == 'U' || *cursor == 'l' || *cursor == 'L')
-		{
+		while (*cursor == 'u' || *cursor == 'U' || *cursor == 'l' || *cursor == 'L') {
 			if (*cursor == 'u' || *cursor == 'U')
 				token_unsigned = 1;
 			cursor++;
@@ -1211,14 +1104,12 @@ void next_token(void)
 		token_text[0] = 0;
 		return;
 	}
-	if (is_identifier_char(c))
-	{
+	if (is_identifier_char(c)) {
 		while (is_identifier_char(*cursor) && token_length < 255)
 			token_text[token_length++] = *cursor++;
 		token_text[token_length] = 0;
 		if (token_text[0] == '_' && token_text[1] == '_' &&
-		    string_equal(token_text, "__LINE__"))
-		{
+		    string_equal(token_text, "__LINE__")) {
 			token_kind = KNUM;
 			token_value = line;
 			token_unsigned = 0;
@@ -1226,8 +1117,7 @@ void next_token(void)
 			return;
 		}
 		if (token_text[0] == '_' && token_text[1] == '_' &&
-		    string_equal(token_text, "__FILE__"))
-		{
+		    string_equal(token_text, "__FILE__")) {
 			for (token_length = 0; file_name[token_length] && token_length < 250;
 			     token_length++)
 				token_text[token_length] = file_name[token_length];
@@ -1236,16 +1126,12 @@ void next_token(void)
 			return;
 		}
 		macro = find_macro(token_text);
-		if (macro >= 0 && macro_params[macro])
-		{
-			if (expand_function_macro(macro))
-			{
+		if (macro >= 0 && macro_params[macro]) {
+			if (expand_function_macro(macro)) {
 				next_token();
 				return;
 			}
-		}
-		else if (macro >= 0)
-		{
+		} else if (macro >= 0) {
 			push_input(macro_body[macro], 0);
 			next_token();
 			return;
@@ -1253,8 +1139,7 @@ void next_token(void)
 		token_kind = KID;
 		return;
 	}
-	if (c == '\'')
-	{
+	if (c == '\'') {
 		cursor++;
 		token_value = read_char();
 		cursor++;
@@ -1263,11 +1148,9 @@ void next_token(void)
 		token_text[0] = 0;
 		return;
 	}
-	if (c == '"')
-	{
+	if (c == '"') {
 		cursor++;
-		while (*cursor && *cursor != '"')
-		{
+		while (*cursor && *cursor != '"') {
 			if (token_length >= TOKEN_MAX - 1)
 				compile_error("string too long");
 			token_text[token_length++] = read_char();
@@ -1278,14 +1161,12 @@ void next_token(void)
 		return;
 	}
 	token_kind = KPUNCT;
-	for (i = 0; i < 22; i++)
-	{
+	for (i = 0; i < 22; i++) {
 		p = punctuators[i];
 		length = 0;
 		while (p[length] && cursor[length] == p[length])
 			length++;
-		if (!p[length])
-		{
+		if (!p[length]) {
 			for (i = 0; i < length; i++)
 				token_text[i] = *cursor++;
 			token_text[length] = 0;
@@ -1304,8 +1185,7 @@ int token_is(char *s)
 
 int accept(char *s)
 {
-	if (token_is(s))
-	{
+	if (token_is(s)) {
 		next_token();
 		return 1;
 	}
@@ -1314,8 +1194,7 @@ int accept(char *s)
 
 void expect(char *s)
 {
-	if (!accept(s))
-	{
+	if (!accept(s)) {
 		error_detail("expected '");
 		error_detail(s);
 		error_detail("' before '");
@@ -1332,8 +1211,7 @@ char *spool_path(struct Spool *s)
 	int n = 0;
 	int i;
 
-	while (output_path[n] && n < 250)
-	{
+	while (output_path[n] && n < 250) {
 		spool_path_buffer[n] = output_path[n];
 		n++;
 	}
@@ -1358,11 +1236,9 @@ int window_index(struct Spool *s, char *window, int capacity, int offset)
 	int i;
 	int half = capacity / 2;
 
-	while (offset - s->flushed >= capacity)
-	{
+	while (offset - s->flushed >= capacity) {
 		spool_write(s, window, half);
-		for (i = 0; i < half; i++)
-		{
+		for (i = 0; i < half; i++) {
 			window[i] = window[i + half];
 			window[i + half] = 0;
 		}
@@ -1391,8 +1267,7 @@ int add_string_literal(int *length)
 	int start = string_size;
 	int i;
 
-	while (token_kind == KSTR)
-	{
+	while (token_kind == KSTR) {
 		for (i = 0; i < token_length; i++)
 			add_string_byte(token_text[i]);
 		next_token();

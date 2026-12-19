@@ -23,8 +23,7 @@ static void rsp_read(char *name)
 	int n, i, quoted;
 	char *start;
 
-	if (fd < 0)
-	{
+	if (fd < 0) {
 		rsp_add(name);
 		return;
 	}
@@ -34,8 +33,7 @@ static void rsp_read(char *name)
 		n = 0;
 	start = rsp_text + rsp_used;
 	i = 0;
-	while (i < n)
-	{
+	while (i < n) {
 		while (i < n && (start[i] == ' ' || start[i] == '\t' || start[i] == '\r' ||
 		                 start[i] == '\n'))
 			i++;
@@ -62,33 +60,27 @@ static char **rsp_expand(int argc, char **argv)
 	int i;
 
 	rsp_count = 0;
-	for (i = 0; i < argc; i++)
-	{
+	for (i = 0; i < argc; i++) {
 		if (i > 0 && argv[i][0] == '@' && argv[i][1])
 			rsp_read(argv[i] + 1);
 		else if (i > 0 && argv[i][0] == '-' && argv[i][1] == 'E' && !argv[i][2] &&
-		         i + 1 < argc)
-		{
+		         i + 1 < argc) {
 			diag_fd = open(argv[++i], OUTPUT_FLAGS, 438);
 			if (diag_fd < 0)
 				diag_fd = 2;
-		}
-		else
+		} else
 			rsp_add(argv[i]);
 	}
 	/* Pick up -E inside @files too */
 	{
 		int j = 0;
-		for (i = 0; i < rsp_count; i++)
-		{
+		for (i = 0; i < rsp_count; i++) {
 			if (rsp_words[i][0] == '-' && rsp_words[i][1] == 'E' &&
-			    !rsp_words[i][2] && i + 1 < rsp_count)
-			{
+			    !rsp_words[i][2] && i + 1 < rsp_count) {
 				int fd = open(rsp_words[++i], OUTPUT_FLAGS, 438);
 				if (fd >= 0)
 					diag_fd = fd;
-			}
-			else
+			} else
 				rsp_words[j++] = rsp_words[i];
 		}
 		rsp_count = j;

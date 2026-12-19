@@ -75,8 +75,7 @@ int sh4_upper(int c)
 /* First word only, ignore case */
 int sh4_is(char *text, char *ref)
 {
-	while (*text && sh4_upper(*text) == *ref)
-	{
+	while (*text && sh4_upper(*text) == *ref) {
 		text++;
 		ref++;
 	}
@@ -89,8 +88,7 @@ int sh4_pick(char *list, char *name)
 	int i = 0;
 	int first = sh4_upper(name[0]);
 
-	while (*list)
-	{
+	while (*list) {
 		if (*list == first && sh4_is(name, list))
 			return i;
 		while (*list && *list != ' ')
@@ -122,37 +120,29 @@ int sh4_number(char *text, int *value)
 	int length = 0;
 	int i, d;
 
-	if (*text == '-')
-	{
+	if (*text == '-') {
 		negative = 1;
 		text++;
-	}
-	else if (*text == '+')
+	} else if (*text == '+')
 		text++;
 	while (text[length])
 		length++;
-	if (sh4_upper(text[0]) == 'H' && text[1] == '\'')
-	{
+	if (sh4_upper(text[0]) == 'H' && text[1] == '\'') {
 		radix = 16;
 		text += 2;
 		length -= 2;
-	}
-	else if (text[0] == '0' && sh4_upper(text[1]) == 'X')
-	{
+	} else if (text[0] == '0' && sh4_upper(text[1]) == 'X') {
 		radix = 16;
 		text += 2;
 		length -= 2;
-	}
-	else if (length > 1 && sh4_upper(text[length - 1]) == 'H' &&
-	         sh4_digit(text[0]) < 10)
-	{
+	} else if (length > 1 && sh4_upper(text[length - 1]) == 'H' &&
+	           sh4_digit(text[0]) < 10) {
 		radix = 16;
 		length--;
 	}
 	if (length <= 0)
 		return 0;
-	for (i = 0; i < length; i++)
-	{
+	for (i = 0; i < length; i++) {
 		d = sh4_digit(text[i]);
 		if (d >= radix)
 			return 0;
@@ -183,8 +173,7 @@ void sh4_field(char **s, char *out)
 {
 	int n = 0;
 
-	while (**s && **s != ',' && **s != ')' && n < 63)
-	{
+	while (**s && **s != ',' && **s != ')' && n < 63) {
 		out[n++] = **s;
 		(*s)++;
 	}
@@ -201,87 +190,81 @@ int sh4_match(char *pattern, char *s, int pc, int size, int *word)
 
 	if (*pattern == '*')
 		return 1;
-	while (*pattern && *pattern != ' ')
-	{
-		switch (*pattern)
-		{
-			case 'n':
-			case 'm':
-				r = sh4_register(&s);
-				if (r < 0)
+	while (*pattern && *pattern != ' ') {
+		switch (*pattern) {
+		case 'n':
+		case 'm':
+			r = sh4_register(&s);
+			if (r < 0)
+				return 0;
+			w |= r << (*pattern == 'n' ? 8 : 4);
+			break;
+		case 'i':
+			sh4_field(&s, field);
+			if (!sh4_number(field, &v))
+				return 0;
+			w |= v & 255;
+			break;
+		case 'd':
+		case 'g':
+			sh4_field(&s, field);
+			if (!sh4_number(field, &v))
+				return 0;
+			if (v < 0 || (v & (size - 1)))
+				return 0;
+			v = v / size;
+			if (v > (*pattern == 'd' ? 15 : 255))
+				return 0;
+			w |= v;
+			break;
+		case 's':
+		case 't':
+			sh4_field(&s, field);
+			target = sh4_label(field);
+			if (target < 0)
+				return 0;
+			v = (target - (pc + 4)) >> 1;
+			r = *pattern == 's' ? 128 : 2048;
+			if (v < -r || v >= r) {
+				sh4_error_number = 1;
+				return 0;
+			}
+			w |= v & (r + r - 1);
+			break;
+		case 'p':
+			wrapped = 0;
+			if (s[0] == '@' && s[1] == '(') {
+				s += 2;
+				wrapped = 1;
+			}
+			probe = s;
+			if (*s == '@' || *s == '#' || sh4_register(&probe) >= 0)
+				return 0;
+			sh4_field(&s, field);
+			base = size == 4 ? (pc + 4) & ~3 : pc + 4;
+			target = sh4_label(field);
+			if (target >= 0)
+				v = (target - base) / size;
+			else if (!sh4_number(field, &v))
+				return 0;
+			else
+				v = wrapped ? (v - base) / size : 0;
+			if (wrapped) {
+				if (sh4_upper(s[0]) != ',' || sh4_upper(s[1]) != 'P' ||
+				    sh4_upper(s[2]) != 'C' || s[3] != ')')
 					return 0;
-				w |= r << (*pattern == 'n' ? 8 : 4);
-				break;
-			case 'i':
-				sh4_field(&s, field);
-				if (!sh4_number(field, &v))
-					return 0;
-				w |= v & 255;
-				break;
-			case 'd':
-			case 'g':
-				sh4_field(&s, field);
-				if (!sh4_number(field, &v))
-					return 0;
-				if (v < 0 || (v & (size - 1)))
-					return 0;
-				v = v / size;
-				if (v > (*pattern == 'd' ? 15 : 255))
-					return 0;
-				w |= v;
-				break;
-			case 's':
-			case 't':
-				sh4_field(&s, field);
-				target = sh4_label(field);
-				if (target < 0)
-					return 0;
-				v = (target - (pc + 4)) >> 1;
-				r = *pattern == 's' ? 128 : 2048;
-				if (v < -r || v >= r)
-				{
-					sh4_error_number = 1;
-					return 0;
-				}
-				w |= v & (r + r - 1);
-				break;
-			case 'p':
-				wrapped = 0;
-				if (s[0] == '@' && s[1] == '(')
-				{
-					s += 2;
-					wrapped = 1;
-				}
-				probe = s;
-				if (*s == '@' || *s == '#' || sh4_register(&probe) >= 0)
-					return 0;
-				sh4_field(&s, field);
-				base = size == 4 ? (pc + 4) & ~3 : pc + 4;
-				target = sh4_label(field);
-				if (target >= 0)
-					v = (target - base) / size;
-				else if (!sh4_number(field, &v))
-					return 0;
-				else
-					v = wrapped ? (v - base) / size : 0;
-				if (wrapped)
-				{
-					if (sh4_upper(s[0]) != ',' || sh4_upper(s[1]) != 'P' ||
-					    sh4_upper(s[2]) != 'C' || s[3] != ')')
-						return 0;
-					s += 4;
-				}
-				if (target >= 0 && (v < 0 || v > 255))
-				{
-					sh4_error_number = 2;
-					return 0;
-				}
-				w |= v & 255;
-				break;
-			default:
-				if (sh4_upper(*s) != *pattern)
-					return 0;
-				s++;
+				s += 4;
+			}
+			if (target >= 0 && (v < 0 || v > 255)) {
+				sh4_error_number = 2;
+				return 0;
+			}
+			w |= v & 255;
+			break;
+		default:
+			if (sh4_upper(*s) != *pattern)
+				return 0;
+			s++;
 		}
 		pattern++;
 	}
@@ -305,11 +288,9 @@ void sh4_build_index(void)
 	int table;
 	char *start, *p;
 
-	for (table = 0; table < 3; table++)
-	{
+	for (table = 0; table < 3; table++) {
 		start = sh4_table(table);
-		for (p = start; *p; p++)
-		{
+		for (p = start; *p; p++) {
 			if (sh4_entries < SH4_ENTRY_LIMIT)
 				sh4_index[sh4_entries++] = table * 4096 + (p - start);
 			while (*p != '|')
@@ -328,8 +309,7 @@ int sh4_integer(char *mnemonic, char *operands, int pc)
 
 	while (mnemonic[length])
 		length++;
-	if (length > 2 && mnemonic[length - 2] == '.')
-	{
+	if (length > 2 && mnemonic[length - 2] == '.') {
 		if (sh4_upper(mnemonic[length - 1]) == 'B')
 			size = 1;
 		if (sh4_upper(mnemonic[length - 1]) == 'W')
@@ -337,11 +317,9 @@ int sh4_integer(char *mnemonic, char *operands, int pc)
 	}
 	if (!sh4_entries)
 		sh4_build_index();
-	for (entry = 0; entry < sh4_entries; entry++)
-	{
+	for (entry = 0; entry < sh4_entries; entry++) {
 		p = sh4_table(sh4_index[entry] >> 12) + (sh4_index[entry] & 4095);
-		if (*p == first && sh4_is(mnemonic, p))
-		{
+		if (*p == first && sh4_is(mnemonic, p)) {
 			pattern = p;
 			while (*pattern != ' ')
 				pattern++;
@@ -369,14 +347,12 @@ int sh4_split(char *s, char **part)
 	part[0] = s;
 	part[1] = "";
 	part[2] = "";
-	for (; *s; s++)
-	{
+	for (; *s; s++) {
 		if (*s == '(')
 			depth++;
 		if (*s == ')')
 			depth--;
-		if (*s == ',' && !depth)
-		{
+		if (*s == ',' && !depth) {
 			*s = 0;
 			if (n >= 3)
 				return 99;
@@ -408,8 +384,7 @@ int sh4_address(char *s, int *reg)
 	if (*s != '@')
 		return -1;
 	s++;
-	if (*s == '-')
-	{
+	if (*s == '-') {
 		pre = 1;
 		s++;
 	}
@@ -445,8 +420,7 @@ int sh4_move(char *mnemonic, char *operands)
 	mode = sh4_address(part[store], &reg);
 	if (mode < 0)
 		return -1;
-	if (kind >= 3)
-	{ /* MOVS */
+	if (kind >= 3) { /* MOVS */
 		is_long = kind == 4;
 		if (mode == 12 || reg < 2 || reg > 5)
 			return -1;
@@ -456,8 +430,7 @@ int sh4_move(char *mnemonic, char *operands)
 		a = reg >= 4 ? reg : reg + 4;
 		return 0xF000 | (a << 8) | (d << 4) | (mode + 2 * is_long + store);
 	}
-	if (kind < 2)
-	{
+	if (kind < 2) {
 		a = reg == 4 ? 0 : reg == 0 ? 1 : reg == 5 ? 2 : reg == 1 ? 3 : -1;
 		d = sh4_pick(store ? "A0 X0 A1 X1" : "X0 Y0 X1 Y1", part[1 - store]);
 		if (a < 0 || d < 0 || mode == 0)
@@ -480,8 +453,7 @@ int sh4_operation(char *mnemonic, char *operands, int condition)
 
 	n = sh4_split(operands, part);
 	op = sh4_pick("PADD PSUB PAND POR PXOR PSHA PSHL PADDC PSUBC", mnemonic);
-	if (op >= 0)
-	{
+	if (op >= 0) {
 		if (n != 3 || (condition && op >= 7))
 			return -1;
 		high = op == 0   ? 0xB1
@@ -495,8 +467,7 @@ int sh4_operation(char *mnemonic, char *operands, int condition)
 		                 : 0xA0;
 		sx = sh4_pick("X0 X1 A0 A1", part[0]);
 		sy = sh4_pick("Y0 Y1 M0 M1", part[1]);
-		if (op == 1 && sx < 0)
-		{
+		if (op == 1 && sx < 0) {
 			sy = sh4_pick("Y0 Y1 M0 M1", part[0]);
 			sx = sh4_pick("X0 X1 A0 A1", part[1]);
 			high = 0x85;
@@ -507,8 +478,7 @@ int sh4_operation(char *mnemonic, char *operands, int condition)
 		return ((high + condition) << 8) | (sx << 6) | (sy << 4) | d;
 	}
 	op = sh4_pick("PABS PRND PCOPY PDEC PINC PNEG PSWAP PDMSB", mnemonic);
-	if (op >= 0)
-	{
+	if (op >= 0) {
 		if (n != 2)
 			return -1;
 		high = op == 0   ? 0x88
@@ -522,8 +492,7 @@ int sh4_operation(char *mnemonic, char *operands, int condition)
 		sx = sh4_pick("X0 X1 A0 A1", part[0]);
 		if (sx >= 0)
 			low |= sx << 6;
-		else
-		{
+		else {
 			sy = sh4_pick("Y0 Y1 M0 M1", part[0]);
 			if (sy < 0 || (op == 7))
 				return -1;
@@ -533,35 +502,29 @@ int sh4_operation(char *mnemonic, char *operands, int condition)
 		d = sh4_dsp_register(part[1]);
 		if (d < 0)
 			return -1;
-		if (condition)
-		{
-			if (op < 2)
-			{
+		if (condition) {
+			if (op < 2) {
 				high += condition + 1;
 				low |= sx >= 0 ? 0x10 : 0x40;
-			}
-			else
+			} else
 				high += condition;
 		}
 		return (high << 8) | low | d;
 	}
-	if (sh4_pick("PCLR", mnemonic) == 0)
-	{
+	if (sh4_pick("PCLR", mnemonic) == 0) {
 		d = sh4_dsp_register(part[0]);
 		if (n != 1 || d < 0)
 			return -1;
 		return ((0x8D + condition) << 8) | d;
 	}
-	if (sh4_pick("PCMP", mnemonic) == 0)
-	{
+	if (sh4_pick("PCMP", mnemonic) == 0) {
 		sx = sh4_pick("X0 X1 A0 A1", part[0]);
 		sy = sh4_pick("Y0 Y1 M0 M1", part[1]);
 		if (n != 2 || sx < 0 || sy < 0 || condition)
 			return -1;
 		return 0x8400 | (sx << 6) | (sy << 4);
 	}
-	if (sh4_pick("PMULS", mnemonic) == 0)
-	{
+	if (sh4_pick("PMULS", mnemonic) == 0) {
 		se = sh4_pick("X0 X1 Y0 A1", part[0]);
 		sf = sh4_pick("Y0 Y1 X0 A1", part[1]);
 		d = sh4_pick("M0 M1 A0 A1", part[2]);
@@ -570,8 +533,7 @@ int sh4_operation(char *mnemonic, char *operands, int condition)
 		return 0x4000 | (se << 10) | (sf << 8) | (d << 2);
 	}
 	op = sh4_pick("PSTS PLDS", mnemonic);
-	if (op >= 0 && n == 2 && !condition)
-	{
+	if (op >= 0 && n == 2 && !condition) {
 		sx = sh4_pick("MACH MACL", part[op]);
 		d = sh4_dsp_register(part[1 - op]);
 		if (sx < 0 || d < 0)
@@ -611,13 +573,11 @@ void sh4_squeeze(char *s)
 	int c;
 	int last = ' ';
 
-	while (*s)
-	{
+	while (*s) {
 		c = *s++;
 		if (c == '\t' || c == '\r' || c == '\n')
 			c = ' ';
-		if (c == ' ')
-		{
+		if (c == ' ') {
 			while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n')
 				s++;
 			if (last == ' ' || last == ',' || last == '(' || last == '+' || !*s ||
@@ -645,8 +605,7 @@ int sh4_encode(char *text, int pc, int *words)
 
 	sh4_error_number = 0;
 	sh4_squeeze(s);
-	while (*s && n < 12)
-	{
+	while (*s && n < 12) {
 		word[n++] = s;
 		while (*s && *s != ' ')
 			s++;
@@ -660,12 +619,10 @@ int sh4_encode(char *text, int pc, int *words)
 	/* single integer instruction (also the P.. ones such as PREF) */
 	if (sh4_pick("DCT DCF NOPX NOPY MOVX.W MOVX.L MOVY.W MOVS.W MOVS.L", word[0]) <
 	        0 &&
-	    n <= 2)
-	{
+	    n <= 2) {
 		/* the DSP parsers split operands in place, so integer is tried first */
 		w = sh4_integer(word[0], word[1], pc);
-		if (w >= 0)
-		{
+		if (w >= 0) {
 			words[0] = w;
 			return 1;
 		}
@@ -676,29 +633,22 @@ int sh4_encode(char *text, int pc, int *words)
 	condition = sh4_pick("DCT DCF", word[0]) + 1;
 	if (condition)
 		i = 1;
-	if (sh4_upper(word[i][0]) == 'P')
-	{
-		if (i + 2 < n && sh4_pick("PMULS", word[i + 2]) == 0)
-		{
+	if (sh4_upper(word[i][0]) == 'P') {
+		if (i + 2 < n && sh4_pick("PMULS", word[i + 2]) == 0) {
 			if (condition)
 				return -1;
 			operation = sh4_add_multiply(word[i], word[i + 1], word[i + 3]);
 			i += 4;
-		}
-		else
-		{
+		} else {
 			operation = sh4_operation(word[i], word[i + 1], condition);
 			i += 2;
 		}
 		if (operation < 0 || i > n)
 			return -1;
-	}
-	else if (condition)
+	} else if (condition)
 		return -1;
-	while (i < n)
-	{
-		if (sh4_pick("NOPX NOPY", word[i]) >= 0)
-		{
+	while (i < n) {
+		if (sh4_pick("NOPX NOPY", word[i]) >= 0) {
 			i++;
 			used++;
 			continue;
@@ -715,14 +665,12 @@ int sh4_encode(char *text, int pc, int *words)
 		moves |= w & 0x7FF;
 		used++;
 		i += 2;
-		if (operation < 0 && n == 2)
-		{
+		if (operation < 0 && n == 2) {
 			words[0] = w;
 			return 1;
 		}
 	}
-	if (operation >= 0)
-	{
+	if (operation >= 0) {
 		words[0] = 0xF800 | moves;
 		words[1] = operation;
 		return 2;

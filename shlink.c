@@ -41,8 +41,7 @@ void fail(char *message, char *detail)
 {
 	say("shlink: ");
 	say(message);
-	if (detail)
-	{
+	if (detail) {
 		say(": ");
 		say(detail);
 	}
@@ -143,11 +142,9 @@ int find_symbol_table(char *object)
 	int i;
 	char *h;
 
-	for (i = 0; i < section_count(object); i++)
-	{
+	for (i = 0; i < section_count(object); i++) {
 		h = section_header(object, i);
-		if (get_word(h + 4) == SHT_SYMTAB)
-		{
+		if (get_word(h + 4) == SHT_SYMTAB) {
 			symbol_table = object + get_word(h + 16);
 			symbol_names =
 			    object + get_word(section_header(object, get_word(h + 24)) + 16);
@@ -175,24 +172,20 @@ void layout(void)
 	char *h;
 	int align;
 
-	for (cls = 0; cls < 4; cls++)
-	{
-		if (cls == 2)
-		{
+	for (cls = 0; cls < 4; cls++) {
+		if (cls == 2) {
 			address = round_up(address, 4);
 			text_end = address;
 			if (pe)
 				address = round_up(address, PE_FIRST_SECTION);
 			data_start = address;
 		}
-		if (cls == 3)
-		{
+		if (cls == 3) {
 			address = round_up(address, 4);
 			data_end = address;
 		}
 		for (o = 0; o < object_count; o++)
-			for (i = 0; i < section_count(objects[o]); i++)
-			{
+			for (i = 0; i < section_count(objects[o]); i++) {
 				h = section_header(objects[o], i);
 				if (section_class(h) != cls)
 					continue;
@@ -212,18 +205,15 @@ void resolve_symbols(void)
 	char *s;
 	int section, bind, g, size;
 
-	for (o = 0; o < object_count; o++)
-	{
+	for (o = 0; o < object_count; o++) {
 		n = find_symbol_table(objects[o]);
-		for (i = 1; i < n; i++)
-		{
+		for (i = 1; i < n; i++) {
 			s = symbol_table + 16 * i;
 			section = get_half(s + 14);
 			bind = (s[12] & 255) >> 4;
 			if (section == SHN_COMMON_BLOCK)
 				continue;
-			if (section && section != SHN_ABSOLUTE)
-			{
+			if (section && section != SHN_ABSOLUTE) {
 				if (section >= section_count(objects[o]))
 					fail("damaged symbol table", object_names[o]);
 				set_word(s + 4,
@@ -233,12 +223,10 @@ void resolve_symbols(void)
 			if (!section || !bind)
 				continue;
 			g = find_global(symbol_names + get_word(s));
-			if (g >= 0)
-			{
+			if (g >= 0) {
 				if (bind == 2 || object_lib[o])
 					continue;
-				if (global_lib[g])
-				{
+				if (global_lib[g]) {
 					global_entry[g] = s;
 					global_lib[g] = 0;
 					continue;
@@ -253,11 +241,9 @@ void resolve_symbols(void)
 		}
 	}
 	/* common blocks without a real definition get space after bss */
-	for (o = 0; o < object_count; o++)
-	{
+	for (o = 0; o < object_count; o++) {
 		n = find_symbol_table(objects[o]);
-		for (i = 1; i < n; i++)
-		{
+		for (i = 1; i < n; i++) {
 			s = symbol_table + 16 * i;
 			if (get_half(s + 14) != SHN_COMMON_BLOCK ||
 			    find_global(symbol_names + get_word(s)) >= 0)
@@ -274,11 +260,9 @@ void resolve_symbols(void)
 		}
 	}
 	/* references copy the definition */
-	for (o = 0; o < object_count; o++)
-	{
+	for (o = 0; o < object_count; o++) {
 		n = find_symbol_table(objects[o]);
-		for (i = 1; i < n; i++)
-		{
+		for (i = 1; i < n; i++) {
 			s = symbol_table + 16 * i;
 			section = get_half(s + 14);
 			if (section && section != SHN_COMMON_BLOCK)
@@ -303,11 +287,9 @@ int walk_relocations(int mode, int data_places)
 	int type, offset, address, value, info;
 	int symbols, cls, section, section_index, section_value;
 
-	for (o = 0; o < object_count; o++)
-	{
+	for (o = 0; o < object_count; o++) {
 		symbols = find_symbol_table(objects[o]);
-		for (i = 0; i < section_count(objects[o]); i++)
-		{
+		for (i = 0; i < section_count(objects[o]); i++) {
 			h = section_header(objects[o], i);
 			type = get_word(h + 4);
 			if (type == SHT_REL)
@@ -321,8 +303,7 @@ int walk_relocations(int mode, int data_places)
 			if (mode && (cls == 2) != data_places)
 				continue;
 			count = get_word(h + 20) / 12;
-			for (j = 0; j < count; j++)
-			{
+			for (j = 0; j < count; j++) {
 				r = objects[o] + get_word(h + 16) + 12 * j;
 				offset = get_word(r);
 				info = get_word(r + 4);
@@ -338,8 +319,7 @@ int walk_relocations(int mode, int data_places)
 				place = objects[o] + get_word(target + 16) + offset;
 				address = get_word(target + 12) + offset;
 				section = get_half(s + 14);
-				if (!mode)
-				{
+				if (!mode) {
 					value = get_word(place) + get_word(s + 4) + get_word(r + 8);
 					if (type == R_SH_REL32)
 						value -= address;
@@ -352,24 +332,19 @@ int walk_relocations(int mode, int data_places)
 				if (address & 3)
 					fail("misaligned relocation", object_names[o]);
 				total++;
-				if (mode == 3)
-				{
+				if (mode == 3) {
 					if (site_count >= site_capacity)
 						fail("too many relocations", object_names[o]);
 					sites[site_count++] = address;
 				}
-				if (mode == 2)
-				{
+				if (mode == 2) {
 					value = get_word(place);
 					section_index = 1;
 					section_value = base;
-					if (get_word(s + 4) - data_end >= 0)
-					{
+					if (get_word(s + 4) - data_end >= 0) {
 						section_index = 3;
 						section_value = data_end;
-					}
-					else if (get_word(s + 4) - data_start >= 0)
-					{
+					} else if (get_word(s + 4) - data_start >= 0) {
 						section_index = 2;
 						section_value = data_start;
 					}
@@ -392,8 +367,7 @@ void write_contents(int from_class, int to_class, int file_base)
 
 	for (cls = from_class; cls <= to_class; cls++)
 		for (o = 0; o < object_count; o++)
-			for (i = 0; i < section_count(objects[o]); i++)
-			{
+			for (i = 0; i < section_count(objects[o]); i++) {
 				h = section_header(objects[o], i);
 				if (section_class(h) != cls)
 					continue;
@@ -508,8 +482,7 @@ void sort_sites(void)
 	int gap, i, j, v;
 
 	for (gap = site_count / 2; gap > 0; gap = gap / 2)
-		for (i = gap; i < site_count; i++)
-		{
+		for (i = gap; i < site_count; i++) {
 			v = sites[i];
 			for (j = i; j >= gap && sites[j - gap] - v > 0; j -= gap)
 				sites[j] = sites[j - gap];
@@ -523,8 +496,7 @@ int pe_relocations(int emit)
 	int i, j, page, count, size;
 	int total = 0;
 
-	for (i = 0; i < site_count; i = j)
-	{
+	for (i = 0; i < site_count; i = j) {
 		page = (sites[i] - PE_IMAGE_BASE) & ~4095;
 		for (j = i; j < site_count && ((sites[j] - PE_IMAGE_BASE) & ~4095) == page;
 		     j++)
@@ -541,11 +513,9 @@ int pe_relocations(int emit)
 		if ((j - i) & 1)
 			le16(0);
 	}
-	if (!site_count)
-	{
+	if (!site_count) {
 		total = 8;
-		if (emit)
-		{
+		if (emit) {
 			le32(0);
 			le32(8);
 		}
@@ -558,13 +528,11 @@ void pe_section(char *name, int vsize, int rva, int raw_size, int raw_offset,
 {
 	int i = 0;
 
-	while (i < 8 && name[i])
-	{
+	while (i < 8 && name[i]) {
 		elf_byte(name[i]);
 		i++;
 	}
-	while (i < 8)
-	{
+	while (i < 8) {
 		elf_byte(0);
 		i++;
 	}
@@ -586,8 +554,7 @@ void check_loader_pattern(void)
 	char *h, *p;
 
 	for (o = 0; o < object_count; o++)
-		for (i = 0; i < section_count(objects[o]); i++)
-		{
+		for (i = 0; i < section_count(objects[o]); i++) {
 			h = section_header(objects[o], i);
 			cls = section_class(h);
 			if (cls < 0 || cls == 3)
@@ -595,8 +562,7 @@ void check_loader_pattern(void)
 			p = objects[o] + get_word(h + 16);
 			n = get_word(h + 20);
 			window = -1;
-			for (k = 0; k < n; k++)
-			{
+			for (k = 0; k < n; k++) {
 				window = (window << 8) | (p[k] & 255);
 				if (((window >> 16) & 65535) == 0x0810 && !(window & 65535))
 					say("shlink: warning: bytes 08 10 00 00 present; the NTOS EX-word loader will "
@@ -621,8 +587,7 @@ void patch_program_name(char *output)
 		if (output[i] == '/' || output[i] == '\\')
 			start = i + 1;
 	for (o = 0; o < object_count; o++)
-		for (i = 0; i < section_count(objects[o]); i++)
-		{
+		for (i = 0; i < section_count(objects[o]); i++) {
 			h = section_header(objects[o], i);
 			if (section_class(h) != 2 && section_class(h) != 1)
 				continue;
@@ -632,8 +597,8 @@ void patch_program_name(char *output)
 			p = objects[o] + get_word(h + 16) + (address - get_word(h + 12));
 			if (p[0] != '@')
 				return;
-			for (n = 0; n < 15 && output[start + n] && output[start + n] != '.'; n++)
-			{
+			for (n = 0; n < 15 && output[start + n] && output[start + n] != '.';
+			     n++) {
 				c = output[start + n];
 				if (c >= 'a' && c <= 'z')
 					c -= 32;
@@ -737,8 +702,7 @@ void print_map(void)
 {
 	int i, n;
 
-	for (i = 0; i < global_count; i++)
-	{
+	for (i = 0; i < global_count; i++) {
 		print_hex(get_word(global_entry[i] + 4));
 		write(map_fd, " ", 1);
 		for (n = 0; global_name[i][n]; n++)
@@ -754,13 +718,11 @@ int parse_address(char *s)
 	int radix = 10;
 	int d;
 
-	if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X'))
-	{
+	if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) {
 		radix = 16;
 		s += 2;
 	}
-	while (*s)
-	{
+	while (*s) {
 		d = *s >= '0' && *s <= '9' ? *s - '0' : (*s | 32) - 'a' + 10;
 		if (d < 0 || d >= radix)
 			fail("bad address", s);
@@ -776,14 +738,11 @@ static int entry_address(char *entry_name)
 
 	if (entry_name)
 		g = find_global(entry_name);
-	else if (pe)
-	{
+	else if (pe) {
 		g = find_global("_ntos_entry");
 		if (g < 0)
 			g = find_global("_main");
-	}
-	else
-	{
+	} else {
 		g = find_global("_edl_entry");
 		if (g < 0)
 			g = find_global("_edl_main");
@@ -806,14 +765,12 @@ static int tool_main(int argc, char **argv)
 	int have_base = 0;
 	int entry;
 
-	for (i = 1; i < argc; i++)
-	{
+	for (i = 1; i < argc; i++) {
 		if (string_equal(argv[i], "-o") && i + 1 < argc)
 			output = argv[++i];
 		else if (string_equal(argv[i], "-e") && i + 1 < argc)
 			entry_name = argv[++i];
-		else if (string_equal(argv[i], "-f") && i + 1 < argc)
-		{
+		else if (string_equal(argv[i], "-f") && i + 1 < argc) {
 			i++;
 			if (string_equal(argv[i], "bin"))
 				flat = 1;
@@ -821,31 +778,24 @@ static int tool_main(int argc, char **argv)
 				pe = 1;
 			else if (!string_equal(argv[i], "edl") && !string_equal(argv[i], "elf"))
 				fail("unknown format", argv[i]);
-		}
-		else if (string_equal(argv[i], "-base") && i + 1 < argc)
-		{
+		} else if (string_equal(argv[i], "-base") && i + 1 < argc) {
 			base = parse_address(argv[++i]);
 			have_base = 1;
-		}
-		else if (string_equal(argv[i], "-map"))
+		} else if (string_equal(argv[i], "-map"))
 			map = 1;
-		else if (string_equal(argv[i], "-M") && i + 1 < argc)
-		{ /* Debugger map, address then name */
+		else if (string_equal(argv[i], "-M") &&
+		         i + 1 < argc) { /* Debugger map, address then name */
 			map = 2;
 			mapname = argv[++i];
-		}
-		else if (string_equal(argv[i], "-l") && i + 1 < argc)
-		{
+		} else if (string_equal(argv[i], "-l") && i + 1 < argc) {
 			load_object(argv[++i]);
 			object_lib[object_count - 1] = 1;
-		}
-		else if (argv[i][0] == '-')
+		} else if (argv[i][0] == '-')
 			fail("unknown option", argv[i]);
 		else
 			load_object(argv[i]);
 	}
-	if (!output || !object_count)
-	{
+	if (!output || !object_count) {
 		say("usage: shlink [-f elf|edl|bin|exe] [-e symbol] [-base address] [-map] -o output input.obj "
 		    "...\n");
 		return 2;
@@ -880,8 +830,7 @@ static int tool_main(int argc, char **argv)
 	if (!elf_close())
 		fail("cannot write output", output);
 
-	if (map == 2)
-	{
+	if (map == 2) {
 		map_fd = open(mapname, OUTPUT_FLAGS, 420);
 		if (map_fd < 0)
 			fail("cannot open map file", mapname);

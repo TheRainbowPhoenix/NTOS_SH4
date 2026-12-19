@@ -31,8 +31,7 @@ void write_map(void)
 	struct Sym *s;
 
 	for (s = globals; s; s = s->next)
-		if (s->kind == SFUNC && s->defined)
-		{
+		if (s->kind == SFUNC && s->defined) {
 			print_number(1, s->offset, 8, 16);
 			print_to(1, " ");
 			print_to(1, s->name);
@@ -57,8 +56,7 @@ void write_listing(char *path)
 	if (fd < 0)
 		compile_error("cannot write listing");
 	print_to(fd, "ASMSH-PY LISTING\n\n");
-	for (i = 0; i < code_pos; i += 2)
-	{
+	for (i = 0; i < code_pos; i += 2) {
 		word = get16(i);
 		print_number(fd, i / 2 + 1, 5, 10);
 		print_to(fd, " ");
@@ -88,15 +86,13 @@ static int tool_main(int argc, char **argv)
 #ifdef __SH4CC__
 	include_dirs[include_dir_count++] = "\\TC\\INCLUDE";
 #endif
-	for (i = 1; i < argc; i++)
-	{
+	for (i = 1; i < argc; i++) {
 		arg = argv[i];
 		if (string_equal(arg, "-o") && i + 1 < argc)
 			output = argv[++i];
 		else if (string_equal(arg, "-map"))
 			map = 1;
-		else if (arg[0] == '-' && arg[1] == 'D')
-		{
+		else if (arg[0] == '-' && arg[1] == 'D') {
 			/* -Dname or -Dname=value */
 			char *spec = arg[2] ? arg + 2 : argv[++i];
 			int n = 0;
@@ -106,32 +102,25 @@ static int tool_main(int argc, char **argv)
 			    intern_string(spec, n),
 			    spec[n] ? intern_string(spec + n + 1, string_length(spec + n + 1))
 				        : "1");
-		}
-		else if (string_equal(arg, "-list") && i + 1 < argc)
+		} else if (string_equal(arg, "-list") && i + 1 < argc)
 			listing = argv[++i];
-		else if (arg[0] == '-' && arg[1] == 'I')
-		{
+		else if (arg[0] == '-' && arg[1] == 'I') {
 			if (include_dir_count >= 16)
 				compile_error("too many -I options");
 			include_dirs[include_dir_count++] = arg[2] ? arg + 2 : argv[++i];
-		}
-		else if (arg[0] == '-' && arg[1] != 'c')
-		{
+		} else if (arg[0] == '-' && arg[1] != 'c') {
 			error_detail(arg);
 			compile_error(": unknown option");
-		}
-		else if (arg[0] != '-')
+		} else if (arg[0] != '-')
 			input = arg;
 	}
-	if (!input || !output)
-	{
+	if (!input || !output) {
 		print_text(
 		    "usage: sh4cc [-I dir] [-map] [-list file.lis] input.c -o output.obj\n");
 		return 2;
 	}
 	output_path = output;
-	if (!open_source(input))
-	{
+	if (!open_source(input)) {
 		print_text("cannot open ");
 		print_text(input);
 		print_text("\n");

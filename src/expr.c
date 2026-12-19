@@ -68,14 +68,12 @@ int fold_constant(int op, int a, int b, int uns)
 		return a - b;
 	if (op == NMUL)
 		return a * b;
-	if (op == NDIV)
-	{
+	if (op == NDIV) {
 		if (uns)
 			return x / y;
 		return a / b;
 	}
-	if (op == NMOD)
-	{
+	if (op == NMOD) {
 		if (uns)
 			return x % y;
 		return a % b;
@@ -88,8 +86,7 @@ int fold_constant(int op, int a, int b, int uns)
 		return a ^ b;
 	if (op == NSHL)
 		return a << b;
-	if (op == NSHR)
-	{
+	if (op == NSHR) {
 		if (uns)
 			return x >> b;
 		return a >> b;
@@ -98,8 +95,7 @@ int fold_constant(int op, int a, int b, int uns)
 		return a == b;
 	if (op == NNE)
 		return a != b;
-	if (op == NLT)
-	{
+	if (op == NLT) {
 		if (uns)
 			return x < y;
 		return a < b;
@@ -139,8 +135,7 @@ struct Node *runtime_call(char *name, struct Node *a, struct Node *b,
 	x->type = a->type;
 	call->lhs = x;
 	call->value = 1;
-	if (b)
-	{
+	if (b) {
 		x->next = new_node(NCAST, b, 0);
 		x->next->type = b->type;
 		call->value = 2;
@@ -156,8 +151,7 @@ struct Node *convert_value(struct Node *n, struct Type *to)
 
 	if (is_float(n->type) == is_float(to))
 		return n;
-	if (is_float(to))
-	{
+	if (is_float(to)) {
 		from_unsigned = is_unsigned_type(n->type) && n->type->size == 4;
 		if (n->op == NNUM)
 			return float_number(from_unsigned ? __utof(n->value) : __itof(n->value));
@@ -166,17 +160,14 @@ struct Node *convert_value(struct Node *n, struct Type *to)
 	if (to->kind == TPTR || to->kind == TARR || to->kind == TSTRUCT ||
 	    to->kind == TVOID)
 		return n;
-	if (n->op == NNUM)
-	{
+	if (n->op == NNUM) {
 		r = new_number(to->uns && to->size == 4 ? __ftou(n->value)
 		                                        : __ftoi(n->value));
 		r->type = to->size < 4 ? type_int : to;
-	}
-	else
+	} else
 		r = runtime_call(to->uns && to->size == 4 ? "__ftou" : "__ftoi", n, 0,
 		                 to->uns && to->size == 4 ? type_uint : type_int);
-	if (to->size < 4)
-	{
+	if (to->size < 4) {
 		r = new_node(NCAST, r, 0);
 		r->type = to;
 	}
@@ -215,13 +206,11 @@ struct Node *float_binary(int op, struct Node *a, struct Node *b)
 		name = "__flt";
 	else if (op == NLE)
 		name = "__fle";
-	else
-	{
+	else {
 		compile_error("operator not allowed on floating point");
 		name = 0;
 	}
-	if (a->op == NNUM && b->op == NNUM)
-	{
+	if (a->op == NNUM && b->op == NNUM) {
 		x = a->value;
 		y = b->value;
 		if (op == NADD)
@@ -255,8 +244,8 @@ struct Node *new_binary(int op, struct Node *a, struct Node *b)
 	uns = is_unsigned_type(a->type) || is_unsigned_type(b->type);
 	if (op == NSHL || op == NSHR)
 		uns = is_unsigned_type(a->type);
-	if (a->op == NNUM && b->op == NNUM && !((op == NDIV || op == NMOD) && !b->value))
-	{
+	if (a->op == NNUM && b->op == NNUM &&
+	    !((op == NDIV || op == NMOD) && !b->value)) {
 		n = new_number(fold_constant(op, a->value, b->value, uns));
 		if (uns && op < NEQ)
 			n->type = type_uint;
@@ -281,21 +270,18 @@ struct Node *new_add_sub(int op, struct Node *a, struct Node *b)
 {
 	struct Node *n;
 
-	if (op == NADD && !is_pointer(a->type) && is_pointer(b->type))
-	{
+	if (op == NADD && !is_pointer(a->type) && is_pointer(b->type)) {
 		n = a;
 		a = b;
 		b = n;
 	}
 	if (!is_pointer(a->type))
 		return new_binary(op, a, b);
-	if (is_pointer(b->type))
-	{
+	if (is_pointer(b->type)) {
 		n = new_binary(NSUB, a, b);
 		n->type = type_int;
 		n->value = 0;
-		if (a->type->base->size > 1)
-		{
+		if (a->type->base->size > 1) {
 			n = new_binary(NDIV, n, new_number(a->type->base->size));
 			n->value = 0;
 			n->type = type_int;
@@ -328,8 +314,7 @@ struct Node *new_member(struct Node *a, char *name)
 	if (a->type->kind != TSTRUCT)
 		compile_error("member access on a non-struct");
 	m = find_in_list(a->type->members, name);
-	if (!m)
-	{
+	if (!m) {
 		error_detail(name);
 		compile_error(": no such member");
 	}
@@ -374,8 +359,7 @@ struct Node *parse_call(struct Sym *function, struct Node *pointer,
 
 	call->sym = function;
 	call->type = result;
-	if (result->kind == TSTRUCT)
-	{ /* Hidden first arg points at result */
+	if (result->kind == TSTRUCT) { /* Hidden first arg points at result */
 		temp = new_temp(result);
 		arg = new_node(NCAST, new_node(NADDR, temp, 0), 0);
 		arg->lhs->type = pointer_to(result);
@@ -383,11 +367,9 @@ struct Node *parse_call(struct Sym *function, struct Node *pointer,
 		call->lhs = last = arg;
 		call->value = 1;
 	}
-	for (int pg = -1; !accept(")"); need_progress(&pg))
-	{
+	for (int pg = -1; !accept(")"); need_progress(&pg)) {
 		value = parse_assignment();
-		if (value->type->kind == TSTRUCT)
-		{ /* Pass address of private copy */
+		if (value->type->kind == TSTRUCT) { /* Pass address of private copy */
 			struct Node *t = new_temp(value->type);
 			struct Node *addr = new_node(NADDR, t, 0);
 			addr->type = pointer_to(value->type);
@@ -396,8 +378,7 @@ struct Node *parse_call(struct Sym *function, struct Node *pointer,
 		}
 		arg = new_node(NCAST, value, 0);
 		if (function && function->sig && signature_at(function->sig, call->value) &&
-		    signature_at(function->sig, call->value) != '.')
-		{
+		    signature_at(function->sig, call->value) != '.') {
 			if (signature_at(function->sig, call->value) == 'f')
 				arg->lhs = convert_value(arg->lhs, type_float);
 			else if (is_float(arg->lhs->type))
@@ -412,8 +393,7 @@ struct Node *parse_call(struct Sym *function, struct Node *pointer,
 		call->value++;
 		accept(",");
 	}
-	if (temp)
-	{
+	if (temp) {
 		struct Node *both = new_node(NCOMMA, call, temp);
 		both->type = result;
 		return both;
@@ -425,32 +405,22 @@ struct Node *parse_postfix(struct Node *n)
 {
 	struct Node *m;
 
-	for (;;)
-	{
-		if (accept("["))
-		{
+	for (;;) {
+		if (accept("[")) {
 			m = parse_expression();
 			expect("]");
 			n = new_deref(new_add_sub(NADD, n, m));
-		}
-		else if (accept("."))
-		{
+		} else if (accept(".")) {
 			n = new_member(n, token_text);
 			next_token();
-		}
-		else if (accept("->"))
-		{
+		} else if (accept("->")) {
 			n = new_member(new_deref(n), token_text);
 			next_token();
-		}
-		else if (accept("("))
-		{
+		} else if (accept("(")) {
 			if (!is_pointer(n->type) || n->type->base->kind != TFUNC)
 				compile_error("called object is not a function");
 			n = parse_call(0, n, n->type->base->base);
-		}
-		else if ((token_is("++") || token_is("--")) && is_float(n->type))
-		{
+		} else if ((token_is("++") || token_is("--")) && is_float(n->type)) {
 			/* Undo increment for postfix */
 			m = new_node(NASSIGN, n,
 			             float_binary(token_is("++") ? NADD : NSUB, n,
@@ -459,9 +429,7 @@ struct Node *parse_postfix(struct Node *n)
 			n = float_binary(token_is("++") ? NSUB : NADD, m,
 			                 float_number(0x3F800000));
 			next_token();
-		}
-		else if (token_is("++") || token_is("--"))
-		{
+		} else if (token_is("++") || token_is("--")) {
 			m = new_node(NPOSTINC, n, 0);
 			m->value = token_is("++") ? 1 : -1;
 			if (is_pointer(n->type))
@@ -469,8 +437,7 @@ struct Node *parse_postfix(struct Node *n)
 			m->type = n->type;
 			n = m;
 			next_token();
-		}
-		else
+		} else
 			return n;
 	}
 }
@@ -482,14 +449,12 @@ struct Node *parse_primary(void)
 	int i;
 	char name[256];
 
-	if (accept("("))
-	{
+	if (accept("(")) {
 		n = parse_expression();
 		expect(")");
 		return n;
 	}
-	if (token_kind == KNUM)
-	{
+	if (token_kind == KNUM) {
 		n = new_number(token_value);
 		if (token_unsigned)
 			n->type = type_uint;
@@ -498,8 +463,7 @@ struct Node *parse_primary(void)
 		next_token();
 		return n;
 	}
-	if (token_kind == KSTR)
-	{
+	if (token_kind == KSTR) {
 		n = new_node(NSTR, 0, 0);
 		n->value = add_string_literal(&i);
 		n->type = array_of(type_char, i);
@@ -513,15 +477,13 @@ struct Node *parse_primary(void)
 	s = find_symbol(name);
 	if (!s && token_is("("))
 		s = add_global(name, SFUNC, type_int);
-	if (!s)
-	{
+	if (!s) {
 		error_detail(name);
 		compile_error(": undeclared identifier");
 	}
 	if (s->kind == SENUM)
 		return new_number(s->value);
-	if (s->kind == SFUNC)
-	{
+	if (s->kind == SFUNC) {
 		if (accept("("))
 			return parse_call(s, 0, s->type);
 		n = new_node(NFUNCADDR, 0, 0);
@@ -539,11 +501,9 @@ struct Node *parse_unary(void)
 	char name[256];
 	int op;
 
-	if (accept("-"))
-	{
+	if (accept("-")) {
 		a = parse_unary();
-		if (is_float(a->type))
-		{
+		if (is_float(a->type)) {
 			if (a->op == NNUM)
 				return float_number(__fneg(a->value));
 			n = new_node(NXOR, a, new_number(0x80000000));
@@ -560,15 +520,13 @@ struct Node *parse_unary(void)
 	}
 	if (accept("+"))
 		return parse_unary();
-	if (accept("!"))
-	{
+	if (accept("!")) {
 		a = parse_unary();
 		if (a->op == NNUM)
 			return new_number(a->value == 0);
 		return new_node(NNOT, truth(a), 0);
 	}
-	if (accept("~"))
-	{
+	if (accept("~")) {
 		a = parse_unary();
 		if (a->op == NNUM)
 			return new_number(~a->value);
@@ -579,8 +537,7 @@ struct Node *parse_unary(void)
 	}
 	if (accept("*"))
 		return new_deref(parse_unary());
-	if (accept("&"))
-	{
+	if (accept("&")) {
 		a = parse_unary();
 		if (a->op == NFUNCADDR)
 			return a;
@@ -590,13 +547,11 @@ struct Node *parse_unary(void)
 		n->type = pointer_to(a->type);
 		return n;
 	}
-	if (token_is("++") || token_is("--"))
-	{
+	if (token_is("++") || token_is("--")) {
 		op = token_is("++") ? NADD : NSUB;
 		next_token();
 		a = parse_unary();
-		if (is_float(a->type))
-		{
+		if (is_float(a->type)) {
 			n = new_node(NASSIGN, a, float_binary(op, a, float_number(0x3F800000)));
 			n->type = a->type;
 			return n;
@@ -607,12 +562,9 @@ struct Node *parse_unary(void)
 		n->type = a->type;
 		return n;
 	}
-	if (accept("sizeof"))
-	{
-		if (accept("("))
-		{
-			if (starts_type())
-			{
+	if (accept("sizeof")) {
+		if (accept("(")) {
+			if (starts_type()) {
 				t = parse_declarator(parse_base_type(), name);
 				expect(")");
 				return new_number(t->size);
@@ -625,10 +577,8 @@ struct Node *parse_unary(void)
 		a = parse_unary();
 		return new_number(a->type->size);
 	}
-	if (accept("("))
-	{
-		if (starts_type())
-		{
+	if (accept("(")) {
+		if (starts_type()) {
 			t = parse_declarator(parse_base_type(), name);
 			expect(")");
 			n = parse_unary();
@@ -638,8 +588,8 @@ struct Node *parse_unary(void)
 				return n;
 			a = n;
 			if (a->op == NNUM &&
-			    (t->kind == TCHAR || t->kind == TSHORT || t->kind == TINT))
-			{ /* Constant cast, e.g. RGB table */
+			    (t->kind == TCHAR || t->kind == TSHORT ||
+			     t->kind == TINT)) { /* Constant cast, e.g. RGB table */
 				int v = a->value;
 				if (t->size == 1)
 					v = t->uns ? (v & 255) : (int)(signed char)v;
@@ -723,8 +673,7 @@ struct Node *parse_binary(int min_precedence)
 	struct Node *r;
 	int level, op, greater;
 
-	for (;;)
-	{
+	for (;;) {
 		level = precedence();
 		if (!level || level < min_precedence)
 			return n;
@@ -754,8 +703,7 @@ struct Node *parse_ternary(void)
 	c->rhs = parse_expression();
 	expect(":");
 	c->third = parse_ternary();
-	if (is_float(c->rhs->type) != is_float(c->third->type))
-	{
+	if (is_float(c->rhs->type) != is_float(c->third->type)) {
 		c->rhs = convert_value(c->rhs, type_float);
 		c->third = convert_value(c->third, type_float);
 	}
@@ -802,8 +750,7 @@ struct Node *parse_assignment(void)
 	struct Node *r;
 	int op;
 
-	if (accept("="))
-	{
+	if (accept("=")) {
 		if (n->type->kind == TSTRUCT)
 			return new_copy(n, parse_assignment(), n->type);
 		r = parse_assignment();
@@ -818,8 +765,7 @@ struct Node *parse_assignment(void)
 		return n;
 	next_token();
 	r = parse_assignment();
-	if (is_float(n->type) || is_float(r->type))
-	{
+	if (is_float(n->type) || is_float(r->type)) {
 		r = convert_value(float_binary(op, n, r), n->type);
 		r = new_node(NASSIGN, n, r);
 		r->type = n->type;
@@ -837,8 +783,7 @@ struct Node *parse_expression(void)
 {
 	struct Node *n = parse_assignment();
 
-	while (accept(","))
-	{
+	while (accept(",")) {
 		n = new_node(NCOMMA, n, parse_assignment());
 		n->type = n->rhs->type;
 	}

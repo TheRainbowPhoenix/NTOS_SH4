@@ -92,8 +92,7 @@ struct Sym *find_in_list(struct Sym *s, char *name)
 {
 	int first = name[0];
 
-	while (s)
-	{
+	while (s) {
 		if (s->name[0] == first && string_equal(s->name, name))
 			return s;
 		s = s->next;

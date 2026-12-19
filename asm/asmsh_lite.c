@@ -12,11 +12,7 @@
 #define SYMBOL_LIMIT    256
 #define NAME_POOL       3072
 #define SECTION_LIMIT   4
-enum
-{
-	EXPORTED = 1,
-	IMPORTED = 2
-};
+enum { EXPORTED = 1, IMPORTED = 2 };
 
 char name_pool[NAME_POOL];
 int name_used;
@@ -67,8 +63,7 @@ int keep_name(char *name)
 	int start = name_used;
 	int i;
 
-	if (name_used + length + 1 > NAME_POOL)
-	{
+	if (name_used + length + 1 > NAME_POOL) {
 		report("too many names");
 		return 0;
 	}
@@ -84,8 +79,7 @@ int add_symbol(char *name)
 
 	if (i >= 0)
 		return i;
-	if (symbol_count >= SYMBOL_LIMIT)
-	{
+	if (symbol_count >= SYMBOL_LIMIT) {
 		report("too many symbols");
 		return 0;
 	}
@@ -100,8 +94,7 @@ void define_symbol(char *name)
 {
 	int i = add_symbol(name);
 
-	if (symbol_place[i] >= 0 || (symbol_kind[i] & IMPORTED))
-	{
+	if (symbol_place[i] >= 0 || (symbol_kind[i] & IMPORTED)) {
 		report("symbol defined twice");
 		return;
 	}
@@ -141,8 +134,7 @@ void emit_word(int word)
 	output_byte((word >> 8) & 255);
 	output_byte(word & 255);
 	if (pass == 2 && listing && !writing_relocations &&
-	    (wanted_section < 0 || wanted_section == current_section))
-	{
+	    (wanted_section < 0 || wanted_section == current_section)) {
 		print_number(1, words_out + 1, 5, 10);
 		print_to(1, " ");
 		print_number(1, object_mode ? pc : words_out * 2, 8, 16);
@@ -154,8 +146,7 @@ void emit_word(int word)
 		print_number(1, word, 4, 16);
 		print_to(1, "\n");
 		words_out++;
-	}
-	else if (pass == 2 && !object_mode)
+	} else if (pass == 2 && !object_mode)
 		words_out++;
 	pc += 2;
 }
@@ -185,11 +176,9 @@ int data_value(char *field, int size)
 		return value;
 	for (i = 1; field[i] && field[i] != '+' && field[i] != '-'; i++)
 		;
-	if (field[i])
-	{
+	if (field[i]) {
 		sign = field[i];
-		if (!sh4_number(field + i + 1, &addend))
-		{
+		if (!sh4_number(field + i + 1, &addend)) {
 			if (pass == 2)
 				report("bad value");
 			return 0;
@@ -199,8 +188,7 @@ int data_value(char *field, int size)
 		field[i] = 0;
 	}
 	i = find_symbol(field);
-	if (i < 0 || (symbol_place[i] < 0 && !(symbol_kind[i] & IMPORTED)))
-	{
+	if (i < 0 || (symbol_place[i] < 0 && !(symbol_kind[i] & IMPORTED))) {
 		if (pass == 2 || (object_mode && size != 4))
 			report("undefined symbol");
 		/* a forward reference still needs its relocation counted */
@@ -208,17 +196,14 @@ int data_value(char *field, int size)
 			section_relocations[current_section]++;
 		return 0;
 	}
-	if (!object_mode)
-	{
-		if (symbol_kind[i] & IMPORTED)
-		{
+	if (!object_mode) {
+		if (symbol_kind[i] & IMPORTED) {
 			report("imports need -object");
 			return 0;
 		}
 		return symbol_value[i] + base_address + addend;
 	}
-	if (size != 4)
-	{
+	if (size != 4) {
 		report("an address needs .DATA.L");
 		return 0;
 	}
@@ -238,8 +223,7 @@ void data_directive(char *s, int size)
 	char field[64];
 	int value, i;
 
-	while (*s)
-	{
+	while (*s) {
 		while (*s == ' ' || *s == '\t' || *s == ',' || *s == '\r')
 			s++;
 		if (!*s)
@@ -249,22 +233,18 @@ void data_directive(char *s, int size)
 			field[i++] = *s;
 		field[i] = 0;
 		value = data_value(field, size);
-		if (size == 4)
-		{
+		if (size == 4) {
 			emit_word((value >> 16) & 65535);
 			emit_word(value & 65535);
-		}
-		else if (size == 2)
+		} else if (size == 2)
 			emit_word(value & 65535);
-		else
-		{
+		else {
 			output_byte(value & 255);
 			pc++;
 		}
 	}
 	/* bytes are padded to a whole word */
-	if (pc & 1)
-	{
+	if (pc & 1) {
 		output_byte(0);
 		pc++;
 	}
@@ -286,8 +266,7 @@ void select_section(char *s)
 	     s++)
 		name[n++] = *s;
 	name[n] = 0;
-	while (*s)
-	{
+	while (*s) {
 		while (*s == ' ' || *s == '\t' || *s == ',' || *s == '\r')
 			s++;
 		for (n = 0;
@@ -296,13 +275,11 @@ void select_section(char *s)
 		word[n] = 0;
 		if (!n)
 			break;
-		if (string_equal(word, "CODE"))
-		{
+		if (string_equal(word, "CODE")) {
 			code = 1;
 			kind_given = 1;
-		}
-		else if (string_equal(word, "DATA") || string_equal(word, "STACK") ||
-		         string_equal(word, "COMMON"))
+		} else if (string_equal(word, "DATA") || string_equal(word, "STACK") ||
+		           string_equal(word, "COMMON"))
 			kind_given = 1;
 		else if (word[0] == 'A' && word[5] == '=' && sh4_number(word + 6, &value))
 			align = value;
@@ -311,16 +288,14 @@ void select_section(char *s)
 	for (i = 0; i < section_count; i++)
 		if (string_equal(name_pool + section_name[i], name))
 			break;
-	if (i == section_count)
-	{
+	if (i == section_count) {
 		/* the implicit section is taken over while nothing was put in it */
 		if (section_count == 1 && !pc && !section_filled[0] && section_name[0] == 0 &&
 		    pass == 1)
 			i = 0;
 		else if (section_count < SECTION_LIMIT)
 			section_count++;
-		else
-		{
+		else {
 			report("too many sections");
 			return;
 		}
@@ -342,8 +317,7 @@ void declare(char *s, int kind)
 	char name[64];
 	int n, i;
 
-	while (*s)
-	{
+	while (*s) {
 		while (*s == ' ' || *s == '\t' || *s == ',' || *s == '\r')
 			s++;
 		for (n = 0;
@@ -352,8 +326,7 @@ void declare(char *s, int kind)
 		name[n] = 0;
 		if (!n)
 			break;
-		if (pass == 1)
-		{
+		if (pass == 1) {
 			i = add_symbol(name);
 			if (kind == IMPORTED && symbol_place[i] >= 0)
 				report("imported symbol is also defined");
@@ -383,51 +356,41 @@ int directive(char *s)
 	else if (string_equal(name, ".DATA.B") || string_equal(name, ".BYTE"))
 		data_directive(s, 1);
 	else if (string_equal(name, ".RES.B") || string_equal(name, ".RES.W") ||
-	         string_equal(name, ".RES.L"))
-	{
+	         string_equal(name, ".RES.L")) {
 		size = name[5] == 'B' ? 1 : name[5] == 'W' ? 2 : 4;
 		if (!sh4_number(s, &value) || value < 0)
 			report("bad count");
-		else
-		{
+		else {
 			value *= size;
 			/* reserved space is zero; it only fills a section that also has data */
-			for (i = 0; i < value; i++)
-			{
+			for (i = 0; i < value; i++) {
 				if (writing())
 					elf_byte(0);
 				pc++;
 			}
-			if (pc & 1)
-			{
+			if (pc & 1) {
 				if (writing())
 					elf_byte(0);
 				pc++;
 			}
 		}
-	}
-	else if (string_equal(name, ".ALIGN"))
-	{
+	} else if (string_equal(name, ".ALIGN")) {
 		if (!sh4_number(s, &value) || value < 2 || (value & (value - 1)))
 			report("bad alignment");
-		else
-		{
+		else {
 			if (object_mode && value > section_align[current_section])
 				section_align[current_section] = value;
-			while (pc & (value - 1))
-			{
+			while (pc & (value - 1)) {
 				if (section_code[current_section] || !object_mode)
 					emit_word(0x0009);
-				else
-				{
+				else {
 					if (writing())
 						elf_half(0);
 					pc += 2;
 				}
 			}
 		}
-	}
-	else if (string_equal(name, ".SECTION"))
+	} else if (string_equal(name, ".SECTION"))
 		select_section(s);
 	else if (string_equal(name, ".EXPORT") || string_equal(name, ".GLOBAL"))
 		declare(s, EXPORTED);
@@ -448,8 +411,7 @@ int assemble_line(void)
 	int n, i;
 
 	for (p = s; *p; p++)
-		if (*p == ';' || *p == '!')
-		{
+		if (*p == ';' || *p == '!') {
 			*p = 0;
 			break;
 		}
@@ -459,8 +421,7 @@ int assemble_line(void)
 		return 0;
 	for (p = s; *p && *p != ':' && *p != ' ' && *p != '\t'; p++)
 		;
-	if (*p == ':')
-	{
+	if (*p == ':') {
 		*p = 0;
 		if (pass == 1)
 			define_symbol(s);
@@ -475,8 +436,7 @@ int assemble_line(void)
 	if (*s == '.')
 		return directive(s);
 	n = sh4_encode(s, pc, words);
-	if (n < 0)
-	{
+	if (n < 0) {
 		if (pass == 2)
 			report(sh4_error_number == 1   ? "branch out of range"
 			       : sh4_error_number == 2 ? "literal out of range"
@@ -495,14 +455,11 @@ int read_line(void)
 	int c;
 	int seen = 0;
 
-	for (;;)
-	{
-		if (input_position == input_length)
-		{
+	for (;;) {
+		if (input_position == input_length) {
 			input_length = read(input_fd, input_buffer, 256);
 			input_position = 0;
-			if (input_length <= 0)
-			{
+			if (input_length <= 0) {
 				input_length = 0;
 				break;
 			}
@@ -513,8 +470,7 @@ int read_line(void)
 			break;
 		if (n < LINE_MAX_LENGTH - 1)
 			line_buffer[n++] = c;
-		else if (c != ' ' && c != '\r' && pass == 2 && n == LINE_MAX_LENGTH - 1)
-		{
+		else if (c != ' ' && c != '\r' && pass == 2 && n == LINE_MAX_LENGTH - 1) {
 			n++;
 			report("line too long");
 		}
@@ -539,13 +495,11 @@ void run_pass(int number)
 	for (i = 0; i < section_count; i++)
 		section_pc[i] = 0;
 	input_fd = open(source_name, 0, 0);
-	if (input_fd < 0)
-	{
+	if (input_fd < 0) {
 		report("cannot open source");
 		return;
 	}
-	while (read_line())
-	{
+	while (read_line()) {
 		line_number++;
 		if (assemble_line())
 			break;
@@ -578,11 +532,9 @@ void write_object(char *path)
 	globals = 0;
 	strings = 1;
 	for (i = 0; i < symbol_count; i++)
-		if (symbol_kind[i])
-		{
+		if (symbol_kind[i]) {
 			if ((symbol_kind[i] & EXPORTED) && !(symbol_kind[i] & IMPORTED) &&
-			    symbol_place[i] < 0)
-			{
+			    symbol_place[i] < 0) {
 				print_to(diag_fd, name_pool + symbol_name[i]);
 				print_to(diag_fd, ": exported but not defined\n");
 				errors++;
@@ -596,8 +548,7 @@ void write_object(char *path)
 	for (i = 0; i < section_count; i++)
 		size[i] = section_pc[i];
 	at = 52;
-	for (i = 0; i < section_count; i++)
-	{
+	for (i = 0; i < section_count; i++) {
 		at = round_up(at, 4);
 		offset[i] = at;
 		if (section_filled[i])
@@ -605,8 +556,7 @@ void write_object(char *path)
 	}
 	at = round_up(at, 4);
 	for (i = 0; i < section_count; i++)
-		if (section_relocations[i])
-		{
+		if (section_relocations[i]) {
 			rela[i] = at;
 			at += 12 * section_relocations[i];
 			relocation_sections++;
@@ -616,16 +566,14 @@ void write_object(char *path)
 	shstr = strtab + strings;
 	/* names: each section, ".rela" + name where needed, then the three tables */
 	shnames = 1;
-	for (i = 0; i < section_count; i++)
-	{
+	for (i = 0; i < section_count; i++) {
 		names[i] = shnames;
 		shnames +=
 		    name_length(i) + 1 + (section_relocations[i] ? name_length(i) + 6 : 0);
 	}
 	shoff = round_up(shstr + shnames + 26, 4);
 	count = 1 + section_count + relocation_sections + 3;
-	if (!elf_open(path))
-	{
+	if (!elf_open(path)) {
 		print_to(diag_fd, "cannot write output\n");
 		errors++;
 		return;
@@ -633,8 +581,7 @@ void write_object(char *path)
 	output_open = 1;
 	elf_header(ELF_REL, 0, 0, 0, shoff, count, count - 1);
 	for (i = 0; i < section_count; i++)
-		if (section_filled[i])
-		{
+		if (section_filled[i]) {
 			elf_pad(offset[i]);
 			wanted_section = i;
 			writing_relocations = 0;
@@ -642,8 +589,7 @@ void write_object(char *path)
 		}
 	elf_pad(round_up(elf_position, 4));
 	for (i = 0; i < section_count; i++)
-		if (section_relocations[i])
-		{
+		if (section_relocations[i]) {
 			wanted_section = i;
 			writing_relocations = 1;
 			run_pass(2);
@@ -654,8 +600,7 @@ void write_object(char *path)
 		elf_symbol(0, 0, 0, 3, 1 + i);
 	name = 1;
 	for (i = 0; i < symbol_count; i++)
-		if (symbol_kind[i])
-		{
+		if (symbol_kind[i]) {
 			symbol_section_number = symbol_place[i] < 0 ? 0 : 1 + symbol_place[i];
 			elf_symbol(name, symbol_section_number ? symbol_value[i] : 0, 0, 16,
 			           symbol_section_number);
@@ -667,11 +612,9 @@ void write_object(char *path)
 			elf_bytes(name_pool + symbol_name[i],
 			          string_length(name_pool + symbol_name[i]) + 1);
 	elf_byte(0);
-	for (i = 0; i < section_count; i++)
-	{
+	for (i = 0; i < section_count; i++) {
 		elf_bytes(name_pool + section_name[i], name_length(i) + 1);
-		if (section_relocations[i])
-		{
+		if (section_relocations[i]) {
 			elf_bytes(".rela", 5);
 			elf_bytes(name_pool + section_name[i], name_length(i) + 1);
 		}
@@ -693,8 +636,7 @@ void write_object(char *path)
 	            1 + section_count, 4, 16);
 	elf_section(shnames + 8, SHT_STRTAB, 0, 0, strtab, strings, 0, 0, 1, 0);
 	elf_section(shnames + 16, SHT_STRTAB, 0, 0, shstr, shnames + 26, 0, 0, 1, 0);
-	if (!elf_close())
-	{
+	if (!elf_close()) {
 		print_to(diag_fd, "write failed\n");
 		errors++;
 	}
@@ -716,10 +658,8 @@ void reset_tables(void)
 
 static int write_flat(char *output)
 {
-	if (output)
-	{
-		if (!elf_open(output))
-		{
+	if (output) {
+		if (!elf_open(output)) {
 			print_to(diag_fd, "cannot write output\n");
 			return 1;
 		}
@@ -739,24 +679,20 @@ static int tool_main(int argc, char **argv)
 	char *object = 0;
 	int value;
 
-	for (i = 1; i < argc; i++)
-	{
+	for (i = 1; i < argc; i++) {
 		if (string_equal(argv[i], "-o") && i + 1 < argc)
 			output = argv[++i];
 		else if (string_equal(argv[i], "-object") && i + 1 < argc)
 			object = argv[++i];
 		else if (string_equal(argv[i], "-list"))
 			listing = 1;
-		else if (string_equal(argv[i], "-base") && i + 1 < argc)
-		{
+		else if (string_equal(argv[i], "-base") && i + 1 < argc) {
 			if (sh4_number(argv[++i], &value))
 				base_address = value;
-		}
-		else
+		} else
 			source_name = argv[i];
 	}
-	if (!source_name || (output && object))
-	{
+	if (!source_name || (output && object)) {
 		print_to(
 		    diag_fd,
 		    "usage: asmsh_lite [-list] [-base address] input.src [-o flat.bin | -object "

@@ -57,3 +57,12 @@ expands @files before handing over the command line.
 Run `make citron` to build the tools and build/citron.elf.
 Run `python3 examples/citron/test.py qemu-system-sh4eb` to check the
 serial transcript and at least nine TMU0 interrupts.
+
+## Self build
+
+With a checkout of the neptune branch alongside this tree, run
+`make bootstrap NEPTUNE=../neptune` on Linux. Only sh4sim and its
+runtime come from Neptune. The simulated SH4 compiler rebuilds all
+three tools. Compare each object byte for byte with the host build,
+then run the SH4 tools to make a second copy of citron.elf and compare
+the two images.
