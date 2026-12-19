@@ -1,4 +1,6 @@
-# sh4cc standalone
+# SH-Compiler Toolchain
+
+(C) Phoebe, part of the SH-Compiler Toolchain. Please refer to the parent LICENSE for usage rights.
 
 C subset compiler, assembler and linker from NTOS_SH4/neptune (1477c90).
 The target is big-endian SH4AL-DSP. No target GCC or libc is needed.
@@ -33,6 +35,22 @@ qemu-system-sh4eb -M classpad -kernel citron.elf -display none -serial mon:stdio
 ```
 
 Expect cITRON, ABABABA and PASS. Press Ctrl-A then X to quit.
+
+## Source notes
+
+Start at `tool_main` in each program. The common entry in `rt/rsp.h`
+expands @files before handing over the command line.
+
+* `sh4cc.c` includes the passes in one translation unit. Follow
+  `compile_unit` in `src/output.c` into `gen_function` in `src/select.c`.
+  Each function gets its own tree, virtual registers and stack layout.
+  Once the code is out, the next function reuses that space.
+* `asm/asmsh_lite.c` reads the labels first, then scans the source again
+  for each section. The inline assembler uses the same opcode tables
+  in `asm/sh4enc.c`.
+* `shlink.c` lays out sections, resolves names and patches references.
+  For SH absolute addresses the addend lives in the word being patched.
+  Both `-f elf` and `-f edl` select the ELF writer.
 
 ## Build from source
 

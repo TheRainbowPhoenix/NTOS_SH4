@@ -1,4 +1,6 @@
-# Three delays of three ticks. Check SCIF output and TMU0 in the QEMU log.
+# (C) Phoebe, part of the SH-Compiler Toolchain. Please refer to the parent LICENSE for usage rights.
+
+# Three delays, three ticks each
 from pathlib import Path
 import subprocess
 import sys

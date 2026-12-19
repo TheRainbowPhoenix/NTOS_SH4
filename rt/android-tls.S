@@ -1,5 +1,7 @@
-/* Static arm64 Bionic needs PT_TLS aligned to at least 64 bytes.
-   The compiler tools themselves have no thread-local variables. */
+/* (C) Phoebe, part of the SH-Compiler Toolchain. Please refer to the parent LICENSE for usage rights. */
+
+/* 64 byte TLS alignment for static arm64 Bionic */
+
 .section .tbss,"awT",%nobits
 .balign 64
 .global sh4cc_tls_pad
