@@ -31,7 +31,7 @@ jobs:
               sudo apt-get update -qq
               sudo apt-get install -y --no-install-recommends qemu-user
               cc="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
-              make -j3 citron CC="$cc" LDFLAGS="-static -s" RUN=qemu-aarch64 ;;
+              make -j3 citron CC="$cc" LDFLAGS="rt/android-tls.S -static -s -Wl,-u,sh4cc_tls_pad,-z,max-page-size=16384" RUN=qemu-aarch64 ;;
           esac
           file build/citron.elf
           sha256sum build/citron.elf
