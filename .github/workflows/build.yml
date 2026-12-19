@@ -1,0 +1,59 @@
+name: sh4cc
+on:
+  push:
+    branches: [sh4cc-standalone]
+  pull_request:
+    branches: [sh4cc-standalone]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [linux-x86_64, windows-x86_64, termux-aarch64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build tools and compile cITRON
+        run: |
+          case ${{ matrix.host }} in
+            linux-*) make -j3 citron LDFLAGS="-static -s" ;;
+            windows-*)
+              sudo apt-get update -qq
+              sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-posix wine64
+              export WINEDEBUG=-all
+              /usr/lib/wine/wine64 cmd /c ver
+              make -j3 citron CC=x86_64-w64-mingw32-gcc-posix EXE=.exe LDFLAGS="-static -s" RUN=/usr/lib/wine/wine64 ;;
+            termux-*)
+              sudo apt-get update -qq
+              sudo apt-get install -y --no-install-recommends qemu-user
+              cc="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
+              make -j3 citron CC="$cc" LDFLAGS="-static -s" RUN=qemu-aarch64 ;;
+          esac
+          file build/citron.elf
+          sha256sum build/citron.elf
+      - name: Boot cITRON on ExQlem
+        run: |
+          docker run --rm --entrypoint python3 -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src ghcr.io/therainbowphoenix/exqlem:latest examples/citron/test.py qemu-system-sh4eb
+      - name: Pack tools
+        run: |
+          mkdir dist
+          if test -f sh4cc.exe; then
+            cp sh4cc.exe asmsh_lite.exe shlink.exe LICENSE README.md dist/
+            cp -r examples dist/
+          else
+            tar czf dist/sh4cc.tar.gz sh4cc asmsh_lite shlink LICENSE README.md examples
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sh4cc-${{ matrix.host }}
+          path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: matrix.host == 'linux-x86_64'
+        with:
+          name: citron-elf
+          path: build/citron.elf

@@ -1,2 +1,0 @@
-#include "logon.h"
-IDI_APP ICON "logon.ico"

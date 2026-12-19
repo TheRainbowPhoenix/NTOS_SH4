@@ -1,2 +1,0 @@
-#include "winver.h"
-IDI_APP ICON "winver.ico"

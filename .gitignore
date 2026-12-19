@@ -1,4 +1,5 @@
-build/
-*.pyc
-__pycache__/
-dist
+/build/
+/sh4cc
+/shlink
+/asmsh_lite
+/*.exe
