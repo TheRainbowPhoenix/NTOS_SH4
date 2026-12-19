@@ -1,0 +1,154 @@
+========================================================================
+Inside SH4CC                                             Notes on design
+========================================================================
+
+    Suppose the only machine at hand is the one you want to program.
+    Can you edit a source file, compile it and link it there? Can you
+    do the same with the compiler itself?
+
+    This accounts for several oddities in the sources. The compiler
+    has a register allocator but no heap manager. The assembler will
+    read a short file several times to save a few K of storage. The
+    compiler, assembler and linker all fit the dialect of C accepted
+    by the compiler.
+
+
+1   What has to stay in memory?
+------------------------------------------------------------------------
+
+    A name declared at file scope may turn up again on the last line.
+    An expression in a function is usually dead as soon as the code
+    for that function has been written. Give the two different lives.
+
+    Look at new_type in src/types.c. File types are taken from the low
+    end of types[], local types from the high end. The two can share
+    unused space. On leaving a function we can forget the local end
+    in one operation. There is no list of little blocks to free.
+
+    src/common.h gives the ordinary build 3,600 tree nodes and 2,000
+    intermediate instructions per function. A file with a hundred
+    small functions may compile where one long switch will fail.
+    Splitting a large routine helps here. It won't cure an overflow
+    of the 64K code buffer, which belongs to the whole module.
+
+    Input is read through an 8K window per open file. Older portions
+    of initialized data and strings can go to temporary files. See
+    window_index in src/lexer.c and copy_spool in src/output.c.
+    Instructions need more care. We shall want to patch some of them.
+
+
+2   Follow one call
+------------------------------------------------------------------------
+
+    Compile examples/hello.c with -list hello.lis as in MANUAL.TXT.
+    The interesting part of the program is just
+
+        say_line("Hello, SH4");
+
+    Start at tool_main in sh4cc.c. The .c files included above it
+    form one translation unit. Their order lets a later pass use the
+    earlier routines directly. Start reading at compile_unit in
+    src/output.c, not at the first #include.
+
+    Reading     src/lexer.c supplies tokens and expands macros.
+                src/decl.c reads the declaration in console.h and
+                the body of main. src/expr.c builds a call with one
+                argument. The string goes into read-only data.
+
+    Planning    gen_function in src/select.c uses src/irgen.c to
+                break expressions into simple operations. Each result
+                can have its own register number at this point. These
+                numbers have no necessary connection with r0 to r15.
+
+    Registers   src/regalloc.c works backwards to find values needed
+                later. Two values needed at the same time generally
+                cannot occupy the same register. Record these conflicts
+                in a bit matrix and assign the busiest values first.
+                Uses inside loops carry extra weight. A value that
+                doesn't fit gets a slot in the stack frame.
+
+                A call imposes its own rules. The first four ordinary
+                word arguments use r4 through r7. Further words go on
+                the stack. A word result comes back in r0. Putting the
+                string address straight into r4 saves a move.
+
+    Output      Look at the first five words in hello.lis. The offsets
+                on the left are hexadecimal bytes from the start of
+                this module's code. The mnemonics have been added here.
+
+        0000    4F22    sts.l pr,@-r15       save return address
+        0002    D404    mov.l @(4,pc),r4     string address at 0014
+        0004    D104    mov.l @(4,pc),r1     routine address at 0018
+        0006    410B    jsr @r1
+        0008    0009    nop                  delay slot
+
+    The 4 in each load is the encoded longword displacement. Take
+    the instruction address plus four, round down to a multiple of
+    four, then add 4 * 4. Thus the two loads refer to different words.
+
+    We know where the two words go. We don't yet know what to put
+    in them. If you have readelf handy, try
+
+        readelf -r hello.o
+
+        00000014    R_SH_DIR32    .rodata
+        00000018    R_SH_DIR32    _say_line
+
+    These are the two jobs left for the linker. The first refers to
+    this object's string section, the other to a name in console.o.
+    Leave console.o off the link command and the second job fails.
+
+
+3   Why emit a function twice?
+------------------------------------------------------------------------
+
+    A conditional branch has a short reach. A branch to a label near
+    the end of a function may have to be expanded. That moves the
+    label and may put another branch out of range.
+
+    See the loop ending in relax_jumps() in src/select.c. Start with
+    short branches and enlarge those which need it. Repeat until the
+    sizes hold. The trees needn't be parsed again.
+
+    A load from a PC-relative literal has a limited reach too. The
+    encoder in src/encode.c saves pending constants in a pool and
+    patches the loads when the pool is placed. Look for the pool at
+    the end of hello.lis. The last few words in a code listing aren't
+    necessarily instructions.
+
+
+4   Where the assembler and linker come in
+------------------------------------------------------------------------
+
+    Ordinary C goes straight to object code. There is no temporary
+    assembler source file. An __asm__ function and a separate .src
+    module both use asm/sh4enc.c to recognize instructions. Each
+    supplies its own sh4_label routine to look up operands.
+
+    asm/asmsh_lite.c records labels on its first pass. For object
+    output it scans the file again for section contents and fixups.
+    The price is extra reads. There is no need to keep the source text
+    and a copy of every section in memory.
+
+    In shlink.c follow layout, resolve_symbols and walk_relocations.
+    First assign addresses to sections. Then look up external names.
+    Finally patch the references. For an absolute SH longword, add
+    the symbol value to the addend already in the word. The ELF
+    writer and PE writer can now use the same linked code.
+
+
+5   A useful check after changing the compiler
+------------------------------------------------------------------------
+
+    On Linux point NEPTUNE at a checkout of the neptune branch.
+
+        make bootstrap NEPTUNE=../neptune
+
+    The host compiler builds an SH copy of sh4cc. Run that copy on
+    sh4sim and compile sh4cc.c, shlink.c and asm/asmsh_lite.c. Compare
+    each object with the one made by the host version. Then run all
+    three SH programs to build cITRON and compare the linked images.
+
+    Agreement catches differences between hosts. A mistake common to
+    both compilers can still pass. That is why the boot test also
+    checks what the program prints and counts timer interrupts.

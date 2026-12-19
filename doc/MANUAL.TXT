@@ -1,0 +1,169 @@
+========================================================================
+SH-Compiler Toolchain                                      User's Guide
+========================================================================
+
+  1   Getting started             4   SHLINK     Link editor
+  2   SH4CC     C compiler        5   Command files
+  3   ASMSH     Assembler         6   If something goes wrong
+
+
+1   Getting started
+------------------------------------------------------------------------
+
+    Unzip the package for the machine on which you intend to compile.
+    On Linux and Termux there is a second archive. In your home directory
+    unpack it with
+
+        tar xzf sh4cc.tar.gz
+
+    On Android, work under $HOME. Programs in shared storage usually
+    won't run. Use the arm64 package on Android 7 or later.
+
+    Work in the directory containing the three programs. In PowerShell
+    use ./sh4cc.exe, ./asmsh_lite.exe and ./shlink.exe. The examples
+    below use the Unix names. No make program is needed.
+
+    Try this first
+
+        ./sh4cc -Iexamples examples/hello.c -o hello.o
+
+    No message means the compiler has finished normally. hello.o is
+    an object file for a big-endian SuperH. To see the greeting, supply
+    a stack, a serial port routine and an entry point as follows
+
+        ./asmsh_lite examples/start.src -object start.o
+        ./sh4cc -Iexamples examples/console.c -o console.o
+        ./shlink -f elf -base 0x8cfd0000 -e _start -o hello.elf start.o console.o hello.o
+
+    Run the image with the ClassPad version of ExQlem, available
+    separately. Type the following on one line
+
+        qemu-system-sh4eb -M classpad -kernel hello.elf -display none -serial mon:stdio
+
+        Hello, SH4
+
+    The computer in the emulator has nowhere to return to. It waits
+    at stop in start.src. Press Ctrl-A followed by X to leave ExQlem.
+
+    Keep start.o and console.o for the programs in SAMPLES.TXT. When
+    you change the greeting, repeat only the compile and link commands.
+
+
+2   SH4CC     C compiler
+------------------------------------------------------------------------
+
+    ./sh4cc [options] file.c -o file.o
+
+    Compile one source file per invocation. Give each module its own
+    object name. The extension .obj works as well as .o.
+
+    -I dir       Add an include directory. Repeat for further directories.
+    -Dname       Define name as 1.
+    -Dname=n     Supply a value for a conditional or constant.
+    -map         Print function offsets. Section sizes go to stderr.
+    -list file   Write offsets and instruction words to a listing.
+    -o file      Write a relocatable SH ELF object. Required.
+
+    ./sh4cc -Iexamples -map -list hello.lis examples/hello.c -o hello.o
+
+    A compiler map gives offsets within this module. For the address
+    at which a function will run, ask SHLINK for a map.
+
+    Language    A subset of C with a built-in preprocessor. Use prototypes
+                before calls. A byte is 8 bits, a short 16, an int or
+                pointer 32. Both float and double use software single
+                precision. Programs doing floating point arithmetic may
+                need rt/softfp.c from the source tree compiled and linked.
+
+    Library     No host headers or host libraries are required. The kit
+                supplies no general purpose target C library. A prototype
+                for printf alone will leave _printf undefined at link time.
+                See console.c for a small alternative on the ClassPad.
+
+
+3   ASMSH     Assembler
+------------------------------------------------------------------------
+
+    ./asmsh_lite [-list] [-base address] file.src -object file.o
+    ./asmsh_lite [-list] [-base address] file.src -o file.bin
+
+    -object      Produce an object for SHLINK. Up to four sections.
+    -o           Produce a flat image directly. Use for absolute code.
+    -base        Starting address for absolute assembly.
+    -list        Send the listing to standard output.
+
+    ./asmsh_lite -list examples/mix/dot.src -object dot.o > dot.lis
+
+    Start code with .section P,CODE. Use .export for a public name and
+    .import for a name supplied by another module. C adds an underscore.
+    Thus int dot(...) in C is _dot in a .src file.
+
+    .align 4 means a four-byte boundary. A .long containing an imported
+    address is fixed up at link time. See examples/start.src for a call
+    through such a word. The instruction after jsr or rts executes in
+    the delay slot. Use nop until you have a reason to put work there.
+
+
+4   SHLINK     Link editor
+------------------------------------------------------------------------
+
+    ./shlink [options] -o image first.o [more.o ...]
+
+    -f elf       Static SH ELF executable with EDL relocation information.
+    -f edl       Same writer. Default format and base 0x8c700000.
+    -f bin       Flat image with entry stub and zeroed BSS. Default
+                 base 0x8c000000. Used by sh4sim.
+    -f exe       Neptune SH PE executable. Fixed image layout.
+    -base addr   Load address, multiple of four. Omit for PE.
+    -e name      Entry symbol as spelled in the object, e.g. _start.
+    -map         Print the addresses of global symbols.
+    -M file      Write the map to a file.
+    -l file      Library object providing fallback definitions.
+                 Supply an object filename, not an archive name.
+
+    For bare code, give both -base and -e. The entry option selects the
+    first instruction to execute. It does not move that code to the
+    beginning of the image. Link the vector module first for cITRON.
+
+    The linker accepts up to 32 objects in a 768K input area. The ELF
+    image including BSS must fit the 960K payload area. The board may
+    impose a smaller limit. In our examples the stack starts just 64K
+    above the load address and grows down.
+
+
+5   Command files
+------------------------------------------------------------------------
+
+    Put the arguments in a text file and give its name after an @.
+    Leave out the program name. Separate arguments with blanks or new
+    lines. Double quotes keep a filename containing blanks together.
+
+    After compiling both modules in the SPLIT example (SAMPLES.TXT),
+    you can repeat the link with
+
+        ./shlink "@examples/split/link.rsp"
+
+    Names inside the file are relative to the working directory.
+    The quotes around @... also work in PowerShell. All three tools
+    accept command files and -E filename for diagnostic output.
+
+
+6   If something goes wrong
+------------------------------------------------------------------------
+
+    undefined symbol       Look for the name in the link map of a
+                           working build. Check the underscore, .export
+                           and the list of objects on the command line.
+
+    symbol defined twice   Check for two copies of the startup module.
+                           Put extern declarations in shared headers.
+
+    function too big       Split the function. Moving its neighbours to
+                           another file won't reduce its expression tree.
+
+    No serial output       Check the machine name and the load address.
+                           Try the unmodified greeting first. The port
+                           addresses in console.c are board dependent.
+
+    See SAMPLES.TXT for complete programs and INTERNAL.TXT for notes
+    on the compiler sources.

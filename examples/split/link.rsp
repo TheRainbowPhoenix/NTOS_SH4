@@ -1,0 +1,3 @@
+-f elf -base 0x8cfd0000 -e _start
+-o split.elf -M split.map
+start.o console.o main.o count.o

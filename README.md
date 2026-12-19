@@ -11,6 +11,17 @@ directory with `tar xzf sh4cc.tar.gz` to preserve execute permissions.
 Android shared storage normally disallows execution. The Termux tools
 are static Android arm64 binaries built with the NDK for API 24 and up.
 
+## Manuals and examples
+
+* [User manual](doc/MANUAL.TXT) - installation, commands and error messages
+* [Sample programs](doc/SAMPLES.TXT) - serial output, C modules, inline
+  assembly, a separate assembler routine and the cITRON kernel
+* [Inside sh4cc](doc/INTERNAL.TXT) - design notes and a walk through a call
+
+From source, run `make samples` and `python3 examples/test.py qemu-system-sh4eb`
+for the four introductory programs. The manuals also give the individual
+commands for use with the binary packages.
+
 ## Try cITRON
 
 Run these commands from the unpacked directory. In Windows PowerShell
@@ -35,22 +46,6 @@ qemu-system-sh4eb -M classpad -kernel citron.elf -display none -serial mon:stdio
 ```
 
 Expect cITRON, ABABABA and PASS. Press Ctrl-A then X to quit.
-
-## Source notes
-
-Start at `tool_main` in each program. The common entry in `rt/rsp.h`
-expands @files before handing over the command line.
-
-* `sh4cc.c` includes the passes in one translation unit. Follow
-  `compile_unit` in `src/output.c` into `gen_function` in `src/select.c`.
-  Each function gets its own tree, virtual registers and stack layout.
-  Once the code is out, the next function reuses that space.
-* `asm/asmsh_lite.c` reads the labels first, then scans the source again
-  for each section. The inline assembler uses the same opcode tables
-  in `asm/sh4enc.c`.
-* `shlink.c` lays out sections, resolves names and patches references.
-  For SH absolute addresses the addend lives in the word being patched.
-  Both `-f elf` and `-f edl` select the ELF writer.
 
 ## Build from source
 

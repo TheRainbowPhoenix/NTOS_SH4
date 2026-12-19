@@ -1,0 +1,89 @@
+========================================================================
+SH-Compiler Toolchain                                    Sample programs
+========================================================================
+
+    Start in the directory containing sh4cc. Section 1 of MANUAL.TXT
+    builds hello.elf and leaves two objects used again below.
+
+        start.o       Set SP, call main, wait on return
+        console.o     Write a line to the ClassPad serial port
+
+    Use the ExQlem command in section 1 with the new .elf filename.
+    If building from source, make samples puts the first four images
+    in build/. The individual commands here put them in the current
+    directory.
+
+
+HELLO.C     First program                                      Hello, SH4
+------------------------------------------------------------------------
+
+    Change the string passed to say_line. The routine waits for space
+    in the transmit FIFO before writing each character. Try a line
+    longer than 16 characters, the size of the FIFO.
+
+
+SPLIT       Two C modules                                               3
+------------------------------------------------------------------------
+
+    ./sh4cc -Iexamples -Iexamples/split examples/split/main.c -o main.o
+    ./sh4cc -Iexamples/split examples/split/count.c -o count.o
+    ./shlink "@examples/split/link.rsp"
+
+    The result is split.elf. The file split.map gives the addresses
+    of _start, _say_line, _main and _count. Open link.rsp to see the
+    same options you would type at the keyboard.
+
+    How many n's in banana? Recompile just the caller. 110 is ASCII n.
+
+    ./sh4cc -DLETTER=110 -Iexamples -Iexamples/split examples/split/main.c -o main.o
+    ./shlink "@examples/split/link.rsp"
+
+    This time the answer is 2. Change count.h and you must recompile
+    both modules.
+
+
+INLINE.C    One instruction in C                                     3412
+------------------------------------------------------------------------
+
+    ./sh4cc -Iexamples examples/inline.c -o inline.o
+    ./shlink -f elf -base 0x8cfd0000 -e _start -o inline.elf start.o console.o inline.o
+
+    An __asm__ function supplies its own return sequence. Each quoted
+    string is one assembler line. The first argument arrives in r4.
+    SWAP.B exchanges its two low bytes and puts the result in r0.
+    Change swap.b to mov and the check in main should report Bad swap.
+
+
+MIX         Calling a .src routine from C                        dot = 20
+------------------------------------------------------------------------
+
+    ./sh4cc -Iexamples examples/mix/main.c -o mix.o
+    ./asmsh_lite examples/mix/dot.src -object dot.o
+    ./shlink -f elf -base 0x8cfd0000 -e _start -o mix.elf start.o console.o mix.o dot.o
+
+    The two arrays contain signed 16-bit samples. MAC.W fetches one
+    pair, multiplies and adds to the accumulator, advancing both
+    pointers. The C program checks 2*5 - 3*6 + 4*7 and a zero count.
+
+    The zero check belongs before the loop. DT decrements first, so
+    entering the loop with zero would give a very long wait.
+
+
+CITRON      Two tasks and a timer                                    PASS
+------------------------------------------------------------------------
+
+    ./asmsh_lite examples/citron/boot.src -object boot.o
+    ./sh4cc examples/citron/citron.c -o citron.o
+    ./shlink -f elf -base 0x8cfd0000 -e _start -o citron.elf boot.o citron.o
+
+    This program has its own startup code and serial driver. Leave
+    start.o and console.o out of the link.
+
+        cITRON
+        ABABABA
+        PASS
+
+    A asks for a three-tick delay. B prints once per request and spins.
+    Only the timer can give A the processor again. Find the instruction
+    mov r0,r15 in boot.src. The stack selected by schedule now supplies
+    the registers restored by the interrupt handler.

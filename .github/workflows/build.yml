@@ -53,14 +53,19 @@ jobs:
       - name: Boot cITRON on ExQlem
         run: |
           docker run --rm --entrypoint python3 -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src ghcr.io/therainbowphoenix/exqlem:latest examples/citron/test.py qemu-system-sh4eb
+      - name: Run manual examples
+        if: matrix.host == 'linux-x86_64'
+        run: |
+          make samples
+          docker run --rm --entrypoint python3 -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src ghcr.io/therainbowphoenix/exqlem:latest examples/test.py qemu-system-sh4eb
       - name: Pack tools
         run: |
           mkdir dist
           if test -f sh4cc.exe; then
             cp sh4cc.exe asmsh_lite.exe shlink.exe LICENSE README.md dist/
-            cp -r examples dist/
+            cp -r doc examples dist/
           else
-            tar czf dist/sh4cc.tar.gz sh4cc asmsh_lite shlink LICENSE README.md examples
+            tar czf dist/sh4cc.tar.gz sh4cc asmsh_lite shlink LICENSE README.md doc examples
           fi
       - uses: actions/upload-artifact@v4
         with:

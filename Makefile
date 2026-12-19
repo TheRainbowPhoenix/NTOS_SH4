@@ -39,3 +39,21 @@ bootstrap: citron
 	$(SIM) build/asmsh_lite.bin examples/citron/boot.src -object build/boot.sh.o
 	$(SIM) build/shlink.bin -f elf -base 0x8cfd0000 -e _start -o build/citron.sh.elf build/boot.sh.o build/kernel.sh.o
 	cmp build/citron.elf build/citron.sh.elf
+
+.PHONY: samples
+samples: all
+	mkdir -p build
+	./asmsh_lite examples/start.src -object build/start.o
+	./sh4cc -Iexamples examples/console.c -o build/console.o
+	./sh4cc -Iexamples examples/hello.c -o build/hello.o
+	./sh4cc -Iexamples examples/inline.c -o build/inline.o
+	./sh4cc -Iexamples examples/mix/main.c -o build/mix.o
+	./asmsh_lite examples/mix/dot.src -object build/dot.o
+	./sh4cc -Iexamples -Iexamples/split examples/split/main.c -o build/main.o
+	./sh4cc -Iexamples/split examples/split/count.c -o build/count.o
+	cd build && ../shlink @../examples/split/link.rsp
+	$(LINKSH) -o build/hello.elf build/hello.o
+	$(LINKSH) -o build/inline.elf build/inline.o
+	$(LINKSH) -o build/mix.elf build/mix.o build/dot.o
+
+LINKSH = ./shlink -f elf -base 0x8cfd0000 -e _start build/start.o build/console.o

@@ -1,0 +1,16 @@
+; (C) Phoebe, part of the SH-Compiler Toolchain. Please refer to the parent LICENSE for usage rights.
+
+	.section P,CODE
+	.export _start
+	.import _main
+_start:
+	mov.l	@(stack,pc),r15
+	mov.l	@(entry,pc),r0
+	jsr	@r0
+	nop
+stop:	bra	stop
+	nop
+	.align	4
+stack:	.long	0x8cfe0000
+entry:	.long	_main
+	.end

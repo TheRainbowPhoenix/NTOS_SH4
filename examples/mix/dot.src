@@ -1,0 +1,18 @@
+; (C) Phoebe, part of the SH-Compiler Toolchain. Please refer to the parent LICENSE for usage rights.
+
+	.section P,CODE
+	.export _dot
+
+; r4, r5 point at signed words. r6 = number of pairs
+_dot:
+	clrmac
+	mov	#0,r0
+	tst	r6,r6
+	bt	done
+loop:	mac.w	@r4+,@r5+
+	dt	r6
+	bf	loop
+	sts	macl,r0
+done:	rts
+	nop
+	.end
