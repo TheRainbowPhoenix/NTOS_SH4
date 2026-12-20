@@ -33,8 +33,34 @@ int wanted_section, writing_relocations, output_open;
 char line_buffer[LINE_MAX_LENGTH];
 char input_buffer[256];
 int input_fd, input_length, input_position, pass, pc;
-int line_number, errors, words_out, listing, base_address;
+int line_number, errors, listing, base_address;
 char *source_name;
+
+/* Save the original line before splitting off labels and operands. */
+char list_text[LINE_MAX_LENGTH];
+int list_pc, list_bytes, list_row;
+
+void list_address(void)
+{
+	print_number(1, ++list_row, 5, 10);
+	print_to(1, " ");
+	print_number(1, list_pc, 8, 16);
+	print_to(1, " ");
+}
+
+void list_line(void)
+{
+	if (!list_bytes)
+		list_address();
+	print_to(1, "                " + 2 * list_bytes);
+	print_number(1, line_number, 5, 10);
+	print_to(1, "     ");
+	print_to(1, list_text);
+	print_to(1, "\n");
+	list_text[0] = 0;
+	list_pc += list_bytes;
+	list_bytes = 0;
+}
 
 void report(char *message)
 {
@@ -123,6 +149,14 @@ int writing(void)
 
 void output_byte(int b)
 {
+	if (pass == 2 && listing) {
+		if (list_bytes == 4)
+			list_line();
+		if (!list_bytes)
+			list_address();
+		print_number(1, b & 255, 2, 16);
+		list_bytes++;
+	}
 	if (pass == 1)
 		section_filled[current_section] = 1;
 	if (writing())
@@ -133,21 +167,6 @@ void emit_word(int word)
 {
 	output_byte((word >> 8) & 255);
 	output_byte(word & 255);
-	if (pass == 2 && listing && !writing_relocations &&
-	    (wanted_section < 0 || wanted_section == current_section)) {
-		print_number(1, words_out + 1, 5, 10);
-		print_to(1, " ");
-		print_number(1, object_mode ? pc : words_out * 2, 8, 16);
-		print_to(1, " ");
-		print_number(1, word, 4, 16);
-		print_to(1, " ");
-		print_number(1, words_out + 1, 5, 10);
-		print_to(1, " .word 0x");
-		print_number(1, word, 4, 16);
-		print_to(1, "\n");
-		words_out++;
-	} else if (pass == 2 && !object_mode)
-		words_out++;
 	pc += 2;
 }
 
@@ -483,13 +502,12 @@ int read_line(void)
 
 void run_pass(int number)
 {
-	int i;
+	int i, done, section;
 
 	pass = number;
 	line_number = 0;
 	input_length = 0;
 	input_position = 0;
-	words_out = 0;
 	current_section = 0;
 	pc = 0;
 	for (i = 0; i < section_count; i++)
@@ -501,9 +519,25 @@ void run_pass(int number)
 	}
 	while (read_line()) {
 		line_number++;
-		if (assemble_line())
+		section = current_section;
+		if (listing && pass == 2) {
+			list_pc = pc;
+			for (i = 0; line_buffer[i] && line_buffer[i] != '\r'; i++)
+				list_text[i] = line_buffer[i];
+			list_text[i] = 0;
+		}
+		done = assemble_line();
+		if (listing && pass == 2) {
+			if (section != current_section)
+				list_pc = pc;
+			list_line();
+		}
+		if (done)
 			break;
 	}
+	/* Later section and relocation passes repeat the same source. */
+	if (pass == 2)
+		listing = 0;
 	close(input_fd);
 	section_pc[current_section] = pc;
 }
@@ -708,8 +742,12 @@ static int tool_main(int argc, char **argv)
 
 	if (object_mode && section_name[0] == 0)
 		section_name[0] = keep_name("P");
-	if (listing)
-		print_to(1, "ASMSH-PY LISTING\n\n");
+	if (listing) {
+		print_to(1,
+		         "*** ASMSH Lite   SuperH Assembly Listing ***\n\nPROGRAM NAME = ");
+		print_to(1, source_name);
+		print_to(1, "\n\n");
+	}
 	if (object_mode)
 		write_object(object);
 	else

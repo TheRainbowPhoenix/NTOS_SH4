@@ -577,6 +577,7 @@ void asm_symbol_address(char *name, char *source)
 	}
 	emit16(0);
 	emit16(0);
+	mark_code(code_pos - 4, DATA_L);
 }
 
 void gen_asm_line(char *source)
@@ -622,9 +623,11 @@ void gen_asm_line(char *source)
 		if (size == 4) {
 			emit16((value >> 16) & 65535);
 			emit16(value & 65535);
-		} else if (size == 2)
+			mark_code(code_pos - 4, DATA_L);
+		} else if (size == 2) {
 			emit16(value & 65535);
-		else if (string_equal(s, ".ALIGN") && value >= 2) {
+			mark_code(code_pos - 2, DATA_W);
+		} else if (string_equal(s, ".ALIGN") && value >= 2) {
 			while (code_pos & (value - 1))
 				emit_nop();
 		} else
@@ -636,6 +639,8 @@ void gen_asm_line(char *source)
 		asm_error(source);
 	for (i = 0; i < n; i++)
 		emit16(words[i]);
+	if (n == 2)
+		mark_code(code_pos - 4, DSP_PAIR);
 }
 
 void gen_asm_function(struct Sym *f)

@@ -5,6 +5,20 @@
 #define POOL_ENTRY_MAX 160
 #define POOL_USE_MAX   400
 int delay_barrier; /* nothing before this may move into a delay slot */
+/* Two bits per halfword. Branch relaxation may overwrite an old pool. */
+enum { INS, DATA_W, DATA_L, DSP_PAIR };
+unsigned char kinds[CODE_MAX / 8];
+int want_listing;
+
+void mark_code(int at, int kind)
+{
+	int shift = at & 6;
+
+	if (!want_listing)
+		return;
+	kinds[at >> 3] = (kinds[at >> 3] & ~(3 << shift)) | (kind << shift);
+}
+
 void put16(int at, int v)
 {
 	code[at] = (v >> 8) & 255;
@@ -13,8 +27,11 @@ void put16(int at, int v)
 
 void put32(int at, int v)
 {
+	if (at > CODE_MAX - 4)
+		compile_error("code full");
 	put16(at, (v >> 16) & 65535);
 	put16(at + 2, v & 65535);
+	mark_code(at, DATA_L);
 }
 
 int get16(int at)
@@ -26,6 +43,8 @@ void emit16(int v)
 {
 	if (code_pos + 2 >= CODE_MAX)
 		compile_error("code full");
+	if (want_listing)
+		mark_code(code_pos, INS);
 	put16(code_pos, v);
 	code_pos += 2;
 }

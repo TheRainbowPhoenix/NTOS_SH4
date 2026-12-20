@@ -39,6 +39,7 @@ bootstrap: citron
 	$(SIM) build/asmsh_lite.bin examples/citron/boot.src -object build/boot.sh.o
 	$(SIM) build/shlink.bin -f elf -base 0x8cfd0000 -e _start -o build/citron.sh.elf build/boot.sh.o build/kernel.sh.o
 	cmp build/citron.elf build/citron.sh.elf
+	python3 test/listing.py
 
 .PHONY: samples
 samples: all

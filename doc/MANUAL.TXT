@@ -61,10 +61,24 @@ SH-Compiler Toolchain                                      User's Guide
     -Dname       Define name as 1.
     -Dname=n     Supply a value for a conditional or constant.
     -map         Print function offsets. Section sizes go to stderr.
-    -list file   Write offsets and instruction words to a listing.
+    -list file   Write an ASMSH listing of the generated code.
     -o file      Write a relocatable SH ELF object. Required.
 
     ./sh4cc -Iexamples -map -list hello.lis examples/hello.c -o hello.o
+
+    Read a listing from the left. The first number counts listing
+    lines. Next come the byte offset, object code and assembly text.
+    The second line number counts generated lines, not C source lines.
+
+        00000002 D404      MOV.L @(L0014,PC),R4
+        00000004 D104      MOV.L @(L0018,PC),R1
+        00000006 410B      JSR @R1
+        00000008 0009      NOP
+
+    L0018 names a word pair at offset 18 hex. Look there for .DATA.L
+    _say_line. Numbers after # are immediate values. For example E1F8
+    loads -8 into R1, not 248. Unknown opcodes and inline DSP encodings
+    are shown as data. The listing covers .text only.
 
     A compiler map gives offsets within this module. For the address
     at which a function will run, ask SHLINK for a map.
@@ -90,7 +104,7 @@ SH-Compiler Toolchain                                      User's Guide
     -object      Produce an object for SHLINK. Up to four sections.
     -o           Produce a flat image directly. Use for absolute code.
     -base        Starting address for absolute assembly.
-    -list        Send the listing to standard output.
+    -list        Show the original source beside the bytes on stdout.
 
     ./asmsh_lite -list examples/mix/dot.src -object dot.o > dot.lis
 

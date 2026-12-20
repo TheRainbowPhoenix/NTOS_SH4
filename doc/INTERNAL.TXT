@@ -74,7 +74,7 @@ Inside SH4CC                                             Notes on design
 
     Output      Look at the first five words in hello.lis. The offsets
                 on the left are hexadecimal bytes from the start of
-                this module's code. The mnemonics have been added here.
+                this module's code. The operands below show the encoded displacements.
 
         0000    4F22    sts.l pr,@-r15       save return address
         0002    D404    mov.l @(4,pc),r4     string address at 0014
@@ -115,6 +115,12 @@ Inside SH4CC                                             Notes on design
     patches the loads when the pool is placed. Look for the pool at
     the end of hello.lis. The last few words in a code listing aren't
     necessarily instructions.
+
+    For -list, src/encode.c marks data as it goes. Two bits per halfword
+    distinguish code, short data, long data and paired DSP words.
+    src/list.c reads the same patterns as the assembler. A first scan
+    finds branch and literal targets. A second prints their labels.
+    By then the tree space is free for the label map.
 
 
 4   Where the assembler and linker come in

@@ -48,29 +48,7 @@ void write_map(void)
 	print_to(2, " bytes\n");
 }
 
-void write_listing(char *path)
-{
-	int fd, i, word;
-
-	fd = open(path, OUTPUT_FLAGS, 420);
-	if (fd < 0)
-		compile_error("cannot write listing");
-	print_to(fd, "ASMSH-PY LISTING\n\n");
-	for (i = 0; i < code_pos; i += 2) {
-		word = get16(i);
-		print_number(fd, i / 2 + 1, 5, 10);
-		print_to(fd, " ");
-		print_number(fd, i, 8, 16);
-		print_to(fd, " ");
-		print_number(fd, word, 4, 16);
-		print_to(fd, " ");
-		print_number(fd, i / 2 + 1, 5, 10);
-		print_to(fd, " .word 0x");
-		print_number(fd, word, 4, 16);
-		print_to(fd, "\n");
-	}
-	close(fd);
-}
+#include "src/list.c"
 
 static int tool_main(int argc, char **argv)
 {
@@ -127,6 +105,7 @@ static int tool_main(int argc, char **argv)
 		return 1;
 	}
 
+	want_listing = listing != 0;
 	compile_unit();
 	write_object(output);
 
