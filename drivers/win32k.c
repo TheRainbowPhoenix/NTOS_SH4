@@ -28,7 +28,7 @@ static void w32_release_screen(void)
 static void w32_thread_exit(ULONG tid)
 {
     int any = 0;
-    if (!w32_started) return;
+    /* also when no window is left: classes, timers and the queue outlive a program that closed its own */
     /* the dying thread may have been inside a service holding the lock: wait a little, then go on without it */
     int locked = KeWaitForSingleObject(&big_lock, 20) == STATUS_SUCCESS;
     for (int guard = 0; guard < MAX_WND; guard++) {
