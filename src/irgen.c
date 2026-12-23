@@ -218,6 +218,7 @@ int ir_address(int kind, int offset, struct Sym *s)
 }
 
 int gen_value(struct Node *n);
+void gen_stmt(struct Node *n);
 void gen_branch(struct Node *n, int when, int lab);
 /* Base (-1 for SP), displacement in aoff */
 int gen_address(struct Node *n)
@@ -780,6 +781,9 @@ int gen_value(struct Node *n)
 		return ir_extend(n->type, gen_value(n->lhs));
 	case NCOMMA:
 		gen_value(n->lhs);
+		return gen_value(n->rhs);
+	case NSTMTS:
+		gen_stmt(n->lhs);
 		return gen_value(n->rhs);
 	case NNEG:
 		return ir_unary(INEG, gen_value(n->lhs));

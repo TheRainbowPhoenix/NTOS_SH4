@@ -218,15 +218,39 @@ struct Type *parse_struct(int is_union)
 	return type;
 }
 
-void parse_enum(void)
+/* __attribute__((...)) here; 1 if one says packed */
+int packed_attribute(void)
 {
-	int value = 0;
-	struct Sym *s;
+	int packed = 0, depth;
 
+	while (token_key == KEY_ATTRIBUTE) {
+		next_token();
+		expect("(");
+		for (depth = 1; depth && token_kind != KEOF; next_token()) {
+			if (token_is("("))
+				depth++;
+			else if (token_is(")"))
+				depth--;
+			else if (token_is("packed") || token_is("__packed__"))
+				packed = 1;
+		}
+	}
+	return packed;
+}
+
+/* the type: int, or with packed the smallest that holds every value */
+struct Type *parse_enum(void)
+{
+	int value = 0, low = 0, high = 0, packed;
+	struct Sym *s;
+	struct Type *t;
+
+	packed = packed_attribute();
 	if (token_kind == KID)
 		next_token();
+	packed |= packed_attribute();
 	if (!accept("{"))
-		return;
+		return type_int;
 	for (int pg = -1; !accept("}"); need_progress(&pg)) {
 		if (in_function) {
 			s = new_symbol(token_text, SENUM, type_int);
@@ -237,9 +261,21 @@ void parse_enum(void)
 		next_token();
 		if (accept("="))
 			value = parse_constant();
+		if (value < low)
+			low = value;
+		if (value > high)
+			high = value;
 		s->value = value++;
 		accept(",");
 	}
+	packed |= packed_attribute();
+	if (!packed || low < -32768 || high > 65535 || (low < 0 && high > 32767))
+		return type_int;
+	if (low >= -128 && high <= 127)
+		return type_char;
+	t = new_type(low >= 0 && high <= 255 ? TCHAR : TSHORT, low >= 0 && high <= 255 ? 1 : 2, 0);
+	t->uns = low >= 0;
+	return t;
 }
 
 struct Type *parse_type_specifier(void)
@@ -254,8 +290,7 @@ struct Type *parse_type_specifier(void)
 	if (accept("union"))
 		return parse_struct(1);
 	if (accept("enum")) {
-		parse_enum();
-		return type_int;
+		return parse_enum();
 	}
 	if (token_kind == KID) {
 		s = find_symbol(token_text);
@@ -513,12 +548,84 @@ void append_statement(struct Node **head, struct Node **tail, struct Node *s)
 	*tail = s;
 }
 
+/* of a union cast: the member of the operand's kind */
+struct Sym *member_of_kind(struct Type *type, struct Type *from)
+{
+	struct Sym *m;
+
+	for (m = type->members; m; m = m->next)
+		if (m->type->kind == from->kind && m->type->size == from->size)
+			return m;
+	for (m = type->members; m; m = m->next)
+		if (!is_aggregate(m->type) && !is_float(m->type) == !is_float(from))
+			return m;
+	compile_error("cast to a union without such a member");
+	return 0;
+}
+
+struct Node *union_cast(struct Type *type, struct Node *value)
+{
+	struct Sym *m = member_of_kind(type, value->type);
+	struct Node *v = new_variable(new_temp(type)->sym);
+	struct Node *p, *n;
+
+	p = new_node(NADDR, v, 0);
+	p->type = pointer_to(m->type);
+	n = new_node(NASSIGN, new_deref(p), convert_value(value, m->type));
+	n->type = m->type;
+	n = new_node(NCOMMA, n, v);
+	n->type = type;
+	return n;
+}
+
+struct Node *parse_statement_expression(void)
+{
+	struct Node *head = 0, *tail = 0, *last = 0, *block, *n;
+	struct Sym *mark = locals;
+	struct Sym *tag_mark = tags;
+
+	for (int pg = -1; !accept("}"); need_progress(&pg)) {
+		last = 0;
+		if (starts_type())
+			parse_local_declaration(&head, &tail);
+		else {
+			last = parse_statement();
+			append_statement(&head, &tail, last);
+		}
+	}
+	locals = mark;
+	tags = tag_mark;
+	n = new_node(NSTMTS, 0, 0);
+	if (last && last->op == SEXPR) {
+		n->rhs = last->lhs;
+		last->op = SBLOCK; /* its value is taken below */
+		last->lhs = 0;
+	} else
+		n->rhs = new_number(0);
+	block = new_node(SBLOCK, head, 0);
+	n->lhs = block;
+	n->type = n->rhs->type;
+	return n;
+}
+
+int init_node(struct Type *type, int offset, struct Node *n);
+
 void init_scalar(struct Type *type, int offset)
 {
 	int node_mark = node_count;
 	int type_mark = type_count;
 	int local_mark = local_types;
-	struct Node *n = parse_ternary();
+
+	if (init_node(type, offset, parse_ternary()))
+		return; /* kept for run time */
+	node_count = node_mark;
+	type_count = type_mark;
+	local_types = local_mark; /* large tables must not exhaust the pools */
+}
+
+/* 1 if the value is stored at run time: its nodes stay */
+int init_node(struct Type *type, int offset, struct Node *n)
+{
 	struct Node *source = n;
 	int addend;
 
@@ -557,12 +664,10 @@ void init_scalar(struct Type *type, int offset)
 			n = new_node(NASSIGN, new_deref(n), convert_value(source, type));
 		n->type = type;
 		append_statement(&late_head, &late_tail, new_node(SEXPR, n, 0));
-		return;
+		return 1;
 	} else
 		compile_error("initializer is not a constant");
-	node_count = node_mark;
-	type_count = type_mark;
-	local_types = local_mark; /* large tables must not exhaust the pools */
+	return 0;
 }
 
 /* the next one to initialize: of a union only the first */
@@ -620,6 +725,25 @@ int init_value(struct Type *type, int offset)
 		if (!type->size || n < type->size)
 			set_data(offset + n, 0);
 		return n + 1;
+	}
+	/* a struct or union in parentheses: (T){ }, or GNU's (union)value */
+	if (type->kind == TSTRUCT && accept("(")) {
+		if (starts_type()) {
+			char name[64];
+			parse_type_name(name);
+			expect(")");
+			if (token_is("{"))
+				init_value(type, offset);
+			else {
+				struct Node *v = parse_unary();
+				member = member_of_kind(type, v->type);
+				init_node(member->type, offset + member->offset, v);
+			}
+		} else {
+			init_value(type, offset);
+			expect(")");
+		}
+		return 0;
 	}
 	if (accept("{")) {
 		if (type->kind == TARR && token_kind == KSTR && type->base->size == 1 + token_wide) {

@@ -721,7 +721,9 @@ int expand_function_macro(int m)
 	for (i = 0; params[i]; i++)
 		if (params[i] == ',')
 			fixed++;
-	if (i < 11 || !string_equal(params + i - 11, "__VA_ARGS__"))
+	if (i && params[i - 1] == '.')
+		fixed--;
+	else if (i < 11 || !string_equal(params + i - 11, "__VA_ARGS__"))
 		fixed = 99;
 	mac_args = 0;
 	mac_start[0] = expand_used;
@@ -792,6 +794,8 @@ int expand_function_macro(int m)
 			if (!params[i])
 				break;
 		}
+	for (; mac_args < par_count; mac_args++) /* left out: empty */
+		mac_start[mac_args] = mac_end[mac_args] = expand_used;
 	out = expand_used;
 	for (i = 0; body[i];) {
 		c = body[i];
@@ -1055,8 +1059,12 @@ void handle_directive(void)
 				if (*cursor == '.') {
 					while (*cursor == '.')
 						cursor++;
-					for (i = 0; i < 11; i++)
-						params[np++] = "__VA_ARGS__"[i];
+					if (np && params[np - 1] != ',') { /* GNU "name...": marked by ",." */
+						params[np++] = ',';
+						params[np++] = '.';
+					} else
+						for (i = 0; i < 11; i++)
+							params[np++] = "__VA_ARGS__"[i];
 					continue;
 				}
 				read_word(params + np + 0 > params ? word : word);
@@ -1206,6 +1214,55 @@ int read_char(void)
 	return c;
 }
 
+int hex_digit(int c)
+{
+	if (c >= '0' && c <= '9')
+		return c - '0';
+	c |= 32;
+	return c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+}
+
+/* C99 0x1.8p+3: hex digits times a power of two */
+void read_hex_float(void)
+{
+	unsigned mantissa = 0;
+	unsigned scale;
+	int exponent = 0, point = 0, value = 0, negative = 0, d;
+
+	for (cursor += 2; (d = hex_digit(*cursor)) >= 0 || (*cursor == '.' && !point); cursor++) {
+		if (*cursor == '.') {
+			point = 1;
+			continue;
+		}
+		if (mantissa < 0x1000000u) {
+			mantissa = mantissa * 16 + d;
+			exponent -= 4 * point;
+		} else
+			exponent += 4 * !point;
+	}
+	if (*cursor == 'p' || *cursor == 'P') {
+		cursor++;
+		if (*cursor == '-' || *cursor == '+')
+			negative = *cursor++ == '-';
+		while (*cursor >= '0' && *cursor <= '9')
+			if ((value = value * 10 + *cursor++ - '0') > 999)
+				value = 999;
+		exponent += negative ? -value : value;
+	}
+	if (*cursor == 'f' || *cursor == 'F' || *cursor == 'l' || *cursor == 'L')
+		cursor++;
+	scale = __utof(mantissa);
+	for (; exponent > 0 && value < 1000; exponent--)
+		scale = __fmul(scale, 0x40000000u);
+	for (; exponent < 0; exponent++)
+		scale = __fmul(scale, 0x3F000000u);
+	token_value = scale;
+	token_kind = KNUM;
+	token_unsigned = 0;
+	token_float = 1;
+	token_text[0] = 0;
+}
+
 /* Mantissa times a power of ten */
 void read_float_literal(void)
 {
@@ -1251,8 +1308,8 @@ void read_float_literal(void)
 		cursor++;
 	scale = __utof(mantissa);
 	if (exponent > 0) {
-		if (exponent > 38)
-			exponent = 38;
+		if (exponent > 45)
+			exponent = 45; /* far enough to overflow to infinity */
 		while (exponent--)
 			scale = __fmul(scale, ten);
 	} else if (exponent < 0) {
@@ -1393,6 +1450,14 @@ void next_token(void)
 			    ((*p == 'e' || *p == 'E') &&
 			     ((p[1] >= '0' && p[1] <= '9') || p[1] == '-' || p[1] == '+')))
 				token_float = 1;
+		}
+		else {
+			for (p += 2; hex_digit(*p) >= 0; p++)
+				;
+			if (*p == '.' || *p == 'p' || *p == 'P') {
+				read_hex_float();
+				return;
+			}
 		}
 		if (token_float) {
 			read_float_literal();

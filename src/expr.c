@@ -29,6 +29,8 @@ struct Node *long_binary(int op, struct Node *a, struct Node *b);
 struct Node *long_compound(int op, struct Node *a, struct Node *b);
 struct Node *long_step(struct Node *n, int op, int postfix);
 struct Node *parse_compound_literal(struct Type *type);
+struct Node *parse_statement_expression(void);
+struct Node *union_cast(struct Type *type, struct Node *value);
 struct Type *parse_declarator(struct Type *type, char *name);
 
 struct Node *new_node(int op, struct Node *lhs, struct Node *rhs)
@@ -250,7 +252,7 @@ struct Node *float_binary(int op, struct Node *a, struct Node *b)
 			return float_number(__fsub(x, y));
 		if (op == NMUL)
 			return float_number(__fmul(x, y));
-		if (op == NDIV && (y << 1))
+		if (op == NDIV) /* by zero: infinity or NaN, as IEEE has it */
 			return float_number(__fdiv(x, y));
 		if (op == NEQ)
 			return new_number(__feq(x, y));
@@ -416,7 +418,7 @@ int has_side_effects(struct Node *n)
 {
 	for (; n; n = n->lhs)
 		if (n->op == NCALL || n->op == NASSIGN || n->op == NOPASSIGN ||
-		    n->op == NPOSTINC || n->op == NCOPY || n->op == NCOND || n->op == NCOMMA ||
+		    n->op == NPOSTINC || n->op == NCOPY || n->op == NCOND || n->op == NCOMMA || n->op == NSTMTS ||
 		    (n->op != NCAST && n->op != NMEMBER && n->op != NDEREF && n->rhs &&
 		     has_side_effects(n->rhs)))
 			return 1;
@@ -927,12 +929,19 @@ struct Node *parse_unary(void)
 		return new_number(a->type->size);
 	}
 	if (accept("(")) {
+		if (accept("{")) { /* GNU: a block with a value */
+			n = parse_statement_expression();
+			expect(")");
+			return parse_postfix(n);
+		}
 		if (starts_type()) {
 			t = parse_type_name(name);
 			expect(")");
 			if (token_is("{"))
 				return parse_postfix(parse_compound_literal(t));
 			n = parse_unary();
+			if (t->kind == TSTRUCT && n->type->kind != TSTRUCT)
+				return union_cast(t, n);
 			if (differs(t, n->type))
 				return convert_value(n, t);
 			if (is_float(t))

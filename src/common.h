@@ -118,6 +118,7 @@ enum {
 	NVARARGS,
 	NCOPY,
 	NBITS, /* bit field: lhs the word, rhs its value, third the width, value the shift */
+	NSTMTS, /* ({ ... }): lhs the statements, rhs the value */
 	SEXPR,
 	SIF,
 	SFOR,

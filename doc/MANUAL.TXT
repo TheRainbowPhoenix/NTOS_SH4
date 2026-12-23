@@ -111,6 +111,11 @@ SH-Compiler Toolchain                                      User's Guide
                 hold any expression. Parameters may be declared in the
                 old style, after the parentheses.
 
+                From GNU C: ({ statements; value; }), a cast of a value to
+                a union holding its type, name... in a macro, and
+                __attribute__((packed)) on an enum, which makes it one or
+                two bytes. 0x1.8p+3 is a hexadecimal float.
+
     Not here    double is a float. A function that spells out the
                 function pointer it returns (give the type a name
                 instead). A macro has up to 16 parameters. Arguments of
