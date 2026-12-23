@@ -24,11 +24,14 @@ void set_operand(struct Ins *i, int k, int v)
 		use_count[old]--;
 	if (v >= 0)
 		use_count[v]++;
-	if (i->op == ICALL && k != i->aux)
-		call_args[i->imm + k] = v;
-	else if (k == 2)
+	if (i->op == ICALL) {
+		if (k == i->aux)
+			i->src1 = v;
+		else
+			call_args[i->imm + k] = v;
+	} else if (k == 2)
 		i->imm = v;
-	else if (k && i->op != ICALL)
+	else if (k)
 		i->src2 = v;
 	else
 		i->src1 = v;

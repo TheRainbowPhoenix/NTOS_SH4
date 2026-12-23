@@ -25,14 +25,14 @@ Inside SH4CC                                             Notes on design
     unused space. On leaving a function we can forget the local end
     in one operation. There is no list of little blocks to free.
 
-    src/common.h gives the ordinary build 3,600 tree nodes and 2,000
+    src/common.h gives the ordinary build 4,100 tree nodes and 2,000
     intermediate instructions per function. A file with a hundred
     small functions may compile where one long switch will fail.
     Splitting a large routine helps here. It won't cure an overflow
     of the 80K code buffer, which belongs to the whole module.
 
     Code, tables and stack together stay below 960K. The compiler
-    compiled by itself takes about 860K. The optimizer has no tables
+    compiled by itself takes about 950K. The optimizer has no tables
     of its own. It borrows the conflict matrix, which the register
     allocator doesn't need until the optimizer has finished.
 

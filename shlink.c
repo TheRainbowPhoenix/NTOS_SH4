@@ -7,7 +7,7 @@
 #include "asm/elf.c"
 
 #define ARENA_MAX        786432 /* all input files */
-#define OBJECT_MAX       32
+#define OBJECT_MAX       192
 #define GLOBAL_MAX       2048
 #define EDL_ORIGIN       0x8C700000
 #define EDL_LENGTH       0x000F0000

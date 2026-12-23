@@ -27,22 +27,26 @@ char is_word[256]; /* letters, digits, _ */
 /* Keywords in the order that skip_qualifiers() and starts_type() want */
 enum {
 	KEY_NONE,
-	KEY_IGNORED = 18,
+	KEY_IGNORED = 21,
 	KEY_STATIC,
 	KEY_EXTERN,
 	KEY_VOLATILE,
 	KEY_ATTRIBUTE,
-	KEY_TYPE = 34
+	KEY_DECLSPEC,
+	KEY_TYPE = 38
 };
 char *keywords[] = {
-    "const",   "signed",  "inline",   "register",      "far",     "near",
-    "huge",    "cdecl",   "pascal",   "_far",          "_near",   "_cdecl",
-    "_pascal", "__far",   "__near",   "__cdecl",       "_export", "_huge",
-    "static",  "extern",  "volatile", "__attribute__", "int",     "char",
-    "void",    "short",   "long",     "unsigned",      "struct",  "union",
-    "enum",    "typedef", "float",    "double",        "if",      "else",
-    "while",   "for",     "do",       "return",        "break",   "continue",
-    "switch",  "case",    "default",  "goto",          "sizeof",  0};
+    "const",    "signed",    "inline",   "register",      "far",
+    "near",     "huge",      "cdecl",    "pascal",        "_far",
+    "_near",    "_cdecl",    "_pascal",  "__far",         "__near",
+    "__cdecl",  "_export",   "_huge",    "_stdcall",      "__stdcall",
+    "__inline", "static",    "extern",   "volatile",      "__attribute__",
+    "__declspec", "int",     "char",     "void",          "short",
+    "long",     "unsigned",  "struct",   "union",         "enum",
+    "typedef",  "float",     "double",   "if",            "else",
+    "while",    "for",       "do",       "return",        "break",
+    "continue", "switch",    "case",     "default",       "goto",
+    "sizeof",   0};
 char keyword_next[64];
 char keyword_bucket[HASH_MAX];
 
@@ -328,10 +332,22 @@ int pp_ternary(void);
 /* Literal helpers are defined below and also used in #if expressions. */
 int digit_value(int c);
 int read_char(void);
+void skip_comment(void);
 void pp_space(void)
 {
-	while (*cursor == ' ' || *cursor == '\t' || *cursor == '\r')
-		cursor++;
+	for (;;) {
+		if (*cursor == ' ' || *cursor == '\t' || *cursor == '\r')
+			cursor++;
+		else if (*cursor == '\\' && (cursor[1] == '\n' || cursor[1] == '\r')) {
+			cursor += cursor[1] == '\n' ? 2 : 3;
+			line++;
+		} else if (*cursor == '/' && cursor[1] == '*')
+			skip_comment();
+		else if (*cursor == '/' && cursor[1] == '/')
+			skip_line();
+		else
+			return;
+	}
 }
 
 int pp_primary(void)
@@ -530,6 +546,23 @@ int eval_condition(void)
 }
 
 /* skip a disabled region up to its #endif (or #else/#elif when stop_at_else) */
+int open_conditionals; /* #if parts being compiled */
+/* Cursor at the start of a comment */
+void skip_comment(void)
+{
+	cursor += 2;
+	for (;;) {
+		REFILL();
+		if (!*cursor || (*cursor == '*' && cursor[1] == '/'))
+			break;
+		if (*cursor == '\n')
+			line++;
+		cursor++;
+	}
+	if (*cursor)
+		cursor += 2;
+}
+
 void skip_conditional(int stop_at_else)
 {
 	int level = 0;
@@ -554,24 +587,37 @@ void skip_conditional(int stop_at_else)
 					if (!level)
 						return;
 					level--;
-				} else if (string_equal(word, "else") && !level && stop_at_else)
+				} else if (string_equal(word, "else") && !level && stop_at_else) {
+					open_conditionals++;
 					return;
-				else if (string_equal(word, "elif") && !level && stop_at_else) {
-					if (eval_condition())
+				} else if (string_equal(word, "elif") && !level && stop_at_else) {
+					if (eval_condition()) {
+						open_conditionals++;
 						return;
+					}
 				}
 			}
+		} else if (*cursor == '/' && cursor[1] == '*')
+			skip_comment();
+		else if (*cursor == '/' && cursor[1] == '/')
+			skip_line();
+		else if (*cursor == '"') {
+			cursor++;
+			while (*cursor && *cursor != '"' && *cursor != '\n')
+				cursor += *cursor == '\\' && cursor[1] && cursor[1] != '\n' ? 2 : 1;
+			if (*cursor == '"')
+				cursor++;
 		} else
 			cursor++;
 	}
 }
 
 /* Macros with arguments */
-int mac_start[9];
-int mac_end[9];
+int mac_start[PARAM_MAX + 1];
+int mac_end[PARAM_MAX + 1];
 int mac_args;
-int par_start[9];
-int par_len[9];
+int par_start[PARAM_MAX + 1];
+int par_len[PARAM_MAX + 1];
 int par_count;
 char *par_names;
 /* Parameter index or -1 */
@@ -615,6 +661,7 @@ int expand_function_macro(int m)
 	int mark = expand_used;
 	int depth = 0;
 	int quote = 0;
+	int fixed = 0; /* parameters before "..." */
 	int saved_line = line;
 	char *saved = cursor;
 	char *body = macro_body[m];
@@ -636,6 +683,11 @@ int expand_function_macro(int m)
 		return 0;
 	}
 	cursor++;
+	for (i = 0; params[i]; i++)
+		if (params[i] == ',')
+			fixed++;
+	if (i < 11 || !string_equal(params + i - 11, "__VA_ARGS__"))
+		fixed = 99;
 	mac_args = 0;
 	mac_start[0] = expand_used;
 	for (;;) {
@@ -663,9 +715,9 @@ int expand_function_macro(int m)
 			if (!depth)
 				break;
 			depth--;
-		} else if (c == ',' && !depth) {
+		} else if (c == ',' && !depth && mac_args < fixed) {
 			mac_end[mac_args] = expand_used;
-			if (++mac_args >= 8)
+			if (++mac_args >= PARAM_MAX)
 				compile_error("too many macro arguments");
 			mac_start[mac_args] = expand_used;
 			continue;
@@ -683,7 +735,7 @@ int expand_function_macro(int m)
 	par_names = params;
 	par_count = 0;
 	if (params[0])
-		for (i = 0; par_count < 8; i++) {
+		for (i = 0; par_count < PARAM_MAX; i++) {
 			par_start[par_count] = i;
 			while (params[i] && params[i] != ',')
 				i++;
@@ -812,14 +864,25 @@ void handle_include(void)
 	int slash = 0;
 	char *path, *text;
 	int found = 0;
+	char *saved = 0;
 
 	while (*cursor == ' ' || *cursor == '\t')
 		cursor++;
+	if (is_identifier_char(*cursor)) { /* #include MACRO */
+		read_word(name);
+		i = find_macro(name, name_hash(name));
+		if (i < 0 || macro_params[i])
+			compile_error("#include needs a file name");
+		saved = cursor;
+		cursor = macro_body[i];
+	}
 	closing = *cursor == '<' ? '>' : '"';
 	cursor++;
 	while (*cursor && *cursor != closing && n < 255)
 		name[n++] = *cursor++;
 	name[n] = 0;
+	if (saved)
+		cursor = saved;
 	skip_line();
 	if (closing == '"') {
 		for (i = 0; file_name[i]; i++)
@@ -884,6 +947,8 @@ void handle_directive(void)
 				if (*cursor == '.') {
 					while (*cursor == '.')
 						cursor++;
+					for (i = 0; i < 11; i++)
+						params[np++] = "__VA_ARGS__"[i];
 					continue;
 				}
 				read_word(params + np + 0 > params ? word : word);
@@ -937,11 +1002,20 @@ void handle_directive(void)
 		read_word(word);
 		if ((find_macro(word, name_hash(word)) >= 0) == negate)
 			skip_conditional(1);
+		else
+			open_conditionals++;
 	} else if (string_equal(word, "if")) {
 		if (!eval_condition())
 			skip_conditional(1);
-	} else if (string_equal(word, "else") || string_equal(word, "elif"))
-		skip_conditional(0);
+		else
+			open_conditionals++;
+	} else if (string_equal(word, "else") || string_equal(word, "elif") ||
+	           string_equal(word, "endif")) {
+		if (!open_conditionals--)
+			compile_error("#else or #endif without #if");
+		if (word[1] == 'l')
+			skip_conditional(0);
+	}
 	else if (string_equal(word, "error"))
 		compile_error("#error");
 	else if (string_equal(word, "undef")) {
@@ -949,7 +1023,7 @@ void handle_directive(void)
 		read_word(word);
 		while ((m = find_macro(word, name_hash(word))) >= 0)
 			macro_name[m] = "";
-	} else if (!string_equal(word, "endif") && !string_equal(word, "pragma") &&
+	} else if (!string_equal(word, "pragma") &&
 	           !string_equal(word, "line") && word[0])
 		compile_error("unsupported preprocessor directive");
 	skip_line();
@@ -1103,22 +1177,16 @@ void next_token(void)
 			cursor++;
 			continue;
 		}
+		if (c == '\\' && (cursor[1] == '\n' || cursor[1] == '\r')) {
+			cursor++; /* a continued line */
+			continue;
+		}
 		if (c == '/' && cursor[1] == '/') {
 			skip_line();
 			continue;
 		}
 		if (c == '/' && cursor[1] == '*') {
-			cursor += 2;
-			for (;;) {
-				REFILL();
-				if (!*cursor || (*cursor == '*' && cursor[1] == '/'))
-					break;
-				if (*cursor == '\n')
-					line++;
-				cursor++;
-			}
-			if (*cursor)
-				cursor += 2;
+			skip_comment();
 			continue;
 		}
 		if (c == '#') {
@@ -1214,6 +1282,8 @@ void next_token(void)
 	if (c == '\'') {
 		cursor++;
 		token_value = read_char();
+		while (*cursor && *cursor != '\'' && *cursor != '\n') /* 'ab' */
+			token_value = (token_value << 8) | (read_char() & 255);
 		cursor++;
 		token_kind = KNUM;
 		token_unsigned = 0;
@@ -1322,6 +1392,11 @@ int window_index(struct Spool *s, char *window, int capacity, int offset)
 void set_data(int offset, int value)
 {
 	data[window_index(&data_spool, data, DATA_MAX, offset)] = value;
+}
+
+void or_data(int offset, int value)
+{
+	data[window_index(&data_spool, data, DATA_MAX, offset)] |= value;
 }
 
 void add_string_byte(int value)

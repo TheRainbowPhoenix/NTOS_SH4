@@ -38,7 +38,7 @@ SH-Compiler Toolchain                              Size and speed, 12/2026
     new compiler has more to do and still takes 129155693 instructions
     for its own, longer source.
 
-    Memory for sh4cc on the target            980948       879484
+    Memory for sh4cc on the target            980948       973236
 
     What got larger. Division by a constant is now a multiplication,
     much faster but 6 to 14 bytes longer. PRIME4 to PRIME6 divide by 2,

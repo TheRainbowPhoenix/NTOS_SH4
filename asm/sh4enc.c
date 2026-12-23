@@ -46,14 +46,14 @@ char *sh4_table_c =
     "n,SGR 403A|LDC n,DBR 40FA|"
     "LDC.L @n+,SR 4007|LDC.L @n+,GBR 4017|LDC.L @n+,VBR 4027|LDC.L @n+,SSR "
     "4037|LDC.L @n+,SPC 4047|LDC.L @n+,SGR 4036|LDC.L @n+,DBR 40F6|"
-    "STC.L R0_BANK,@-n 4083|LDC.L @n+,R0_BANK 4087|"
-    "STC.L R1_BANK,@-n 4093|LDC.L @n+,R1_BANK 4097|"
-    "STC.L R2_BANK,@-n 40A3|LDC.L @n+,R2_BANK 40A7|"
-    "STC.L R3_BANK,@-n 40B3|LDC.L @n+,R3_BANK 40B7|"
-    "STC.L R4_BANK,@-n 40C3|LDC.L @n+,R4_BANK 40C7|"
-    "STC.L R5_BANK,@-n 40D3|LDC.L @n+,R5_BANK 40D7|"
-    "STC.L R6_BANK,@-n 40E3|LDC.L @n+,R6_BANK 40E7|"
-    "STC.L R7_BANK,@-n 40F3|LDC.L @n+,R7_BANK 40F7|"
+    "STC R0_BANK,n 0082|LDC n,R0_BANK 408E|STC.L R0_BANK,@-n 4083|LDC.L @n+,R0_BANK 4087|"
+    "STC R1_BANK,n 0092|LDC n,R1_BANK 409E|STC.L R1_BANK,@-n 4093|LDC.L @n+,R1_BANK 4097|"
+    "STC R2_BANK,n 00A2|LDC n,R2_BANK 40AE|STC.L R2_BANK,@-n 40A3|LDC.L @n+,R2_BANK 40A7|"
+    "STC R3_BANK,n 00B2|LDC n,R3_BANK 40BE|STC.L R3_BANK,@-n 40B3|LDC.L @n+,R3_BANK 40B7|"
+    "STC R4_BANK,n 00C2|LDC n,R4_BANK 40CE|STC.L R4_BANK,@-n 40C3|LDC.L @n+,R4_BANK 40C7|"
+    "STC R5_BANK,n 00D2|LDC n,R5_BANK 40DE|STC.L R5_BANK,@-n 40D3|LDC.L @n+,R5_BANK 40D7|"
+    "STC R6_BANK,n 00E2|LDC n,R6_BANK 40EE|STC.L R6_BANK,@-n 40E3|LDC.L @n+,R6_BANK 40E7|"
+    "STC R7_BANK,n 00F2|LDC n,R7_BANK 40FE|STC.L R7_BANK,@-n 40F3|LDC.L @n+,R7_BANK 40F7|"
     "STC SR,n 0002|STC GBR,n 0012|STC VBR,n 0022|STC SSR,n 0032|STC SPC,n 0042|STC "
     "SGR,n 003A|STC DBR,n 00FA|"
     "STC.L SR,@-n 4003|STC.L GBR,@-n 4013|STC.L VBR,@-n 4023|STC.L SSR,@-n "
@@ -275,7 +275,7 @@ int sh4_match(char *pattern, char *s, int pc, int size, int *word)
 }
 
 /* Opcode index = table * 4096 + offset */
-#define SH4_ENTRY_LIMIT 220
+#define SH4_ENTRY_LIMIT 320
 unsigned short sh4_index[SH4_ENTRY_LIMIT];
 int sh4_entries;
 char *sh4_table(int number)

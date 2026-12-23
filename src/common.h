@@ -9,7 +9,7 @@
 #define DATA_MAX      65536
 #define STRING_MAX    65536
 #define POOL_MAX      200000
-#define NODE_MAX      40000
+#define NODE_MAX      41000
 #define TYPE_MAX      8000
 #define SYMBOL_MAX    8000
 #define MACRO_MAX     2000
@@ -26,23 +26,23 @@
 #define TABLE_FIX_MAX 12000
 #else
 /* 960K device build */
-#define SOURCE_MAX    49152 /* one 8 KB window per open file */
+#define SOURCE_MAX    57344 /* one 8 KB window per open file */
 #define CODE_MAX      81920 /* .text of one object */
 #define DATA_MAX      16384 /* window on .data */
 #define STRING_MAX    8192  /* window on string literals */
-#define POOL_MAX      28672
-#define NODE_MAX      3600 /* per function */
+#define POOL_MAX      47104
+#define NODE_MAX      4100 /* per function */
 #define TYPE_MAX      1100
-#define SYMBOL_MAX    1100
-#define MACRO_MAX     1000
+#define SYMBOL_MAX    1460
+#define MACRO_MAX     1300
 #define MAXIR         2000
 #define MAXARG        1000
-#define MAXV          1100
+#define MAXV          1500
 #define SWITCH_MAX    800
-#define MAXW          35 /* MAXV / 32, rounded up */
+#define MAXW          47 /* MAXV / 32, rounded up */
 #define MAXB          400
 #define SETS          4096
-#define MATRIX        20352 /* a triangle of MAXV rows */
+#define MATRIX        20352 /* 1100 values once renumbered */
 #define FIXUP_MAX     2800
 #define JUMP_MAX      600
 #define TABLE_FIX_MAX 800
@@ -97,6 +97,7 @@ enum {
 	NFUNCADDR,
 	NVARARGS,
 	NCOPY,
+	NBITS, /* bit field: lhs the word, rhs its value, third the width, value the shift */
 	SEXPR,
 	SIF,
 	SFOR,
@@ -120,6 +121,7 @@ struct Type {
 	struct Type *base;
 	struct Sym *members;
 };
+#define PARAM_MAX 16 /* of a macro */
 struct Sym {
 	char kind, address_taken;
 	/* Global binding */

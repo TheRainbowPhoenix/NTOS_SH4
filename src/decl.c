@@ -3,6 +3,7 @@
 /* Declarators, initial data and statement trees */
 
 struct Node *parse_statement(void);
+struct Type *parse_full_declarator(struct Type *type, char *name);
 int declared_static, saw_extern, saw_volatile;
 struct Node *current_switch;
 struct Node *parse_asm_body(void);
@@ -55,7 +56,7 @@ int skip_qualifiers(void)
 			saw_extern = 1;
 		else if (token_key == KEY_VOLATILE)
 			saw_volatile = 1;
-		else if (token_key == KEY_ATTRIBUTE) {
+		else if (token_key == KEY_ATTRIBUTE || token_key == KEY_DECLSPEC) {
 			next_token();
 			expect("(");
 			skip_parentheses();
@@ -66,6 +67,11 @@ int skip_qualifiers(void)
 	}
 }
 
+int starts_type_keyword(void)
+{
+	return token_key && token_key <= KEY_TYPE;
+}
+
 int starts_type(void)
 {
 	struct Sym *s;
@@ -74,6 +80,32 @@ int starts_type(void)
 		return token_key && token_key <= KEY_TYPE;
 	s = find_symbol(token_text);
 	return s && s->kind == STYPEDEF;
+}
+
+/* the members of an unnamed struct or union belong to the outer one */
+struct Sym *splice_members(struct Type *type, struct Sym *last,
+                           struct Type *inner, int *offset)
+{
+	struct Sym *m;
+	int at = 0;
+
+	if (!inner->members)
+		return last;
+	if (offset) {
+		at = align_up(*offset, inner->align);
+		*offset = at + inner->size;
+	}
+	if (inner->align > type->align)
+		type->align = inner->align;
+	if (last)
+		last->next = inner->members;
+	else
+		type->members = inner->members;
+	for (m = inner->members; m; m = m->next) {
+		m->offset += at;
+		last = m;
+	}
+	return last;
 }
 
 struct Type *parse_struct(int is_union)
@@ -87,6 +119,8 @@ struct Type *parse_struct(int is_union)
 	int i;
 	int offset = 0;
 	int biggest = 0;
+	int bits = 0; /* where the next bit field goes, 0: at offset */
+	int width, unit;
 
 	name[0] = 0;
 	if (token_kind == KID) {
@@ -95,9 +129,7 @@ struct Type *parse_struct(int is_union)
 		tag = find_in_list(tags, name);
 		next_token();
 	}
-	if (!tag) {
-		if (in_function)
-			compile_error("declare structs at file scope");
+	if (!tag || (in_function && token_is("{") && tag->type->size)) {
 		tag = new_symbol(name, STAG, new_type(TSTRUCT, 0, 0));
 		tag->next = tags;
 		tags = tag;
@@ -109,7 +141,47 @@ struct Type *parse_struct(int is_union)
 	for (int pg = -1; !accept("}"); need_progress(&pg)) {
 		base = parse_base_type();
 		do {
-			member_type = parse_declarator(base, member_name);
+			if (token_is(";") && base->kind == TSTRUCT) { /* unnamed */
+				last = splice_members(type, last, base, is_union ? 0 : &offset);
+				if (is_union && base->size > biggest)
+					biggest = base->size;
+				bits = 0;
+				break;
+			}
+			member_name[0] = 0;
+			member_type = base;
+			if (!token_is(":"))
+				member_type = parse_full_declarator(base, member_name);
+			if (accept(":")) {
+				width = parse_constant();
+				unit = member_type->size * 8;
+				if (width < 0 || width > unit)
+					compile_error("bad bit field width");
+				if (!bits)
+					bits = offset * 8;
+				if (is_union)
+					bits = 0;
+				if (!width || bits / unit != (bits + width - 1) / unit)
+					bits = align_up(bits, unit);
+				if (member_name[0]) {
+					member = new_symbol(member_name, SMEMBER, member_type);
+					member->offset = bits / unit * member_type->size;
+					member->index = width + ((unit - bits % unit - width) << 6);
+					if (last)
+						last->next = member;
+					else
+						type->members = member;
+					last = member;
+					if (member_type->align > type->align)
+						type->align = member_type->align;
+				}
+				bits += width;
+				offset = (bits + 7) / 8;
+				if (is_union && member_type->size > biggest)
+					biggest = member_type->size;
+				continue;
+			}
+			bits = 0;
 			member = new_symbol(member_name, SMEMBER, member_type);
 			if (is_union) {
 				member->offset = 0;
@@ -145,10 +217,13 @@ void parse_enum(void)
 		next_token();
 	if (!accept("{"))
 		return;
-	if (in_function)
-		compile_error("declare enums at file scope");
 	for (int pg = -1; !accept("}"); need_progress(&pg)) {
-		s = add_global(token_text, SENUM, type_int);
+		if (in_function) {
+			s = new_symbol(token_text, SENUM, type_int);
+			s->next = locals;
+			locals = s;
+		} else
+			s = add_global(token_text, SENUM, type_int);
 		next_token();
 		if (accept("="))
 			value = parse_constant();
@@ -237,11 +312,29 @@ struct Type *parse_array_suffix(struct Type *t)
 	return array_of(parse_array_suffix(t), count);
 }
 
-/* Including (*name)(args) */
+/* a type built around "hole" gets the real one in its place */
+struct Type *fill_type(struct Type *t, struct Type *hole, struct Type *real)
+{
+	int size;
+
+	if (t == hole)
+		return real;
+	size = t->base->size;
+	t->base = fill_type(t->base, hole, real);
+	if (t->kind == TARR) {
+		if (size)
+			t->size = t->size / size * t->base->size;
+		t->align = t->base->align;
+	}
+	return t;
+}
+
+/* name, *name, name[n], (*name)(args), (*(*name)(args))[n]... A plain name leaves
+   its "(" to the caller: only there it can be a function with a body. */
 struct Type *parse_declarator(struct Type *type, char *name)
 {
+	struct Type *hole, *inner;
 	int i;
-	int count = -1;
 
 	while (accept("*")) {
 		type = pointer_to(type);
@@ -249,37 +342,83 @@ struct Type *parse_declarator(struct Type *type, char *name)
 		skip_qualifiers();
 		type->vol = saw_volatile;
 	}
+	skip_qualifiers();
 	name[0] = 0;
-	if (accept("(")) {
-		expect("*");
+	if (token_kind == KID && !starts_type_keyword()) {
+		for (i = 0; i <= token_length; i++)
+			name[i] = token_text[i];
+		next_token();
+		type = parse_array_suffix(type);
+	} else if (accept("(")) {
 		skip_qualifiers();
-		if (token_kind == KID) {
-			for (i = 0; i <= token_length; i++)
-				name[i] = token_text[i];
-			next_token();
+		if (starts_type() || token_is(")") || token_is("...")) {
+			skip_parentheses(); /* a function without a name */
+			return new_type(TFUNC, 4, type);
 		}
-		if (accept("[")) {
-			count = 0;
-			if (!token_is("]"))
-				count = parse_constant();
-			expect("]");
+		hole = new_type(TVOID, 1, 0);
+		inner = parse_declarator(hole, name);
+		if (accept("(")) { /* (*name(args))...: a function in the middle */
+			skip_parentheses();
+			inner = new_type(TFUNC, 4, inner);
 		}
 		expect(")");
-		expect("(");
-		skip_parentheses();
-		type = function_pointer(type);
-		if (count >= 0)
-			type = array_of(type, count);
-	} else {
-		if (token_kind == KID) {
-			for (i = 0; i <= token_length; i++)
-				name[i] = token_text[i];
-			next_token();
+		if (inner == hole) { /* (name) */
+			type = parse_array_suffix(type);
+			skip_qualifiers();
+			return type;
 		}
+		if (accept("(")) {
+			skip_parentheses();
+			type = new_type(TFUNC, 4, type);
+		} else
+			type = parse_array_suffix(type);
+		type = fill_type(inner, hole, type);
+	} else
 		type = parse_array_suffix(type);
-	}
 	skip_qualifiers();
 	return type;
+}
+
+/* where a function has no body: name(args) is a type like any other */
+struct Type *parse_full_declarator(struct Type *type, char *name)
+{
+	type = parse_declarator(type, name);
+	if (accept("(")) {
+		skip_parentheses();
+		skip_qualifiers();
+		type = new_type(TFUNC, 4, type);
+	}
+	return type;
+}
+
+struct Type *parse_type_name(char *name)
+{
+	return parse_full_declarator(parse_base_type(), name);
+}
+
+/* between two declarators */
+void next_declarator(void)
+{
+	if (!accept(",") && !token_is(";"))
+		expect(";");
+}
+
+/* a copy that outlives the function being compiled */
+struct Type *permanent_type(struct Type *t)
+{
+	struct Type *r;
+	int mode = in_function;
+
+	if (!t || t < types + type_count)
+		return t;
+	in_function = 0;
+	r = new_type(t->kind, t->size, permanent_type(t->base));
+	in_function = mode;
+	r->align = t->align;
+	r->uns = t->uns;
+	r->vol = t->vol;
+	r->members = t->members;
+	return r;
 }
 
 /* Static initializers */
@@ -318,6 +457,10 @@ void add_relocation(int offset, int kind, struct Sym *symbol)
 /* Symbol + constant addend */
 struct Sym *constant_symbol;
 int constant_addend;
+/* { i, i + 1 } for an automatic object: assignments after the copy */
+struct Node *late_head, *late_tail;
+struct Sym *late_object; /* 0: only constants are allowed */
+int late_base;
 int constant_address(struct Node *n)
 {
 	while (n->op == NCAST)
@@ -347,12 +490,22 @@ int constant_address(struct Node *n)
 	return 0;
 }
 
+void append_statement(struct Node **head, struct Node **tail, struct Node *s)
+{
+	if (*tail)
+		(*tail)->next = s;
+	else
+		*head = s;
+	*tail = s;
+}
+
 void init_scalar(struct Type *type, int offset)
 {
 	int node_mark = node_count;
 	int type_mark = type_count;
 	int local_mark = local_types;
 	struct Node *n = parse_ternary();
+	struct Node *source = n;
 	int addend;
 
 	while (n->op == NCAST)
@@ -360,7 +513,7 @@ void init_scalar(struct Type *type, int offset)
 	if (n->op == NNUM) {
 		n = convert_value(n, type);
 		put_data_value(offset, n->value, type->size);
-	} else if (n->op == NSTR) {
+	} else if (n->op == NSTR && type->size == 4) {
 		put_data_value(offset, n->value, 4);
 		add_relocation(offset, REL_STRING, 0);
 	} else if (n->op == NFUNCADDR) {
@@ -373,11 +526,47 @@ void init_scalar(struct Type *type, int offset)
 			addend += constant_symbol->offset;
 		put_data_value(offset, addend, 4);
 		add_relocation(offset, constant_symbol->section, constant_symbol);
+	} else if (late_object) {
+		n = new_node(NADDR, new_variable(late_object), 0);
+		n->type = pointer_to(type);
+		late_object->address_taken = 1;
+		if (offset > late_base)
+			n = new_node(NADD, n, new_number(offset - late_base));
+		n->type = pointer_to(type);
+		n = new_node(NASSIGN, new_deref(n), convert_value(source, type));
+		n->type = type;
+		append_statement(&late_head, &late_tail, new_node(SEXPR, n, 0));
+		return;
 	} else
 		compile_error("initializer is not a constant");
 	node_count = node_mark;
 	type_count = type_mark;
 	local_types = local_mark; /* large tables must not exhaust the pools */
+}
+
+/* the next one to initialize: of a union only the first */
+struct Sym *next_member(struct Type *type, struct Sym *m)
+{
+	struct Sym *n = m->next;
+
+	while (n && n->offset == m->offset && !n->index && !m->index)
+		n = n->next;
+	return n;
+}
+
+/* a bit field lies in zeroed bytes */
+void init_bits(struct Sym *member, int offset)
+{
+	int width = member->index & 63;
+	int size = member->type->size;
+	int i, value;
+
+	value = parse_constant();
+	if (width < 32)
+		value &= (1 << width) - 1;
+	value <<= member->index >> 6;
+	for (i = 0; i < size; i++)
+		or_data(offset + i, (value >> (8 * (size - 1 - i))) & 255);
 }
 
 /* Array element count */
@@ -403,6 +592,12 @@ int init_value(struct Type *type, int offset)
 		return n + 1;
 	}
 	if (accept("{")) {
+		if (type->kind == TARR && type->base->size == 1 && token_kind == KSTR) {
+			count = init_value(type, offset); /* { "text" } */
+			accept(",");
+			expect("}");
+			return count;
+		}
 		member = type->members;
 		for (int pg = -1; !accept("}"); need_progress(&pg)) {
 			if (accept(".")) {
@@ -412,6 +607,11 @@ int init_value(struct Type *type, int offset)
 				if (!member)
 					compile_error("unknown member in initializer");
 			}
+			if (type->kind == TARR && accept("[")) {
+				index = parse_constant();
+				expect("]");
+				expect("=");
+			}
 			if (type->kind == TARR) {
 				init_value(type->base, offset + index * type->base->size);
 				index++;
@@ -420,16 +620,38 @@ int init_value(struct Type *type, int offset)
 			} else if (type->kind == TSTRUCT) {
 				if (!member)
 					compile_error("too many initializers");
-				init_value(member->type, offset + member->offset);
-				member = member->next;
+				if (member->index)
+					init_bits(member, offset + member->offset);
+				else
+					init_value(member->type, offset + member->offset);
+				member = next_member(type, member);
 			} else
 				init_value(type, offset);
 			accept(",");
 		}
 		return count;
 	}
-	if (is_aggregate(type))
-		compile_error("this initializer needs braces");
+	if (is_aggregate(type)) { /* inner braces left out */
+		member = type->members;
+		if (type->kind == TARR && type->base->size)
+			count = type->size / type->base->size;
+		for (; type->kind == TARR ? index < count : member != 0; index++) {
+			if (index && (!accept(",") || token_is("}")))
+				break;
+			if (type->kind == TARR)
+				init_value(type->base, offset + index * type->base->size);
+			else {
+				if (member->index)
+					init_bits(member, offset + member->offset);
+				else
+					init_value(member->type, offset + member->offset);
+				member = next_member(type, member);
+			}
+		}
+		if (!index)
+			compile_error("this initializer needs braces");
+		return 0;
+	}
 	init_scalar(type, offset);
 	return 0;
 }
@@ -452,37 +674,93 @@ int define_data_object(struct Type **type)
 	return offset;
 }
 
-/* Statements */
-void append_statement(struct Node **head, struct Node **tail, struct Node *s)
+
+/* { ... } for the automatic object s: a copy of static data, then what is left in
+   late_head */
+struct Node *copy_initializer(struct Sym *s, struct Type *type)
 {
-	if (*tail)
-		(*tail)->next = s;
-	else
-		*head = s;
-	*tail = s;
+	struct Sym *source = new_symbol("", SGLOBAL, type);
+
+	if (late_object)
+		compile_error("nested compound literal");
+	source->section = REL_DATA;
+	late_head = late_tail = 0;
+	late_object = s;
+	late_base = align_up(data_size, 4);
+	source->offset = define_data_object(&type);
+	late_object = 0;
+	source->type = type;
+	s->type = type;
+	return new_copy(new_variable(s), new_variable(source), type);
+}
+
+/* (type){ ... } */
+struct Node *parse_compound_literal(struct Type *type)
+{
+	struct Node *n, *v;
+
+	v = new_temp(type);
+	if (!is_aggregate(type))
+		compile_error("compound literal of a simple type");
+	n = copy_initializer(v->sym, type);
+	v = new_variable(v->sym);
+	while (late_head) {
+		n = new_node(NCOMMA, n, late_head->lhs);
+		n->type = n->rhs->type;
+		late_head = late_head->next;
+	}
+	n = new_node(NCOMMA, n, v);
+	n->type = v->type;
+	return n;
+}
+
+void parse_static_assert(void)
+{
+	expect("(");
+	if (!parse_constant())
+		compile_error("static assertion failed");
+	if (accept(","))
+		next_token();
+	expect(")");
+	expect(";");
 }
 
 void parse_local_declaration(struct Node **head, struct Node **tail)
 {
 	struct Type *base, *type;
-	struct Sym *s, *source;
+	struct Sym *s;
 	struct Node *init;
 	char name[256];
-	int is_static;
+	int is_static, is_extern;
 
 	if (accept("typedef")) {
 		base = parse_base_type();
-		type = parse_declarator(base, name);
-		s = new_symbol(name, STYPEDEF, type);
-		s->next = locals;
-		locals = s;
-		expect(";");
+		while (!token_is(";")) {
+			type = parse_full_declarator(base, name);
+			s = new_symbol(name, STYPEDEF, type);
+			s->next = locals;
+			locals = s;
+			next_declarator();
+		}
+		next_token();
 		return;
 	}
+	saw_extern = 0;
 	base = parse_base_type();
 	is_static = declared_static;
+	is_extern = saw_extern;
 	for (int pg = -1; !accept(";"); need_progress(&pg)) {
-		type = parse_declarator(base, name);
+		type = parse_full_declarator(base, name);
+		if (type->kind == TFUNC || is_extern) { /* lives at file scope */
+			s = find_global(name);
+			if (!s) {
+				s = add_global(name, type->kind == TFUNC ? SFUNC : SGLOBAL,
+				               permanent_type(type->kind == TFUNC ? type->base : type));
+				s->value = type->kind != TFUNC;
+			}
+			next_declarator();
+			continue;
+		}
 		if (is_static) {
 			s = new_symbol(name, SGLOBAL, type);
 			s->next = locals;
@@ -506,12 +784,7 @@ void parse_local_declaration(struct Node **head, struct Node **tail)
 			current_function->locals = s;
 			if (accept("=")) {
 				if (is_aggregate(type) && (token_is("{") || token_kind == KSTR)) {
-					source = new_symbol("", SGLOBAL, type);
-					source->section = REL_DATA;
-					source->offset = define_data_object(&type);
-					source->type = type;
-					s->type = type;
-					init = new_copy(new_variable(s), new_variable(source), type);
+					init = copy_initializer(s, type);
 				} else if (type->kind == TSTRUCT)
 					init = new_copy(new_variable(s), parse_assignment(), type);
 				else {
@@ -522,9 +795,15 @@ void parse_local_declaration(struct Node **head, struct Node **tail)
 					init->type = type;
 				}
 				append_statement(head, tail, new_node(SEXPR, init, 0));
+				while (late_head) {
+					init = late_head->next;
+					late_head->next = 0;
+					append_statement(head, tail, late_head);
+					late_head = init;
+				}
 			}
 		}
-		accept(",");
+		next_declarator();
 	}
 }
 
@@ -534,6 +813,7 @@ struct Node *parse_block(void)
 	struct Node *head = 0;
 	struct Node *tail = 0;
 	struct Sym *mark = locals;
+	struct Sym *tag_mark = tags;
 
 	for (int pg = -1; !accept("}"); need_progress(&pg)) {
 		if (starts_type())
@@ -542,6 +822,7 @@ struct Node *parse_block(void)
 			append_statement(&head, &tail, parse_statement());
 	}
 	locals = mark;
+	tags = tag_mark;
 	block->lhs = head;
 	return block;
 }
@@ -587,12 +868,16 @@ struct Node *parse_simple_statement(void)
 
 struct Node *parse_statement(void)
 {
-	struct Node *n, *outer;
+	struct Node *n, *outer, *s;
 
 	if (accept("{"))
 		return parse_block();
 	if (accept(";"))
 		return new_node(SBLOCK, 0, 0);
+	if (accept("_Static_assert")) {
+		parse_static_assert();
+		return new_node(SBLOCK, 0, 0);
+	}
 	if (token_kind == KID && !token_key)
 		return parse_simple_statement();
 	if (accept("if")) {
@@ -691,6 +976,9 @@ struct Node *parse_statement(void)
 		if (accept("case")) {
 			n = new_node(SCASE, 0, 0);
 			n->value = parse_constant();
+			for (s = current_switch->third; s; s = s->third)
+				if (s->value == n->value)
+					compile_error("duplicate case");
 			n->third = current_switch->third;
 			current_switch->third = n;
 		} else {
@@ -733,6 +1021,38 @@ struct Node *parse_asm_body(void)
 }
 
 void gen_function(struct Sym *f);
+/* int f(a, b) int a; char *b; { */
+void parse_old_parameters(int hidden, struct Sym *params, char *sig)
+{
+	struct Type *base, *type;
+	struct Sym *v;
+	char name[256];
+	int k = hidden;
+
+	while (starts_type()) {
+		base = parse_base_type();
+		while (!token_is(";")) {
+			type = parse_full_declarator(base, name);
+			v = find_in_list(locals, name);
+			if (!v) {
+				error_detail(name);
+				compile_error(": not a parameter");
+			}
+			if (type->kind == TARR)
+				type = pointer_to(type->base);
+			if (type->kind == TFUNC)
+				type = pointer_to(type);
+			v->type = type;
+			v->byref = type->kind == TSTRUCT;
+			next_declarator();
+		}
+		next_token();
+	}
+	for (v = hidden ? params->next_local : params; v && k < 30; v = v->next_local)
+		sig[k++] = is_float(v->type) ? 'f' : 'i';
+	sig[k] = 0;
+}
+
 /* Emit each function as soon as its body closes */
 int parse_function(struct Type *result, char *name, int is_static)
 {
@@ -745,6 +1065,8 @@ int parse_function(struct Type *result, char *name, int is_static)
 	char param_name[256];
 	char sig[32];
 	int sig_length, node_mark;
+	int old_style = 0;
+	struct Sym *tag_mark = tags;
 
 	f = find_global(name);
 	if (!f)
@@ -774,10 +1096,25 @@ int parse_function(struct Type *result, char *name, int is_static)
 			variadic = 0;
 			continue;
 		}
-		type = parse_base_type();
-		if (type == type_void && token_is(")"))
-			continue;
-		type = parse_declarator(type, param_name);
+		if (!token_key && token_kind == KID && !starts_type()) { /* f(a, b) int a; */
+			for (sig_length = 0; sig_length <= token_length; sig_length++)
+				param_name[sig_length] = token_text[sig_length];
+			next_token();
+			if (!token_is(",") && !token_is(")")) {
+				error_detail(param_name);
+				compile_error(": unknown type");
+			}
+			sig_length = 0;
+			old_style = 1;
+			type = type_int;
+		} else {
+			type = parse_base_type();
+			if (type == type_void && token_is(")"))
+				continue;
+			type = parse_full_declarator(type, param_name);
+			if (type->kind == TFUNC)
+				type = pointer_to(type);
+		}
 		if (sig_length < 30)
 			sig[sig_length++] = is_float(type) ? 'f' : 'i';
 		if (type->kind == TARR)
@@ -796,9 +1133,13 @@ int parse_function(struct Type *result, char *name, int is_static)
 	}
 	skip_qualifiers();
 	sig[sig_length] = 0;
+	if (old_style)
+		parse_old_parameters(result->kind == TSTRUCT, params, sig);
+	sig_length = string_length(sig);
 	if (sig_length)
 		f->sig = intern_string(sig, sig_length);
 	if (!token_is("{")) {
+		tags = tag_mark;
 		locals = 0;
 		in_function = 0;
 		node_count = node_mark;
@@ -842,6 +1183,7 @@ int parse_function(struct Type *result, char *name, int is_static)
 		f->type = result;
 	else if (result->kind == TCHAR || result->kind == TSHORT)
 		f->type = result->kind == TCHAR ? type_char : type_int;
+	tags = tag_mark;
 	locals = 0;
 	in_function = 0;
 	node_count = node_mark;
@@ -863,6 +1205,10 @@ void parse_toplevel(void)
 
 	if (accept(";"))
 		return;
+	if (accept("_Static_assert")) {
+		parse_static_assert();
+		return;
+	}
 	saw_extern = 0;
 	saw_volatile = 0;
 	is_static = skip_qualifiers();
@@ -878,16 +1224,27 @@ void parse_toplevel(void)
 		is_static = 1;
 	is_extern = saw_extern;
 	for (int pg = -1; !accept(";"); need_progress(&pg)) {
-		type = parse_declarator(base, name);
+		type = is_typedef ? parse_full_declarator(base, name)
+		                  : parse_declarator(base, name);
 		if (is_typedef) {
 			add_global(name, STYPEDEF, type);
-			accept(",");
+			next_declarator();
+			continue;
+		}
+		if (type->kind == TFUNC) { /* its parameters are not known any more */
+			if (!find_global(name)) {
+				s = add_global(name, SFUNC, type->base);
+				s->is_static = is_static;
+			}
+			if (token_is("{"))
+				compile_error("name the type that this function returns");
+			next_declarator();
 			continue;
 		}
 		if (accept("(")) {
 			if (parse_function(type, name, is_static))
 				return;
-			accept(",");
+			next_declarator();
 			continue;
 		}
 		s = find_global(name);
@@ -920,6 +1277,6 @@ void parse_toplevel(void)
 			data_size += 4;
 			s->defined = 2;
 		}
-		accept(",");
+		next_declarator();
 	}
 }

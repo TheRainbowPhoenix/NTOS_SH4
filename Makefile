@@ -58,6 +58,9 @@ check: all $(SIM)
 	$(SIMLINK) -o build/regress.bin build/simrt.o build/regress.o
 	$(SIM) build/regress.bin | cmp - build/regress.ref
 	@echo PASS regress
+	./sh4cc test/lang.c -o build/lang.o
+	$(SIMLINK) -o build/lang.bin build/simrt.o build/softfp.o build/lang.o
+	$(SIM) build/lang.bin
 	python3 test/random_c.py 1 $(RANDOM_COUNT) $(CC)
 
 .PHONY: samples

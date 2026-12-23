@@ -7,7 +7,10 @@ struct Node *parse_assignment(void);
 struct Node *parse_ternary(void);
 struct Node *parse_unary(void);
 int starts_type(void);
+struct Node *new_bits(struct Node *n, int width, int shift);
 struct Type *parse_base_type(void);
+struct Type *parse_type_name(char *name);
+struct Node *parse_compound_literal(struct Type *type);
 struct Type *parse_declarator(struct Type *type, char *name);
 
 struct Node *new_node(int op, struct Node *lhs, struct Node *rhs)
@@ -330,6 +333,59 @@ struct Node *new_member(struct Node *a, char *name)
 	n = new_node(NMEMBER, a, 0);
 	n->value = m->offset;
 	n->type = a->type->vol ? volatile_type(m->type) : m->type;
+	if (m->index)
+		return new_bits(n, m->index & 63, m->index >> 6);
+	return n;
+}
+
+/* bit field in the word n: reading is ready made, see assign_bits() */
+struct Node *new_bits(struct Node *n, int width, int shift)
+{
+	struct Node *b = new_node(NBITS, n, 0);
+	int type_uns = n->type->uns;
+
+	b->value = shift;
+	b->third = new_number(width);
+	b->type = type_uns && width == 32 ? type_uint : type_int;
+	if (type_uns) {
+		if (width < 32)
+			n = new_binary(NAND, new_binary(NSHR, n, new_number(shift)),
+			               new_number((1 << width) - 1));
+	} else
+		n = new_binary(NSHR,
+		               new_binary(NSHL, n, new_number(32 - width - shift)),
+		               new_number(32 - width));
+	b->rhs = n;
+	return b;
+}
+
+int has_side_effects(struct Node *n)
+{
+	for (; n; n = n->lhs)
+		if (n->op == NCALL || n->op == NASSIGN || n->op == NOPASSIGN ||
+		    n->op == NPOSTINC || n->op == NCOPY || n->op == NCOND ||
+		    (n->op != NCAST && n->op != NMEMBER && n->op != NDEREF && n->rhs &&
+		     has_side_effects(n->rhs)))
+			return 1;
+	return 0;
+}
+
+/* word = (word & ~mask) | (value << shift & mask) */
+struct Node *assign_bits(struct Node *b, struct Node *value)
+{
+	struct Node *word = b->lhs;
+	struct Node *n;
+	int width = b->third->value;
+	int mask = (width == 32 ? -1 : (1 << width) - 1) << b->value;
+
+	if (has_side_effects(word))
+		compile_error("bit field address with side effects");
+	n = new_binary(NAND, new_binary(NSHL, convert_value(value, type_int),
+	                                new_number(b->value)),
+	               new_number(mask));
+	n = new_binary(NOR, new_binary(NAND, word, new_number(~mask)), n);
+	n = new_node(NASSIGN, word, n);
+	n->type = word->type;
 	return n;
 }
 
@@ -443,6 +499,11 @@ struct Node *parse_postfix(struct Node *n)
 		} else if (token_is("++") || token_is("--")) {
 			m = new_node(NPOSTINC, n, 0);
 			m->value = token_is("++") ? 1 : -1;
+			if (n->op == NBITS) { /* as a statement: the old value is not kept */
+				n = assign_bits(n, new_binary(NADD, n, new_number(m->value)));
+				next_token();
+				continue;
+			}
 			if (is_pointer(n->type))
 				m->value *= n->type->base->size;
 			m->type = n->type;
@@ -555,6 +616,22 @@ struct Node *parse_unary(void)
 			return a;
 		if (a->op == NVAR)
 			a->sym->address_taken = 1;
+		if (a->op == NBITS)
+			compile_error("address of a bit field");
+		/* offsetof(): &((struct s *)0)->member */
+		op = 0;
+		for (n = a; n->op == NMEMBER; n = n->lhs)
+			op += n->value;
+		if (n->op == NDEREF) {
+			n = n->lhs;
+			while (n->op == NCAST)
+				n = n->lhs;
+			if (n->op == NNUM) {
+				n = new_number(n->value + op);
+				n->type = pointer_to(a->type);
+				return n;
+			}
+		}
 		n = new_node(NADDR, a, 0);
 		n->type = pointer_to(a->type);
 		return n;
@@ -568,6 +645,8 @@ struct Node *parse_unary(void)
 			n->type = a->type;
 			return n;
 		}
+		if (a->op == NBITS)
+			return assign_bits(a, new_binary(op, a, new_number(1)));
 		n = new_node(NOPASSIGN, a,
 		             new_number(is_pointer(a->type) ? a->type->base->size : 1));
 		n->value = op;
@@ -577,7 +656,7 @@ struct Node *parse_unary(void)
 	if (accept("sizeof")) {
 		if (accept("(")) {
 			if (starts_type()) {
-				t = parse_declarator(parse_base_type(), name);
+				t = parse_type_name(name);
 				expect(")");
 				return new_number(t->size);
 			}
@@ -591,8 +670,10 @@ struct Node *parse_unary(void)
 	}
 	if (accept("(")) {
 		if (starts_type()) {
-			t = parse_declarator(parse_base_type(), name);
+			t = parse_type_name(name);
 			expect(")");
+			if (token_is("{"))
+				return parse_postfix(parse_compound_literal(t));
 			n = parse_unary();
 			if (is_float(t) != is_float(n->type))
 				return convert_value(n, t);
@@ -697,8 +778,13 @@ struct Node *parse_binary(int min_precedence)
 		greater = token_text[0] == '>' && token_text[1] != '>';
 		next_token();
 		r = parse_binary(level + 1);
-		if (op == NLAND || op == NLOR)
+		if (op == NLAND || op == NLOR) {
 			n = new_node(op, truth(n), truth(r));
+			if (n->lhs->op == NNUM && (!n->lhs->value == (op == NLAND) ||
+			                           n->rhs->op == NNUM))
+				n = new_number(op == NLAND ? n->lhs->value && n->rhs->value
+				                           : n->lhs->value || n->rhs->value);
+		}
 		else if (op == NADD || op == NSUB)
 			n = new_add_sub(op, n, r);
 		else if (greater)
@@ -726,6 +812,15 @@ struct Node *parse_ternary(void)
 	c->type = c->rhs->type;
 	if (!is_pointer(c->type) && is_pointer(c->third->type))
 		c->type = c->third->type;
+	if (c->type->kind == TSTRUCT) { /* *(n ? &a : &b) */
+		c->rhs = new_node(NADDR, c->rhs, 0);
+		c->third = new_node(NADDR, c->third, 0);
+		n = new_node(NDEREF, c, 0);
+		n->type = c->type;
+		c->type = pointer_to(n->type);
+		c->rhs->type = c->third->type = c->type;
+		return n;
+	}
 	if (c->type->kind == TARR)
 		c->type = pointer_to(c->type->base);
 	else if (c->type->kind >= TCHAR && c->type->kind <= TINT &&
@@ -762,6 +857,8 @@ struct Node *parse_assignment(void)
 		if (n->type->kind == TSTRUCT)
 			return new_copy(n, parse_assignment(), n->type);
 		r = parse_assignment();
+		if (n->op == NBITS)
+			return assign_bits(n, r);
 		if (is_float(n->type) != is_float(r->type))
 			r = convert_value(r, n->type);
 		r = new_node(NASSIGN, n, r);
@@ -773,6 +870,8 @@ struct Node *parse_assignment(void)
 		return n;
 	next_token();
 	r = parse_assignment();
+	if (n->op == NBITS)
+		return assign_bits(n, new_binary(op, n, r));
 	if (is_float(n->type) || is_float(r->type)) {
 		r = convert_value(float_binary(op, n, r), n->type);
 		r = new_node(NASSIGN, n, r);

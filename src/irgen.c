@@ -263,6 +263,11 @@ int gen_address(struct Node *n)
 		address_offset += n->value;
 		return b;
 	}
+	if (n->op == NCOPY) { /* a = b = c, (a = b).member */
+		b = gen_value(n);
+		address_offset = 0;
+		return b;
+	}
 	compile_error("not an lvalue");
 	return 0;
 }
@@ -736,6 +741,8 @@ int gen_value(struct Node *n)
 		d = ir_with_imm(IADDRL, -1, 0);
 		ir[ir_count - 1].aux = 1; /* counted from the incoming arguments */
 		return d;
+	case NBITS:
+		return gen_value(n->rhs);
 	case NCOPY:
 		a = gen_address(n->lhs);
 		a = gen_address_value(a, address_offset);

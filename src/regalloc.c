@@ -80,6 +80,46 @@ int leaves(struct Ins *x)
 	       (x->op == ICALL && x->label > 0);
 }
 
+/* Optimization leaves gaps in the numbering. The conflict matrix grows with the
+   square of the highest number, so close them. */
+void compact_values(void)
+{
+	int i, k, v;
+	int n = 0;
+	struct Ins *x;
+
+	for (v = 0; v < vreg_count; v++)
+		flow_index[v] = -1;
+	for (i = 0; i < ir_count; i++) {
+		x = &ir[i];
+		if (x->dest >= 0)
+			flow_index[x->dest] = 0;
+		for (k = operand_count(x) - 1; k >= 0; k--)
+			if (operand(x, k) >= 0)
+				flow_index[operand(x, k)] = 0;
+	}
+	for (v = 0; v < vreg_count; v++)
+		if (flow_index[v] == 0) {
+			is_variable[n] = is_variable[v];
+			flow_index[v] = n++;
+		}
+	for (i = 0; i < ir_count; i++) {
+		x = &ir[i];
+		if (x->dest >= 0)
+			x->dest = flow_index[x->dest];
+		if (x->src1 >= 0)
+			x->src1 = flow_index[x->src1];
+		if (x->op == ISTOREX)
+			x->imm = flow_index[x->imm];
+		if (x->src2 >= 0 && x->op != ICALL)
+			x->src2 = flow_index[x->src2];
+	}
+	for (i = 0; i < call_arg_count; i++) /* two calls can share a list */
+		if (call_args[i] >= 0)
+			call_args[i] = flow_index[call_args[i]];
+	vreg_count = n;
+}
+
 int flow_count;
 /* Seen in two blocks, or read before it is written? */
 void note_flow(int v, int b, int writes)
@@ -286,6 +326,8 @@ void build_interference(void)
 	struct Ins *x;
 
 	n = conflict_row(vreg_count) - interference;
+	if (n > MATRIX)
+		compile_error("function too big (live values)");
 	for (i = 0; i < n; i++)
 		interference[i] = 0;
 	for (v = 0; v < vreg_count; v++) {

@@ -89,6 +89,25 @@ SH-Compiler Toolchain                                      User's Guide
                 precision. Programs doing floating point arithmetic may
                 need rt/softfp.c from the source tree compiled and linked.
 
+                Structures may have bit fields (from the high end of
+                their unit, as GCC and SHC place them) and unnamed
+                members. An initializer may leave out inner braces, name
+                its members or elements, and for an automatic object
+                hold any expression. Parameters may be declared in the
+                old style, after the parentheses.
+
+    Not here    long long, and double is a float. #pragma pack is
+                ignored, so a packed structure gets ordinary padding.
+                L"text", ## of an empty argument and a function that
+                spells out the function pointer it returns (give the
+                type a name instead). A macro has up to 16 parameters.
+                Arguments of a call through a pointer are not converted
+                between float and int: cast them.
+
+    Too big     "function too big" means a table of the 960K build is
+                full. Split the function, or build the compiler with
+                -DSH4CC_BIG on a PC, where the tables are large.
+
     volatile    The compiler keeps values in registers and leaves out
                 loads whose result it has. Declare device registers
                 and data shared with interrupt handlers volatile. Each

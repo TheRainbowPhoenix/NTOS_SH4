@@ -1003,6 +1003,7 @@ void gen_function(struct Sym *f)
 			leaf = 0;
 	scratch_reserved = 0;
 	frame += out;
+	compact_values();
 	compute_liveness();
 	allocate(out, frame);
 	last = ir_count - 1;
