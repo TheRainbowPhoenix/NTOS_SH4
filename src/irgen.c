@@ -36,7 +36,8 @@ enum {
 	ICALL,
 	IPARAM,
 	IRET,
-	ISWITCH
+	ISWITCH,
+	ISTPAIR /* r0 and r1, right behind a call, to the address src1 */
 };
 #define TABLE_MAX 1024
 int switch_labels[SWITCH_MAX];
@@ -202,7 +203,7 @@ int ir_extend(struct Type *t, int v)
 
 int is_register_var(struct Node *n)
 {
-	return n->op == NVAR && n->sym->kind == SLOCAL && n->sym->vreg && !n->sym->byref;
+	return n->op == NVAR && n->sym->kind == SLOCAL && n->sym->vreg;
 }
 
 int ir_address(int kind, int offset, struct Sym *s)
@@ -228,10 +229,6 @@ int gen_address(struct Node *n)
 		return gen_address(n->rhs);
 	}
 	if (n->op == NVAR) {
-		if (n->sym->kind == SLOCAL && n->sym->byref) {
-			address_offset = 0;
-			return n->sym->vreg - 1;
-		}
 		if (n->sym->kind == SLOCAL) {
 			address_offset = n->sym->offset;
 			return -1;
@@ -699,16 +696,31 @@ int gen_call(struct Node *n)
 {
 	int av[ARGS_MAX];
 	int callee = -1;
-	int c = 0;
-	int i, d;
+	int c = 0, r = 0, s = 4;
+	int i, d, abi, hidden = -1, pair = -1;
 	struct Node *a;
 	struct Ins *x;
 
+	abi = n->sym ? n->sym->abi : n->rhs->type->base->abi;
+	for (i = 0; i < 4; i++)
+		av[i] = -1;
 	for (a = n->lhs; a; a = a->next) {
-		if (c >= ARGS_MAX)
+		d = gen_value(a->lhs);
+		if (abi == ABI_GCC && a->value == 2) {
+			hidden = d;
+			continue;
+		}
+		i = abi != ABI_SHC ? c++ : a->value || r == 4 ? s++ : r++;
+		if (i >= ARGS_MAX - 1)
 			compile_error("too many args");
-		av[c++] = gen_value(a->lhs);
+		av[i] = d;
 	}
+	if (abi == ABI_SHC)
+		c = s > 4 ? s : r;
+	if (hidden >= 0)
+		av[c++] = hidden;
+	if (n->third)
+		pair = gen_value(n->third);
 	if (call_arg_count + c >= MAXARG)
 		compile_error("too many args");
 	if (!n->sym)
@@ -718,8 +730,11 @@ int gen_call(struct Node *n)
 	x->imm = call_arg_count;
 	x->aux = c;
 	x->sym = n->sym;
+	x->src2 = (abi == ABI_MS) | (hidden >= 0) << 1;
 	for (i = 0; i < c; i++)
 		call_args[call_arg_count++] = av[i];
+	if (pair >= 0)
+		ir_add(ISTPAIR, -1, pair, -1);
 	return d;
 }
 
@@ -1089,7 +1104,7 @@ void gen_stmt(struct Node *n)
 		if (n->lhs)
 			v = ir_extend(current_function->type,
 			              gen_value(n->lhs)); /* Hidden first arg for struct return */
-		ir_add(IRET, -1, v, -1);
+		ir_add(IRET, -1, v, -1)->aux = n->value;
 		break;
 	case SBREAK:
 		ir_jump(break_label);

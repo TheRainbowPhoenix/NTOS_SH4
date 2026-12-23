@@ -47,6 +47,8 @@ void emit_store(int size, int s, int base, int off)
 
 int locals_at;    /* the declared objects lie above the spilled values */
 int arguments_at; /* the incoming ones */
+int extra_at;     /* those for "..." from there */
+int pushed;       /* registers that join them */
 
 /* What IIMM, IADDRG and IADDRL compute, into r alone */
 void emit_known(int r, struct Ins *x)
@@ -60,7 +62,7 @@ void emit_known(int r, struct Ins *x)
 	else {
 		k = x->imm + locals_at;
 		if (x->aux) /* the arguments for "..." */
-			k = arguments_at + (variadic > 4 ? 4 * (variadic - 4) : 0);
+			k = arguments_at + extra_at;
 		if (k <= 254) {
 			emit_mov(r, 15);
 			for (; k > 0; k -= 127)
@@ -343,8 +345,7 @@ void emit_epilogue(void)
 	for (i = 14; i >= 8; i--)
 		if ((saved_mask >> i) & 1)
 			emit_pop(i);
-	if (variadic >= 0 && variadic < 4)
-		emit_adjust_sp(16 - 4 * variadic);
+	emit_adjust_sp(4 * pushed);
 }
 
 void emit_return(void)
@@ -358,24 +359,37 @@ void emit_return(void)
 	delay_barrier = code_pos;
 }
 
+/* bytes at the bottom of the frame that a call uses */
+int call_area(struct Ins *x)
+{
+	int n = x->aux - (x->src2 >> 1);
+
+	if (n < 4)
+		n = 4;
+	return x->src2 & 1 ? 4 * n : 4 * (n - 4); /* Microsoft leaves room for the four in registers */
+}
+
 void emit_arguments(struct Ins *x)
 {
-	int i, v;
+	int i, v, n = x->aux - (x->src2 >> 1), pass;
 
-	for (i = 4; i < x->aux; i++) {
+	for (i = 4; i < n; i++) {
 		v = call_args[x->imm + i];
-		emit_store(4, source_reg(v, 0), 15, 4 * (i - 4));
+		if (v >= 0)
+			emit_store(4, source_reg(v, 0), 15, 4 * (i - (x->src2 & 1 ? 0 : 4)));
 	}
-	for (i = 0; i < x->aux && i < 4; i++) {
-		v = call_args[x->imm + i];
-		if (reg_of[v] >= 0)
-			add_move(4 + i, reg_of[v]);
-	}
-	emit_moves();
-	for (i = 0; i < x->aux && i < 4; i++) {
-		v = call_args[x->imm + i];
-		if (reg_of[v] < 0)
-			source_reg(v, 4 + i);
+	for (pass = 0; pass < 2; pass++) {
+		for (i = 0; i < x->aux; i++) {
+			v = call_args[x->imm + i];
+			if (v < 0 || (i >= 4 && i < n))
+				continue;
+			if (reg_of[v] >= 0 && !pass)
+				add_move(i < n ? 4 + i : 2, reg_of[v]);
+			else if (reg_of[v] < 0 && pass)
+				source_reg(v, i < n ? 4 + i : 2);
+		}
+		if (!pass)
+			emit_moves();
 	}
 }
 
@@ -393,7 +407,7 @@ void emit_parameters(void)
 			if (x->imm >= 4) {
 				if (pass == 2) {
 					emit_load(4, 0, dest_reg(x->dest), 15,
-					          arguments_at + 4 * (x->imm - 4));
+					          arguments_at + 4 * (x->imm - (current_function->abi == ABI_MS ? 0 : 4)));
 					store_dest(x->dest);
 				}
 			} else if (reg_of[x->dest] < 0) {
@@ -409,7 +423,7 @@ void emit_parameters(void)
 /* A return with its result in r0 already */
 int is_ready(struct Ins *x)
 {
-	return x->op == IRET && (x->src1 < 0 || reg_of[x->src1] == 0);
+	return x->op == IRET && !x->aux && (x->src1 < 0 || reg_of[x->src1] == 0);
 }
 
 /* The next instruction that leaves any code */
@@ -639,8 +653,17 @@ void select_instruction(struct Ins *x, int return_label, int last)
 			store_dest(x->dest);
 		}
 		break;
+	case ISTPAIR:
+		a = source_reg(x->src1, 3);
+		emit_store(4, 0, a, 0);
+		emit_store(4, 1, a, 4);
+		break;
 	case IRET:
-		if (x->src1 >= 0)
+		if (x->src1 >= 0 && x->aux) {
+			a = source_reg(x->src1, 0);
+			emit_load(4, 0, 1, a, 4);
+			emit_load(4, 0, 0, a, 0);
+		} else if (x->src1 >= 0)
 			emit_mov(0, source_reg(x->src1, 0));
 		if (last || x - ir == skipped || falls_to(x - ir, return_label, return_label))
 			break;
@@ -666,8 +689,8 @@ void emit_adjust_sp(int n)
 		emit_add_imm(15, n < 0 ? -128 : 127);
 		emit_add_imm(15, n < 0 ? n + 128 : n - 127);
 	} else {
-		emit_load_const(1, n);
-		emit_rr(0x300C, 15, 1);
+		emit_load_const(3, n); /* r1 may hold half of the result */
+		emit_rr(0x300C, 15, 3);
 	}
 }
 
@@ -863,13 +886,13 @@ void find_tail_calls(int frame)
 	int i, j, skipped;
 
 	for (i = 0; i < ir_count && !frame; i++) {
-		if (ir[i].op != ICALL || ir[i].aux > 4)
+		if (ir[i].op != ICALL || (call_area(&ir[i]) && (ir[i].aux > 4 || current_function->abi != ABI_MS)))
 			continue;
 		skipped = 0;
 		for (j = i + 1; j < ir_count && ir[j].op == ILABEL; j++)
 			skipped = 1;
 		if (j < ir_count &&
-		    (ir[j].op != IRET || (ir[j].src1 >= 0 && ir[j].src1 != ir[i].dest)))
+		    (ir[j].op != IRET || ir[j].aux || (ir[j].src1 >= 0 && ir[j].src1 != ir[i].dest)))
 			continue;
 		ir[i].label = 1;
 		if (j < ir_count && !skipped) {
@@ -889,9 +912,8 @@ int place_locals(void)
 	int *access = value_id; /* the instruction that uses an address */
 
 	for (i = 0; i < ir_count; i++)
-		if (ir[i].op == ICALL && ir[i].aux - 4 > out)
-			out = ir[i].aux - 4;
-	out *= 4;
+		if (ir[i].op == ICALL && call_area(&ir[i]) > out)
+			out = call_area(&ir[i]);
 	for (i = ir_count - 1; i >= 0; i--) {
 		x = &ir[i];
 		if ((x->op == ILOAD || x->op == ISTORE) && x->src1 >= 0)
@@ -935,7 +957,7 @@ void allocate(int out, int frame)
 void gen_function(struct Sym *f)
 {
 	struct Sym *v;
-	int i, k, np, frame;
+	int i, k, np, frame, regs;
 	int out, start, fs, saved;
 	int return_label, firstlab, last, open_end;
 	int old_literals, old_loads, redo;
@@ -961,10 +983,7 @@ void gen_function(struct Sym *f)
 		for (v = k & 1 ? f->locals : f->params; v; v = v->next_local) {
 			if ((v->type->size > 32) != k >> 1)
 				continue;
-			if (v->byref) { /* struct by value: the caller's copy, addressed through this register */
-				v->vreg = new_vreg() + 1;
-				is_variable[v->vreg - 1] = 1;
-			} else if (!v->address_taken && !is_aggregate(v->type)) {
+			if (!v->address_taken && !is_aggregate(v->type)) {
 				v->vreg = new_vreg() + 1;
 				is_variable[v->vreg - 1] = 1;
 			} else {
@@ -975,19 +994,38 @@ void gen_function(struct Sym *f)
 		}
 	return_label = new_label();
 	np = 0;
+	regs = 0;
+	k = 4;
+	i = 0;
 	for (v = f->params; v; v = v->next_local) {
 		if (np >= ARGS_MAX)
 			compile_error("too many parameters");
 		pv[np] = v->vreg ? v->vreg - 1 : new_vreg();
 		x = ir_add(IPARAM, pv[np], -1, -1);
-		x->imm = np++;
+		np++;
+		if (f->abi == ABI_GCC && v->place == 2)
+			x->imm = -2; /* r2 */
+		else if (f->abi != ABI_SHC)
+			x->imm = i++;
+		else
+			x->imm = v->place || regs == 4 ? k++ : regs++;
+	}
+	pushed = extra_at = 0;
+	if (variadic >= 0) {
+		if (f->abi == ABI_SHC)
+			extra_at = 4 * (k - 4);
+		else if (f->abi == ABI_MS)
+			extra_at = 4 * i;
+		else if (i > 4)
+			extra_at = 4 * (i - 4);
+		else
+			pushed = 4 - i;
+		variadic = i;
 	}
 	i = 0;
 	for (v = f->params; v; v = v->next_local) {
 		if (!v->vreg)
 			gen_store(v->type, -1, v->offset, pv[i]);
-		else if (v->byref)
-			;
 		else if (v->type->kind == TCHAR || v->type->kind == TSHORT)
 			ir_add(IMOV, pv[i], ir_extend(v->type, pv[i]), -1);
 		i++;
@@ -1050,7 +1088,7 @@ void gen_function(struct Sym *f)
 		skipped = -1;
 		table_count = 0;
 		/* registers passed for "..." join the stack arguments */
-		for (i = 7; variadic >= 0 && i >= 4 + variadic; i--)
+		for (i = 7; i > 7 - pushed; i--)
 			emit_push(i);
 		for (i = 8; i <= 14; i++)
 			if ((saved_mask >> i) & 1)
@@ -1059,6 +1097,8 @@ void gen_function(struct Sym *f)
 			emit16(0x4F22);
 		emit_adjust_sp(-frame_size);
 		arguments_at = frame_size + 4 * saved;
+		for (i = variadic; f->abi == ABI_MS && i >= 0 && i < 4; i++)
+			emit_store(4, 4 + i, 15, arguments_at + 4 * i); /* their own places */
 		emit_parameters();
 		for (i = 0; i < ir_count; i++) {
 			if (pool_distance() > 880) {

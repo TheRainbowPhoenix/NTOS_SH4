@@ -779,7 +779,7 @@ void return_statement(void)
 		struct Ex *to = deref(text_ex("__ret", ptr_to(plain(t))));
 		full_statement(copy_object(to, convert(e, plain(t))));
 		kill_locals(cur, 0);
-		code("return __ret;\n");
+		code(hidden_result(t, this_of(fn)) ? "return __ret;\n" : "return *__ret;\n");
 		return;
 	}
 	e = convert(e, t->kind == REF ? t : plain(t));
@@ -1340,7 +1340,7 @@ void write_function(struct Sym *f)
 		if (n >= 64)
 			fail("too many parameters", "");
 		names[n] = add_local(p->name ? p->name : join("__p", number(n)), p->type, s);
-		if (is_class(p->type)) { /* handed over as an address */
+		if (is_class(p->type) && !is_plain_data(p->type)) { /* handed over as an address */
 			struct Sym *y = names[n];
 			char *c = local_name(y);
 			y->cname = join3("(*", c, ")");
@@ -1381,12 +1381,14 @@ void write_function(struct Sym *f)
 	else if (f->scope == global_scope && same_text(f->name, "main"))
 		code("return 0;\n");
 	else if (is_class(f->type->to))
-		code("return __ret;\n");
+		code(hidden_result(f->type->to, this_of(f)) ? "return __ret;\n" : "return *__ret;\n");
 	if (is_main(f)) { /* objects outside of functions live around it */
 		proto = join3("__cxx_", f->name, c_params_named(f->type, 0, names, 0));
 		P1(&out_externs, "%s;\nvoid __cxx_init(void);\nvoid __cxx_end(void);\n", c_decl(c_result(f), join3("__cxx_", f->name, c_params(f->type, 0))));
 	}
 	P3(&decls, "%s%s\n{\n", linkage(f), c_decl(c_result(f), proto), 0);
+	if (is_class(f->type->to) && !hidden_result(f->type->to, this_of(f)))
+		P2(&decls, "%s, *__ret = &__rv;\n", c_decl(plain(f->type->to), "__rv"), "");
 	for (v = fn_locals; v; v = v->later)
 		if (v->flags & F_TEMP && !(v->flags & F_DEFINED))
 			P1(&decls, "%s;\n", c_decl(v->type, v->cname));

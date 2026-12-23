@@ -71,9 +71,15 @@ struct Type *realigned_type(struct Type *type, int align)
 	return t;
 }
 
-struct Type *function_pointer(struct Type *result)
+int dots_seen;
+struct Type *function_type(struct Type *result)
 {
-	return pointer_to(new_type(TFUNC, 4, result));
+	struct Type *t = new_type(TFUNC, 4, result);
+
+	t->abi = abi_now;
+	t->uns = dots_seen; /* named parameters before "..." */
+	dots_seen = 0;
+	return t;
 }
 
 void clear_symbol(struct Sym *s, int kind, struct Type *type)
@@ -96,7 +102,8 @@ void clear_symbol(struct Sym *s, int kind, struct Type *type)
 	s->defined = 0;
 	s->index = 0;
 	s->sig = 0;
-	s->byref = 0;
+	s->abi = abi_now;
+	s->place = 0;
 }
 
 struct Sym *new_global_symbol(char *name, int kind, struct Type *type)

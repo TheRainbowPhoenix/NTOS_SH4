@@ -69,8 +69,12 @@ BOOL CWnd::Create(const char *title, DWORD style, int x, int y, int w, int h, HW
 		c.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
 		c.lpszMenuName = 0;
 		c.lpszClassName = "TinyAfx";
-		if (!::RegisterClass(&c))
-			return FALSE;
+		if (!::RegisterClass(&c)) {
+			/* Neptune 0.3.4 can keep the class of a program that has ended */
+			::UnregisterClass(c.lpszClassName, c.hInstance);
+			if (!::RegisterClass(&c))
+				return FALSE;
+		}
 		known = TRUE;
 	}
 	being_made = this;

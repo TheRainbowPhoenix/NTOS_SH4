@@ -156,7 +156,17 @@ char *class_tag(struct Class *c)
 }
 char *simple_names[] = {"void", "unsigned char", "char", "signed char", "unsigned char", "short", "unsigned short", "unsigned short", "int",
                         "unsigned int", "long", "unsigned long", "long long", "unsigned long long", "float", "double", "double", "int"};
+int is_plain_data(struct Type *t);
+struct Class *this_of(struct Sym *f);
 char *c_params(struct Type *f, struct Class *this_class);
+/* a result that goes where a hidden argument points: classes with a copy constructor or a destructor,
+   and all classes that member functions return */
+int hidden_result(struct Type *t, struct Class *this_class) { return is_class(t) && (this_class || !is_plain_data(t)); }
+struct Type *c_value(struct Type *t);
+struct Type *c_returned(struct Type *t, struct Class *this_class)
+{
+	return is_class(t) && !hidden_result(t, this_class) ? plain(t) : c_value(t);
+}
 /* what a function gives back in C: objects by address, and nothing that needs brackets to write */
 struct Type *c_value(struct Type *t)
 {
@@ -182,7 +192,7 @@ char *c_decl(struct Type *t, char *d)
 		return c_decl(t->to, join(d, t->n < 0 ? "[]" : join3("[", number(t->n ? t->n : 1), "]")));
 	case FUNC:
 		s = join(d, c_params(t, 0));
-		return c_decl(c_value(t->to), s);
+		return c_decl(c_returned(t->to, 0), s);
 	case CLASS:
 		s = join(t->cls->key == 'T' ? "union " : "struct ", class_tag(t->cls));
 		break;
@@ -203,7 +213,7 @@ char *c_decl(struct Type *t, char *d)
 struct Type *c_param(struct Type *t)
 {
 	if (is_class(t))
-		return ptr_to(plain(t));
+		return is_plain_data(t) ? plain(t) : ptr_to(plain(t));
 	if (t->kind == ARRAY)
 		return ptr_to(t->to);
 	if (t->kind == FUNC)
@@ -225,7 +235,7 @@ char *c_params_named(struct Type *f, struct Class *this_class, struct Sym **name
 		puts_to(&b, c_decl(ptr_to(type_of_class(this_class)), names ? "this" : ""));
 		n++;
 	}
-	if (is_class(f->to)) {
+	if (hidden_result(f->to, this_class)) {
 		puts_to(&b, n++ ? ", " : "");
 		puts_to(&b, c_decl(ptr_to(plain(f->to)), names ? "__ret" : ""));
 	}
@@ -252,7 +262,7 @@ struct Type *c_result(struct Sym *f)
 {
 	if (f->flags & F_CTOR)
 		return ptr_to(type_of_class(f->scope->cls));
-	return c_value(f->type->to);
+	return c_returned(f->type->to, this_of(f));
 }
 
 /* ---- trees in C ---- */

@@ -3,9 +3,10 @@
 #   sh4cxx [-Idir] [-Dname] [-GX] [-GR] [-n] -c file.cpp [-o file.o]
 #   sh4cxx [options] file.cpp|file.o|file.lib ... -o program [-- what shlink needs besides]
 # -C dir is -I for the headers of a C library, whose functions keep their plain names.
+# -abi gcc|shc|ms is the calling convention of all modules (doc/ABI.TXT).
 # -GX destroys objects that an exception passes, -GR adds run-time type information.
 bin=$(cd "$(dirname "$0")/.." && pwd)
-out= ; inc= ; cpp= ; only= ; files= ; link=
+out= ; abi= ; inc= ; cpp= ; only= ; files= ; link=
 while [ $# -gt 0 ]; do
   case "$1" in
     -o) out=$2; shift ;;
@@ -13,6 +14,7 @@ while [ $# -gt 0 ]; do
     -I) inc="$inc -I $2"; shift ;;
     -I*|-D*) inc="$inc $1" ;;
     -C) inc="$inc -I $2"; cpp="$cpp -C $2"; shift ;;
+    -abi) abi="-abi $2"; shift ;;
     -G*|-n) cpp="$cpp $1" ;;
     --) shift; link="$*"; break ;;
     -*) echo "sh4cxx: unknown option $1" >&2; exit 2 ;;
@@ -20,13 +22,13 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-[ -n "$files" ] || { sed -n '2,6s/^# *//p' "$0" >&2; exit 2; }
+[ -n "$files" ] || { sed -n '2,7s/^# *//p' "$0" >&2; exit 2; }
 tmp=${TMPDIR:-/tmp}/sh4cxx.$$; mkdir -p "$tmp" || exit 1
 trap 'rm -rf "$tmp"' 0
 compile() { # source object
   "$bin/sh4cc" -P -D__cplusplus=1 $inc -I "$bin/include" "$1" -o "$tmp/x.ii" &&
   "$bin/sh4cpp" $cpp "$tmp/x.ii" -o "$tmp/$(basename "$1" | sed 's/\.[^.]*$//').c" &&
-  "$bin/sh4cc" "$tmp/$(basename "$1" | sed 's/\.[^.]*$//').c" -o "$2"
+  "$bin/sh4cc" $abi "$tmp/$(basename "$1" | sed 's/\.[^.]*$//').c" -o "$2"
 }
 objects=
 for f in $files; do
@@ -38,6 +40,6 @@ for f in $files; do
   esac
 done
 [ -n "$only" ] && exit 0
-"$bin/sh4cpp" -init "$tmp/init.c" $objects && "$bin/sh4cc" "$tmp/init.c" -o "$tmp/init.o" &&
-"$bin/sh4cc" "$bin/rt/cxxrt.c" -o "$tmp/cxxrt.o" &&
+"$bin/sh4cpp" -init "$tmp/init.c" $objects && "$bin/sh4cc" $abi "$tmp/init.c" -o "$tmp/init.o" &&
+"$bin/sh4cc" $abi "$bin/rt/cxxrt.c" -o "$tmp/cxxrt.o" &&
 "$bin/shlink" $link -o "${out:-a.out}" $objects "$tmp/init.o" "$tmp/cxxrt.o"

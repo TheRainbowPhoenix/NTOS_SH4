@@ -17,6 +17,7 @@ struct Type *parse_base_type(void);
 struct Type *parse_type_name(char *name);
 int is_long(struct Type *t);
 int is_by_address(struct Type *t);
+struct Node *new_address(struct Node *n);
 struct Node *long_number(int high, int low, struct Type *type);
 struct Node *new_comma(struct Node *a, struct Node *b);
 struct Node *long_word(struct Node *n, int k);
@@ -561,77 +562,120 @@ struct Node *new_temp(struct Type *type)
 	return new_variable(s);
 }
 
+/* how a function returns its value: 0 in r0, 1 as a word in r0, 2 in r0 and r1,
+   3 at an address that the caller passes */
+int result_way(struct Type *t, int abi)
+{
+	if (!is_by_address(t))
+		return 0;
+	if (abi == ABI_GCC && (t->size == 4 || t->size == 8 || t->size < 3) && t->align >= (t->size > 4 ? 4 : t->size))
+		return t->size == 8 ? 2 : 1;
+	return abi == ABI_MS && t->size <= 4 ? 1 : 3;
+}
+
+/* word k of an object that begins at a multiple of four */
+struct Node *object_word(struct Node *n, int k)
+{
+	n = new_node(NMEMBER, n, 0);
+	n->value = 4 * k;
+	n->type = type_uint;
+	return place_member(n, 4, 4 * k);
+}
+
+/* objects smaller than a word sit at its low end in a register, at its high end in memory. SHC
+   passes all of them in memory */
+struct Node *shift_small(int op, struct Node *n, struct Type *type, int abi)
+{
+	return type->size < 4 && abi != ABI_SHC ? new_binary(op, n, new_number(32 - 8 * type->size)) : n;
+}
+
+/* n in a form whose words can be read */
+struct Node *in_words(struct Node **before, struct Node *n)
+{
+	struct Node *t;
+
+	if (n->type->align >= 4 && !(n->type->size & 3))
+		return long_operand(before, n);
+	t = new_temp(n->type);
+	*before = new_comma(*before, new_copy(t, n, n->type));
+	return t;
+}
+
+struct Node *last_argument;
+void add_argument(struct Node *call, struct Node *value, int place)
+{
+	struct Node *arg = new_node(NCAST, value, 0);
+
+	arg->type = value->type;
+	arg->value = place;
+	if (call->lhs)
+		last_argument->next = arg;
+	else
+		call->lhs = arg;
+	last_argument = arg;
+	call->value++;
+}
+
 /* Past '(', args linked by next */
 struct Node *parse_call(struct Sym *function, struct Node *pointer,
                         struct Type *result)
 {
 	struct Node *call = new_node(NCALL, 0, pointer);
-	struct Node *last = 0;
-	struct Node *arg;
+	struct Node *last;
 	struct Node *temp = 0;
 	struct Node *value;
-	int code;
+	char *sig = function ? function->sig : 0;
+	int code, k, abi, way, dots = 1000, count = 0;
 
+	abi = function ? function->abi : pointer->type->base->abi;
+	way = result_way(result, abi);
 	call->sym = function;
 	call->type = result;
-	if (is_by_address(result)) { /* Hidden first arg points at result */
+	if (way) {
 		temp = new_temp(result);
-		arg = new_node(NCAST, new_node(NADDR, temp, 0), 0);
-		arg->lhs->type = pointer_to(result);
-		arg->type = arg->lhs->type;
-		call->lhs = last = arg;
-		call->value = 1;
+		call->type = way == 1 ? type_uint : type_void;
 	}
+	if (way == 3)
+		add_argument(call, new_address(temp), 2);
+	last = last_argument;
+	for (k = 0; sig && sig[k]; k++)
+		if (sig[k] == '.')
+			dots = k;
+	if (!function && pointer->type->base->uns)
+		dots = pointer->type->base->uns;
 	for (int pg = -1; !accept(")"); need_progress(&pg)) {
 		value = parse_assignment();
-		code = function && function->sig ? signature_at(function->sig, call->value) : 0;
+		last_argument = last;
+		code = sig ? signature_at(sig, call->value) : 0;
 		if (code == 'h' && value->type->kind != TLONG)
 			value = convert_long(value, type_long);
 		else if ((code == 'i' || code == 'f') && value->type->kind == TLONG)
 			value = convert_long(value, code == 'f' ? type_float : type_int);
-		if (value->type->kind == TLONG) { /* two words */
+		if (is_by_address(value->type)) { /* its words */
 			struct Node *before = 0;
-			value = long_operand(&before, value);
-			arg = new_node(NCAST, new_comma(before, long_word(value, 0)), 0);
-			arg->type = arg->lhs->type;
-			if (last)
-				last->next = arg;
-			else
-				call->lhs = arg;
-			last = arg;
-			call->value++;
-			value = long_word(value, 1);
+			value = in_words(&before, value);
+			for (k = 0; 4 * k < value->type->size; k++) {
+				struct Node *word = value->type->kind == TLONG ? long_word(value, k)
+				                    : shift_small(NSHR, object_word(value, k), value->type, abi);
+				add_argument(call, new_comma(before, word), 1);
+				before = 0;
+			}
+		} else {
+			if (code == 'f')
+				value = convert_value(value, type_float);
+			else if (code && code != '.' && is_float(value->type))
+				value = convert_value(value, type_int);
+			add_argument(call, value, (function ? call->value : count) >= dots - 1); /* SHC: "..." and the one before it */
 		}
-		if (value->type->kind == TSTRUCT) { /* Pass address of private copy */
-			struct Node *t = new_temp(value->type);
-			struct Node *addr = new_node(NADDR, t, 0);
-			addr->type = pointer_to(value->type);
-			value = new_node(NCOMMA, new_copy(t, value, value->type), addr);
-			value->type = addr->type;
-		}
-		arg = new_node(NCAST, value, 0);
-		if (function && function->sig && signature_at(function->sig, call->value) &&
-		    signature_at(function->sig, call->value) != '.') {
-			if (signature_at(function->sig, call->value) == 'f')
-				arg->lhs = convert_value(arg->lhs, type_float);
-			else if (is_float(arg->lhs->type))
-				arg->lhs = convert_value(arg->lhs, type_int);
-		}
-		arg->type = arg->lhs->type;
-		if (last)
-			last->next = arg;
-		else
-			call->lhs = arg;
-		last = arg;
-		call->value++;
+		count++;
+		last = last_argument;
 		accept(",");
 	}
-	if (temp) {
-		struct Node *both = new_node(NCOMMA, call, temp);
-		both->type = result;
-		return both;
-	}
-	return call;
+	call->type = way == 1 ? type_uint : way ? type_void : result;
+	call->third = way == 2 ? new_address(temp) : 0;
+	if (way == 1)
+		call = new_assign(object_word(temp, 0), shift_small(NSHL, call, result, abi));
+	return way ? new_comma(call, temp) : call;
 }
 
 /* (type *)p as the target of an assignment: p, seen as the other type */
@@ -760,7 +804,8 @@ struct Node *parse_primary(void)
 			return parse_call(s, 0, s->type);
 		n = new_node(NFUNCADDR, 0, 0);
 		n->sym = s;
-		n->type = function_pointer(s->type);
+		n->type = pointer_to(function_type(s->type));
+		n->type->base->abi = s->abi;
 		return n;
 	}
 	return new_variable(s);

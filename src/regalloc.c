@@ -290,6 +290,7 @@ int clobbered(struct Ins *x)
 {
 	switch (x->op) {
 	case ICALL:
+	case ISTPAIR:
 		return 0xFF;
 	case IDIV:
 		return 0xF7;
@@ -464,13 +465,14 @@ void build_interference(void)
 				if (d >= 0)
 					preferred[d] |= 1;
 				for (k = 0; k < x->aux && k < 4; k++)
-					preferred[call_args[x->imm + k]] |= 16 << k;
+					if (call_args[x->imm + k] >= 0)
+						preferred[call_args[x->imm + k]] |= 16 << k;
 				if (a >= 0)
-					forbidden[a] |= 0xF1;
+					forbidden[a] |= 0xF5;
 				break;
 			case IPARAM:
 				if (x->imm < 4)
-					preferred[d] |= 16 << x->imm;
+					preferred[d] |= 1 << (4 + x->imm);
 				break;
 			case IRET:
 				if (a >= 0)

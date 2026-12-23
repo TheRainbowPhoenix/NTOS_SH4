@@ -952,6 +952,11 @@ int pack_align = 8;
 char pack_stack[PACK_MAX];
 int pack_depth;
 char pragma_text[256];
+int abi_of_name(char *s)
+{
+	return string_equal(s, "gcc") ? ABI_GCC : string_equal(s, "shc") ? ABI_SHC : string_equal(s, "ms") ? ABI_MS : -1;
+}
+int abi_before; /* #pragma abi() goes back to it */
 void handle_pragma(void)
 {
 	char word[256];
@@ -972,6 +977,15 @@ void handle_pragma(void)
 			pragma_text[v++] = '\n';
 			pragma_text[v] = 0;
 		}
+	}
+	if (string_equal(word, "abi") && *cursor == '(') { /* #pragma abi(ms), abi() */
+		cursor++;
+		pp_space();
+		v = *cursor == ')' ? abi_before : abi_of_name(cursor_word(word));
+		if (v < 0)
+			compile_error("#pragma abi wants gcc, shc or ms");
+		abi_now = v;
+		return;
 	}
 	if (!string_equal(word, "pack") || *cursor != '(')
 		return;

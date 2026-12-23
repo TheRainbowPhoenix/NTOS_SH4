@@ -62,6 +62,8 @@ SH-Compiler Toolchain                                      User's Guide
     -Dname=n     Supply a value for a conditional or constant.
     -P           Write the text after macros and #include to the -o file
                  and stop. For SH4CPP, or to see what a macro became.
+    -abi name    gcc (as if left out), shc or ms: whose calls to make.
+                 See ABI.TXT, also for #pragma abi.
     -map         Print function offsets. Section sizes go to stderr.
     -list file   Write an ASMSH listing of the generated code.
     -o file      Write a relocatable SH ELF object. Required.

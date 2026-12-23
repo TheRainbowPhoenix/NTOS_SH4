@@ -145,6 +145,11 @@ static int tool_main(int argc, char **argv)
 			map = 1;
 		else if (string_equal(arg, "-P"))
 			only_preprocess = 1;
+		else if (string_equal(arg, "-abi") && i + 1 < argc) {
+			abi_now = abi_before = abi_of_name(argv[++i]);
+			if (abi_now < 0)
+				compile_error("-abi wants gcc, shc or ms");
+		}
 		else if (arg[0] == '-' && arg[1] == 'D') {
 			/* -Dname or -Dname=value */
 			char *spec = arg[2] ? arg + 2 : argv[++i];
@@ -169,7 +174,7 @@ static int tool_main(int argc, char **argv)
 	}
 	if (!input || !output) {
 		print_text(
-		    "usage: sh4cc [-I dir] [-D name] [-map] [-list file.lis] [-P] input.c -o output.obj\n");
+		    "usage: sh4cc [-I dir] [-D name] [-abi gcc|shc|ms] [-map] [-list file.lis] [-P] input.c -o output.obj\n");
 		return 2;
 	}
 	output_path = output;

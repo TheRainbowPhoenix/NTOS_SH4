@@ -366,7 +366,7 @@ char *thunk(struct Sym *g, char *target, struct Type *t, struct Class *from, int
 		args = join3(args, ", ", names[n]->name);
 		n++;
 	}
-	P2(&b, "%s%s\n{\n", weak_word, c_decl(c_value(t->to), join(name, c_params_named(t, from, names, 0))));
+	P2(&b, "%s%s\n{\n", weak_word, c_decl(c_returned(t->to, from), join(name, c_params_named(t, from, names, 0))));
 	P3(&b, "%s%s((%s)", t->to->kind == VOID ? "" : "return ", target, c_decl(ptr_to(type_of_class(g->scope->cls)), ""));
 	P3(&b, "((char *)this + %s)%s%s);\n}\n", join3("(", number(delta), ")"), is_class(t->to) ? ", __ret" : "", args);
 	add_function(text(&b));

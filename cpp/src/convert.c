@@ -601,7 +601,9 @@ struct Ex *match_args(struct Sym *f, struct Type *t, struct Ex *args)
 		if (!p) {
 			if (!t->variadic)
 				fail("too many arguments", f ? join(" for ", f->name) : "");
-			if (is_class(a->type)) { /* Microsoft hands over the bytes; one word will do for CString and the like */
+			if (is_class(a->type) && is_plain_data(a->type))
+				a = copy_ex(a);
+			else if (is_class(a->type)) { /* Microsoft hands over the bytes; one word will do for CString and the like */
 				a = a->type->cls->size <= 4 ? deref(cast_ex(ptr_to(mk(INT, 0)), addr(a))) : addr(a);
 			} else if (a->type->kind == FLOAT)
 				a = cast_ex(mk(DOUBLE, 0), a);
@@ -611,7 +613,7 @@ struct Ex *match_args(struct Sym *f, struct Type *t, struct Ex *args)
 			if (!a) {
 				a = default_arg(f, d && d->def ? d : p);
 			}
-			a = is_class(p->type) ? object_arg(a, p->type) : convert(a, p->type->kind == ARRAY || p->type->kind == FUNC ? c_param(p->type) : p->type);
+			a = is_class(p->type) && is_plain_data(p->type) ? convert(a, plain(p->type)) : is_class(p->type) ? object_arg(a, p->type) : convert(a, p->type->kind == ARRAY || p->type->kind == FUNC ? c_param(p->type) : p->type);
 			a = copy_ex(a);
 			p = p->next;
 			if (d)
@@ -624,11 +626,25 @@ struct Ex *match_args(struct Sym *f, struct Type *t, struct Ex *args)
 	return first;
 }
 /* the value of a call: a reference is followed, an object is in its temporary */
+/* handed over as its bytes, as in C */
+int is_plain_data(struct Type *t)
+{
+	complete(t->cls);
+	return t->cls->state == 2 && !special(t->cls, IMP_COPY) && !special(t->cls, IMP_DTOR);
+}
 struct Ex *finish_call(struct Ex *callee, struct Type *t, struct Ex *obj, struct Ex *args)
 {
 	struct Ex *e;
 	struct Sym *v = 0;
 
+	if (is_class(t->to) && !obj && is_plain_data(t->to)) {
+		v = new_temp(t->to);
+		e = node(X_CALL, plain(t->to), callee, 0);
+		e->args = args;
+		e = deref(comma(set_ex(var_ex(v), e), addr(var_ex(v))));
+		e->lv = 2;
+		return e;
+	}
 	if (is_class(t->to)) {
 		v = new_temp(t->to);
 		args = arg_list(copy_ex(addr(var_ex(v))), args);
@@ -647,7 +663,7 @@ struct Ex *finish_call(struct Ex *callee, struct Type *t, struct Ex *obj, struct
 struct Ex *code_ptr(struct Ex *code, struct Type *t, struct Class *c)
 {
 	struct Ex *e = node(X_TEXT, ptr_to(t), 0, 0);
-	char *proto = c_decl(c_value(t->to), join("(*)", c_params(t, c)));
+	char *proto = c_decl(c_returned(t->to, c), join("(*)", c_params(t, c)));
 
 	e->text = join(join3("(", proto, ")("), join(ex_text(code), ")"));
 	return e;

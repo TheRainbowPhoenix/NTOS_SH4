@@ -31,9 +31,14 @@ int goto_slot(char *name)
 
 void skip_parentheses(void)
 {
-	int depth = 1;
+	int depth = 1, commas = 0;
 
+	dots_seen = 0;
 	while (depth) {
+		if (token_is("..."))
+			dots_seen = commas; /* so many parameters before it */
+		else if (depth == 1 && token_is(","))
+			commas++;
 		if (token_kind == KEOF)
 			compile_error("unbalanced parentheses");
 		if (token_is("("))
@@ -362,13 +367,13 @@ struct Type *parse_declarator(struct Type *type, char *name)
 		skip_qualifiers();
 		if (starts_type() || token_is(")") || token_is("...")) {
 			skip_parentheses(); /* a function without a name */
-			return new_type(TFUNC, 4, type);
+			return function_type(type);
 		}
 		hole = new_type(TVOID, 1, 0);
 		inner = parse_declarator(hole, name);
 		if (accept("(")) { /* (*name(args))...: a function in the middle */
 			skip_parentheses();
-			inner = new_type(TFUNC, 4, inner);
+			inner = function_type(inner);
 		}
 		expect(")");
 		if (inner == hole) { /* (name) */
@@ -378,7 +383,7 @@ struct Type *parse_declarator(struct Type *type, char *name)
 		}
 		if (accept("(")) {
 			skip_parentheses();
-			type = new_type(TFUNC, 4, type);
+			type = function_type(type);
 		} else
 			type = parse_array_suffix(type);
 		type = fill_type(inner, hole, type);
@@ -395,7 +400,7 @@ struct Type *parse_full_declarator(struct Type *type, char *name)
 	if (accept("(")) {
 		skip_parentheses();
 		skip_qualifiers();
-		type = new_type(TFUNC, 4, type);
+		type = function_type(type);
 	}
 	return type;
 }
@@ -897,6 +902,7 @@ struct Node *parse_simple_statement(void)
 struct Node *parse_statement(void)
 {
 	struct Node *n, *outer, *s;
+	int way;
 
 	if (accept("{"))
 		return parse_block();
@@ -962,20 +968,23 @@ struct Node *parse_statement(void)
 		n = new_node(SRET, 0, 0);
 		if (!token_is(";")) {
 			n->lhs = parse_expression();
+			way = current_function ? result_way(current_function->type, current_function->abi) : 0;
 			if (current_function && is_long(current_function->type))
 				n->lhs = long_in_memory(convert_value(n->lhs, current_function->type));
-			if (current_function && is_by_address(current_function->type)) {
-				struct Sym *r = find_in_list(locals, "__ret");
-				struct Node *dst, *ptr;
-				if (!r || !is_by_address(n->lhs->type))
-					compile_error("return: struct expected");
-				ptr = new_variable(r);
-				dst = new_deref(ptr);
+			if (way && !is_by_address(n->lhs->type))
+				compile_error("return: struct expected");
+			if (way == 1) {
+				struct Node *before = 0;
+				struct Node *t = in_words(&before, n->lhs);
+				n->lhs = new_comma(before, shift_small(NSHR, object_word(t, 0), t->type, current_function->abi));
+			} else if (way == 2) {
+				n->lhs = new_address(n->lhs);
+				n->value = 1;
+			} else if (way) {
+				struct Sym *r = find_in_list(locals, "=ret");
+				struct Node *dst = new_deref(new_variable(r));
 				dst->type = current_function->type;
-				n->lhs =
-				    new_node(NCOMMA, new_copy(dst, n->lhs, current_function->type),
-					         new_variable(r));
-				n->lhs->type = r->type;
+				n->lhs = new_comma(new_copy(dst, n->lhs, current_function->type), new_variable(r));
 			} else if (current_function &&
 			           differs(current_function->type, n->lhs->type))
 				n->lhs = convert_value(n->lhs, current_function->type);
@@ -1073,7 +1082,8 @@ void parse_old_parameters(int hidden, struct Sym *params, char *sig)
 			if (type->kind == TFUNC)
 				type = pointer_to(type);
 			v->type = type;
-			v->byref = type->kind == TSTRUCT;
+			if (is_by_address(type))
+				compile_error("declare this parameter in the parentheses");
 			next_declarator();
 		}
 		next_token();
@@ -1089,7 +1099,9 @@ int parse_function(struct Type *result, char *name, int is_static)
 	struct Sym *f;
 	struct Sym *params = 0;
 	struct Sym *last = 0;
-	struct Sym *v;
+	struct Sym *v, *v2;
+	struct Sym *object = 0;
+	int hidden;
 	struct Type *type;
 	struct Node *outer;
 	char param_name[256];
@@ -1117,11 +1129,13 @@ int parse_function(struct Type *result, char *name, int is_static)
 	sig_length = 0;
 	variadic = -1;
 	goto_count = 0;
-	if (is_by_address(result)) { /* Hidden first arg for struct return */
-		v = new_symbol("__ret", SLOCAL, pointer_to(result));
+	hidden = result_way(result, f->abi) == 3;
+	if (hidden) { /* Hidden first arg for struct return */
+		v = new_symbol("=ret", SLOCAL, pointer_to(result));
 		v->next = locals;
 		locals = v;
 		params = last = v;
+		v->place = 2;
 		sig[sig_length++] = 'i';
 	}
 	for (int pg = -1; !accept(")"); need_progress(&pg)) {
@@ -1149,23 +1163,23 @@ int parse_function(struct Type *result, char *name, int is_static)
 			if (type->kind == TFUNC)
 				type = pointer_to(type);
 		}
-		if (is_long(type)) { /* two words, put together in split_longs() */
+		if (is_by_address(type)) { /* its words, put together before the body */
 			v = new_symbol(param_name, SLOCAL, type);
 			v->next = longs;
 			longs = v;
-			for (k = 0; k < 2; k++) {
+			for (k = 0; 4 * k < type->size; k++) {
 				if (sig_length < 30)
-					sig[sig_length++] = k ? 'l' : 'h';
+					sig[sig_length++] = !is_long(type) ? 'i' : k ? 'l' : 'h';
 				word = new_symbol("", SLOCAL, type_uint);
+				word->place = 1;
 				if (last)
 					last->next_local = word;
 				else
 					params = word;
 				last = word;
-				if (k)
-					v->params = word;
-				else
+				if (!k)
 					v->locals = word;
+				object = v;
 			}
 			accept(",");
 			continue;
@@ -1175,21 +1189,19 @@ int parse_function(struct Type *result, char *name, int is_static)
 		if (type->kind == TARR)
 			type = pointer_to(type->base);
 		v = new_symbol(param_name, SLOCAL, type);
-		if (type->kind == TSTRUCT)
-			v->byref = 1;
 		v->next = locals;
 		locals = v;
 		if (last)
 			last->next_local = v;
 		else
 			params = v;
-		last = v;
+		last = object = v;
 		accept(",");
 	}
 	skip_qualifiers();
 	sig[sig_length] = 0;
 	if (old_style)
-		parse_old_parameters(is_by_address(result), params, sig);
+		parse_old_parameters(hidden, params, sig);
 	sig_length = string_length(sig);
 	if (sig_length)
 		f->sig = intern_string(sig, sig_length);
@@ -1208,9 +1220,11 @@ int parse_function(struct Type *result, char *name, int is_static)
 	v = 0;
 	if (variadic >= 0) {
 		variadic = 0;
+		if (last)
+			last->place |= 1;
 		for (v = params; v; v = v->next_local)
 			variadic++;
-		va_last = last;
+		va_last = object;
 		v = va_next = new_symbol("__va_next", SLOCAL, pointer_to(type_char));
 		v->next = locals;
 		locals = v;
@@ -1227,11 +1241,12 @@ int parse_function(struct Type *result, char *name, int is_static)
 	expect("{");
 	f->body = declared_asm ? parse_asm_body() : parse_block();
 	for (word = longs; word && word->locals; word = word->next) {
-		outer = new_comma(new_assign(long_word(new_variable(word), 0), new_variable(word->locals)),
-		                  new_assign(long_word(new_variable(word), 1), new_variable(word->params)));
-		outer = new_node(SEXPR, outer, 0);
-		outer->next = f->body->lhs;
-		f->body->lhs = outer;
+		for (k = 0, v2 = word->locals; 4 * k < word->type->size; k++, v2 = v2->next_local) {
+			outer = new_assign(object_word(new_variable(word), k), shift_small(NSHL, new_variable(v2), word->type, f->abi));
+			outer = new_node(SEXPR, outer, 0);
+			outer->next = f->body->lhs;
+			f->body->lhs = outer;
+		}
 	}
 	if (variadic >= 0) {
 		/* va_start() copies __va_next, the address of the first extra argument */

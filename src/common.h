@@ -137,18 +137,25 @@ enum {
 struct Type {
 	int size;
 	short kind, align;
-	char uns, vol;
+	char uns, vol, abi; /* abi: of a function */
 	struct Type *base;
 	struct Sym *members;
 };
 #define PARAM_MAX 16 /* of a macro */
-#define ARGS_MAX 32  /* of a call */
+#ifdef SH4CC_HOST
+#define ARGS_MAX 256 /* words of a call */
+#else
+#define ARGS_MAX 48
+#endif
+enum { ABI_GCC, ABI_SHC, ABI_MS };
+int abi_now; /* of functions declared here: -abi, #pragma abi */
 struct Sym {
 	char kind, address_taken;
 	/* Global binding */
 	char section, is_static, defined;
 	char weak;
-	char byref; /* Pointer to caller's struct copy */
+	char abi;   /* of a function */
+	char place; /* parameter: 1 on SHC's stack, 2 address of the result */
 	char *name;
 	struct Type *type;
 	struct Sym *next, *chain; /* chain: globals with the same hash */

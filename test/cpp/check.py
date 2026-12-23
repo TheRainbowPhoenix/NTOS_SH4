@@ -14,26 +14,29 @@ def run(*c):
         sys.exit('FAIL %s\n%s%s' % (' '.join(c), r.stdout[-300:], r.stderr[-600:]))
     return r.stdout
 
+ABI = 'gcc'
 def make(name, *inc):
     run('./sh4cc', '-P', '-D__cplusplus=1', *inc, '-Iinclude', name, '-o', B + '/x.ii')
     base = B + '/' + os.path.basename(name).split('.')[0]
     run('./sh4cpp', '-GX', '-GR', B + '/x.ii', '-o', base + '.c')
-    run('./sh4cc', base + '.c', '-o', base + '.o')
+    run('./sh4cc', '-abi', ABI, base + '.c', '-o', base + '.o')
     return base + '.o'
 
 def link(out, *objects):
     run('./sh4cpp', '-init', B + '/init.c', *objects)
     run('./sh4cc', B + '/init.c', '-o', B + '/init.o')
     run('./shlink', '-f', 'bin', '-e', '_sim_start', '-o', out, 'build/simrt.o', *objects, B + '/init.o', B + '/cxxrt.o',
-        B + '/libc.o', 'build/print.o', 'build/softfp.o', 'build/rt64.o')
+        B + '/libc.o', B + '/print.o', 'build/softfp.o', 'build/rt64.o')
     return run('build/sh4sim', out)
 
-run('./sh4cc', 'rt/cxxrt.c', '-o', B + '/cxxrt.o')
-run('./sh4cc', 'test/cpp/libc.c', '-o', B + '/libc.o')
-for name in 'classes bases except template args thunk members'.split():
-    if link(B + '/' + name + '.bin', make(here + '/' + name + '.cpp')) != open(here + '/' + name + '.txt').read():
-        sys.exit('FAIL ' + name)
-    print('PASS', name)
+for ABI in ('gcc', 'shc', 'ms'):
+    for source, name in (('rt/cxxrt.c', 'cxxrt'), ('test/cpp/libc.c', 'libc'), ('test/print.c', 'print')):
+        run('./sh4cc', '-abi', ABI, source, '-o', B + '/' + name + '.o')
+    for name in 'classes bases except template args thunk members values'.split():
+        if link(B + '/' + name + '.bin', make(here + '/' + name + '.cpp')) != open(here + '/' + name + '.txt').read():
+            sys.exit('FAIL %s, -abi %s' % (name, ABI))
+        print('PASS', name, ABI)
+ABI = 'gcc'
 text = open(make(here + '/names.cpp')[:-1] + 'c').read()
 missing = [n for n in open(here + '/names.txt').read().split() if '`%s`' % n not in text]
 if missing:
