@@ -52,6 +52,25 @@ struct Type *volatile_type(struct Type *type)
 	return t;
 }
 
+int is_aggregate(struct Type *t)
+{
+	return t->kind == TARR || t->kind == TSTRUCT || t->kind == TLONG;
+}
+
+/* the same type at a less convenient address */
+struct Type *realigned_type(struct Type *type, int align)
+{
+	struct Type *t = new_type(type->kind, type->size, type->base);
+
+	t->align = align;
+	t->uns = type->uns;
+	t->vol = type->vol;
+	t->members = type->members;
+	if (type->kind == TARR && type->base->align > align)
+		t->base = realigned_type(type->base, align);
+	return t;
+}
+
 struct Type *function_pointer(struct Type *result)
 {
 	return pointer_to(new_type(TFUNC, 4, result));
@@ -164,11 +183,6 @@ int is_unsigned_type(struct Type *t)
 	return is_pointer(t) || (t->uns && t->size == 4);
 }
 
-int is_aggregate(struct Type *t)
-{
-	return t->kind == TARR || t->kind == TSTRUCT;
-}
-
 void init_types(void)
 {
 	type_void = new_type(TVOID, 0, 0);
@@ -177,4 +191,13 @@ void init_types(void)
 	type_uint = new_type(TINT, 4, 0);
 	type_uint->uns = 1;
 	type_float = new_type(TFLOAT, 4, 0);
+	type_long = new_type(TLONG, 8, 0);
+	type_long->align = 4;
+	type_ulong = new_type(TLONG, 8, 0);
+	type_ulong->align = 4;
+	type_ulong->uns = 1;
+	type_wide = new_type(TSHORT, 2, 0);
+	type_wide->uns = 1;
+	type_byte = new_type(TCHAR, 1, 0);
+	type_byte->uns = 1;
 }

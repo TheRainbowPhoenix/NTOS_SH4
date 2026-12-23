@@ -2,17 +2,30 @@
 
 /* Workspace shared by the compiler passes */
 
-#ifdef SH4CC_BIG
-/* Large tables for host tests */
-#define SOURCE_MAX    262144
+/*
+ * Two sizes, one compiler: both write the same objects.
+ * POCKET runs from a 944K arena (image, tables and stack), HOST from a PC's memory.
+ * A build made by sh4cc is a pocket one unless told otherwise.
+ */
+#if !defined(SH4CC_HOST) && !defined(SH4CC_POCKET)
+#ifdef __SH4CC__
+#define SH4CC_POCKET
+#else
+#define SH4CC_HOST
+#endif
+#endif
+
+#ifdef SH4CC_HOST
+/* The desk model */
+#define SOURCE_MAX    1048576
 #define CODE_MAX      600000
 #define DATA_MAX      65536
 #define STRING_MAX    65536
-#define POOL_MAX      200000
+#define POOL_MAX      8000000
 #define NODE_MAX      41000
-#define TYPE_MAX      8000
-#define SYMBOL_MAX    8000
-#define MACRO_MAX     2000
+#define TYPE_MAX      60000
+#define SYMBOL_MAX    60000
+#define MACRO_MAX     30000
 #define MAXIR         30000
 #define MAXARG        8000
 #define MAXV          8192
@@ -25,17 +38,17 @@
 #define JUMP_MAX      8000
 #define TABLE_FIX_MAX 12000
 #else
-/* 960K device build */
+/* The pocket model */
 #define SOURCE_MAX    57344 /* one 8 KB window per open file */
-#define CODE_MAX      81920 /* .text of one object */
+#define CODE_MAX      92160 /* .text of one object */
 #define DATA_MAX      16384 /* window on .data */
 #define STRING_MAX    8192  /* window on string literals */
-#define POOL_MAX      47104
+#define POOL_MAX      73728
 #define NODE_MAX      4100 /* per function */
-#define TYPE_MAX      1100
-#define SYMBOL_MAX    1460
-#define MACRO_MAX     1300
-#define MAXIR         2000
+#define TYPE_MAX      1500
+#define SYMBOL_MAX    2400
+#define MACRO_MAX     2200
+#define MAXIR         2400
 #define MAXARG        1000
 #define MAXV          1500
 #define SWITCH_MAX    800
@@ -48,14 +61,20 @@
 #define TABLE_FIX_MAX 800
 #endif
 #define WINDOW       8192
-#define EXPAND_MAX   12288 /* text of macro invocations being expanded */
 #define RELOC_BUFFER 128
-#define INPUT_MAX    32
+#define INPUT_MAX    64
+#ifdef SH4CC_HOST
+#define FILE_DEPTH   40
+#define TOKEN_MAX    16384
+#define EXPAND_MAX   262144 /* text of macro invocations being expanded */
+#else
 #define FILE_DEPTH   12
 #define TOKEN_MAX    2048
+#define EXPAND_MAX   12288
+#endif
 #define HASH_MAX     128
 
-enum { TVOID, TCHAR, TSHORT, TINT, TPTR, TARR, TSTRUCT, TFUNC, TFLOAT };
+enum { TVOID, TCHAR, TSHORT, TINT, TPTR, TARR, TSTRUCT, TFUNC, TFLOAT, TLONG };
 enum { SLOCAL, SGLOBAL, SFUNC, SENUM, STYPEDEF, STAG, SMEMBER };
 enum { KEOF, KNUM, KID, KSTR, KPUNCT };
 /* Reloc target, symbol or section */
@@ -122,6 +141,7 @@ struct Type {
 	struct Sym *members;
 };
 #define PARAM_MAX 16 /* of a macro */
+#define ARGS_MAX 32  /* of a call */
 struct Sym {
 	char kind, address_taken;
 	/* Global binding */
@@ -160,7 +180,7 @@ int type_count;
 struct Sym symbols[SYMBOL_MAX];
 int symbol_count;
 struct Sym *globals, *locals, *tags, *current_function;
-struct Type *type_void, *type_char, *type_int, *type_uint, *type_float;
+struct Type *type_void, *type_char, *type_int, *type_uint, *type_float, *type_long, *type_ulong, *type_wide, *type_byte;
 unsigned char code[CODE_MAX];
 int code_pos;
 /* Older bytes on disk */

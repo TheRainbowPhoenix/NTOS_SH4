@@ -1,11 +1,14 @@
+# Two sizes of one compiler (src/common.h): built by a PC's compiler it is the desk model, built by
+# itself the pocket model. `make pocket` makes the pocket image; `make fit` checks that it fits.
 CFLAGS = -O2 -fsigned-char -w
-TOOLS = sh4cc$(EXE) asmsh_lite$(EXE) shlink$(EXE)
+TOOLS = sh4cc$(EXE) asmsh_lite$(EXE) shlink$(EXE) sh4cpp$(EXE)
 COMMON = rt/host.h rt/rsp.h asm/elf.c
 all: $(TOOLS)
 
 sh4cc$(EXE): sh4cc.c $(COMMON) asm/sh4enc.c rt/softfp.c $(wildcard src/*)
 asmsh_lite$(EXE): asm/asmsh_lite.c $(COMMON) asm/sh4enc.c
 shlink$(EXE): shlink.c $(COMMON)
+sh4cpp$(EXE): cpp/sh4cpp.c
 $(TOOLS):
 	$(CC) $(CFLAGS) $< $(LDFLAGS) -o $@
 
@@ -46,6 +49,21 @@ bootstrap: citron $(SIM)
 	cmp build/citron.elf build/citron.sh.elf
 	python3 test/listing.py
 
+# The pocket model as an SH4 program, and as a PC program with the same small tables
+.PHONY: pocket fit
+POCKET = 966656
+pocket: all $(SIM)
+	$(CC) $(CFLAGS) -DSH4CC_POCKET sh4cc.c -o build/sh4cc-pocket$(EXE)
+	./sh4cc$(EXE) test/simrt.c -o build/simrt.o
+	./sh4cc$(EXE) sh4cc.c -map -o build/pocket.o 2> build/pocket.txt > build/pocket.map
+	cat build/pocket.txt
+	$(SIMLINK) -o build/pocket.bin build/simrt.o build/pocket.o
+fit: pocket
+	build/sh4cc-pocket$(EXE) sh4cc.c -o build/pocket2.o
+	cmp build/pocket.o build/pocket2.o
+	python3 test/fit.py $(POCKET) build/pocket.bin $(SIM) build/pocket.bin sh4cc.c -o build/pocket3.o
+	cmp build/pocket.o build/pocket3.o
+
 # Compiled programs must print what the PC compiler's builds print
 RANDOM_COUNT = 200
 .PHONY: check
@@ -61,6 +79,15 @@ check: all $(SIM)
 	./sh4cc test/lang.c -o build/lang.o
 	$(SIMLINK) -o build/lang.bin build/simrt.o build/softfp.o build/lang.o
 	$(SIM) build/lang.bin
+	./sh4cc rt/int64.c -o build/rt64.o
+	./sh4cc test/print.c -o build/print.o
+	for t in int64 packed words; do \
+		./sh4cc test/$$t.c -o build/$$t.o && \
+		$(SIMLINK) -o build/$$t.bin build/simrt.o build/softfp.o build/rt64.o build/print.o build/$$t.o && \
+		$(SIM) build/$$t.bin > build/$$t.txt && grep -q " 0 failures" build/$$t.txt || exit 1; done
+	$(CC) -O0 -w -fwrapv -fsigned-char -fshort-wchar test/int64.c -o build/int64ref
+	./build/int64ref | cmp - build/int64.txt
+	@echo PASS int64 packed words
 	python3 test/random_c.py 1 $(RANDOM_COUNT) $(CC)
 
 .PHONY: samples

@@ -10,12 +10,22 @@ int label_block[JUMP_MAX];
 int set_words;
 short flow_index[MAXV];
 short flow_value[MAXV];
+/* The matrix's row v holds the conflicts with registers 0..v, in whole words */
+#ifdef SH4CC_HOST
+unsigned interference[MATRIX];
 unsigned live_in[SETS];
 unsigned live_out[SETS];
 unsigned block_use[SETS];
 unsigned block_def[SETS];
-/* Row v holds the conflicts with registers 0..v, in whole words */
-unsigned interference[MATRIX];
+#else
+/* The tree is spent once the function is in ir[]: its nodes make room for the sets */
+#define interference ((unsigned *)nodes)
+#define live_in      (interference + MATRIX)
+#define live_out     (live_in + SETS)
+#define block_use    (live_out + SETS)
+#define block_def    (block_use + SETS)
+char sets_fit_in_nodes[sizeof(nodes) >= (MATRIX + 4 * SETS) * 4 ? 1 : -1];
+#endif
 short live_list[MAXV]; /* registers live at one instruction */
 short live_slot[MAXV]; /* place in that list plus 1 */
 int live_count;

@@ -57,7 +57,8 @@ enum {
 }; /* inverse of c is c^1 */
 struct Ins {
 	int op, dest, src1, src2, imm;
-	int aux, label, depth;
+	int aux;
+	short label, depth;
 	struct Sym *sym;
 };
 struct Ins ir[MAXIR];
@@ -696,7 +697,7 @@ void gen_block_copy(int dst, int src, int size, int unit)
 
 int gen_call(struct Node *n)
 {
-	int av[16];
+	int av[ARGS_MAX];
 	int callee = -1;
 	int c = 0;
 	int i, d;
@@ -704,7 +705,7 @@ int gen_call(struct Node *n)
 	struct Ins *x;
 
 	for (a = n->lhs; a; a = a->next) {
-		if (c >= 16)
+		if (c >= ARGS_MAX)
 			compile_error("too many args");
 		av[c++] = gen_value(a->lhs);
 	}

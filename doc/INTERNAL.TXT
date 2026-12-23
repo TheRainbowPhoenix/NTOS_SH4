@@ -25,16 +25,24 @@ Inside SH4CC                                             Notes on design
     unused space. On leaving a function we can forget the local end
     in one operation. There is no list of little blocks to free.
 
-    src/common.h gives the ordinary build 4,100 tree nodes and 2,000
+    src/common.h gives the pocket model 4,100 tree nodes and 2,400
     intermediate instructions per function. A file with a hundred
     small functions may compile where one long switch will fail.
     Splitting a large routine helps here. It won't cure an overflow
-    of the 80K code buffer, which belongs to the whole module.
+    of the 90K code buffer, which belongs to the whole module.
 
-    Code, tables and stack together stay below 960K. The compiler
-    compiled by itself takes about 950K. The optimizer has no tables
-    of its own. It borrows the conflict matrix, which the register
-    allocator doesn't need until the optimizer has finished.
+    Code, tables and stack together stay below 944K. make fit checks
+    it. The largest table is the expression tree, 147K, and it is of
+    no use once the function has become a list of operations. So the
+    conflict matrix and the live sets of the register allocator, 146K
+    between them, lie in the same place. The optimizer has no tables
+    of its own either. It borrows the matrix before the allocator
+    needs it.
+
+    A long long never reaches the code generator. src/int64.c turns
+    each operation into two on words, or a call, while the tree is
+    being built. A member at an odd address goes the same way: its
+    node says NBITS, like a bit field, and ends as four byte loads.
 
     Input is read through an 8K window per open file. Older portions
     of initialized data and strings can go to temporary files. See

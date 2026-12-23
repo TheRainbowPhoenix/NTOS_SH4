@@ -13,6 +13,8 @@ are static Android arm64 binaries built with the NDK for API 24 and up.
 
 ## Manuals and examples
 
+* [README.TXT](README.TXT) - what is new, what to expect; [INSTALL.TXT](INSTALL.TXT)
+* [Error messages](doc/ERRORS.TXT), [porting Borland C](doc/PORTING.TXT), [C++](doc/CPP.TXT)
 * [User manual](doc/MANUAL.TXT) - installation, commands and error messages
 * [Sample programs](doc/SAMPLES.TXT) - serial output, C modules, inline
   assembly, a separate assembler routine and the cITRON kernel
@@ -60,6 +62,8 @@ Run `make bootstrap` on Linux. The simulated SH4 compiler rebuilds all
 three tools and then itself. Compare each object byte for byte with the
 host build, then run the SH4 tools to make a second copy of citron.elf
 and compare the two images.
+
+`make fit` runs the pocket model on its own source and checks that it stays inside 944K.
 
 `make check` compares compiled programs with the PC compiler's builds,
 first test/regress.c and then random programs. Set RANDOM_COUNT for more.

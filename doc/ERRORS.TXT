@@ -1,0 +1,271 @@
+========================================================================
+SH-Compiler Toolchain                                     Error messages
+========================================================================
+
+    A message looks like this:
+
+        sh4cc: game.c:120: lives: undeclared identifier
+
+    File, line, the word in question and what is wrong with it. The
+    compiler stops at the first error and leaves no object. The line
+    is where it noticed, so look at the one above too. There are no
+    warnings.
+
+    The messages are in alphabetical order.
+
+        SH4CC     the program        SH4CC     full tables
+        SHLINK                       ASMSH
+
+
+SH4CC: messages about the program
+------------------------------------------------------------------------
+
+#else or #endif without #if
+    One #endif too many, or an #if inside a comment.
+
+#error
+    The program asked for it. Often a -D is missing. Read the line.
+
+#include needs a file name
+    Write "name.h", <name.h> or a macro that gives one of them.
+
+#pragma pack(push) too deep
+    A header pushes and never pops.
+
+__asm__ bodies contain only strings
+    An assembly function is a list of strings, one line in each.
+
+address of a bit field
+    A bit field has no address. Copy it to a variable first.
+
+bad assembly
+    The line of an __asm__ function isn't an instruction ASMSH knows.
+
+bad bit field width
+    From 1 bit up to the size of the type.
+
+called object is not a function
+    A name followed by ( is a variable. Look for a missing operator,
+    as in 2(a + b).
+
+cannot open output, cannot write output, cannot write listing
+    The disk is full, or the directory isn't there.
+
+cannot read source
+    No such file. The name is taken from the current directory.
+
+cannot write a temporary file, cannot reread a temporary file,
+temporary file truncated
+    Big string or data sections wait in .ts, .td and .tr files beside
+    the object. Make room there.
+
+case outside of switch
+    A } too many, usually well above this line.
+
+compound literal of a simple type
+    (int){5} is just 5. Only structures and arrays.
+
+constant expression expected
+    An array size, a case or an enum needs a number known now.
+
+dereference of a non-pointer
+    * or [ ] on something that isn't a pointer.
+
+duplicate case
+    Two cases have the same value. Try 'a' and 97.
+
+expected 'x' before 'y'
+    y came where x should be. When y begins a line, x is missing at
+    the end of the previous one. Before a type name it often means
+    that the type isn't declared: an #include or a -D is missing.
+
+expression expected
+    Something like a = ; or two operators in a row.
+
+function defined twice
+    Also when a file is included twice.
+
+include file not found (use -I)
+    Add its directory with -I. The compiler has no directory of its own
+    on a PC.
+
+initializer designator reaches back too far
+    [n] = must not return to a part of the object already written out.
+
+initializer is not a constant
+    A static object needs values known at compile time.
+
+label defined twice, label not defined
+    A label belongs to its function.
+
+member access on a non-struct
+    a.b where a is a pointer, or p->b where p is not.
+
+name the type that this function returns
+    A function that returns a pointer to a function. Give that pointer
+    a typedef.
+
+nested compound literal
+    Put the inner one in a variable.
+
+no such member
+    Of this structure. A cast may have given you another one.
+
+not a parameter
+    The old-style declaration names something not in the parentheses.
+
+not an lvalue
+    The left side can't be assigned to: 5 = a, or a + 1 = b.
+
+operator not allowed on floating point
+    % & | ^ ~ << >> want integers.
+
+redefinition
+    The same name twice in one block.
+
+return: struct expected
+    The function returns a structure and this isn't one.
+
+static assertion failed
+    _Static_assert found its condition false.
+
+string too long
+    More than 2,000 characters in the pocket model. Split it in two
+    strings, one behind the other.
+
+struct value outside a function
+    A structure can't be computed at file scope.
+
+syntax error
+    See expected 'x' before 'y'.
+
+syntax not supported here (C++ source needs sh4cpp, or the file is
+damaged)
+    The compiler can't get past this word. class, template and :: are
+    not C.
+
+this initializer needs braces
+    An array or structure takes { }.
+
+too many args, too many parameters
+    A call takes 32.
+
+too many initializers
+    More values than elements.
+
+undeclared identifier
+    Declare it, or correct the spelling. Capitals count.
+
+unexpected end of file (missing } or ; ?)
+    A { is still open. The function where it happened is often the
+    last but one.
+
+unknown member in initializer
+    .name = with a name that the structure doesn't have.
+
+unknown type
+    typedef or #include missing.
+
+unsupported preprocessor directive
+    #import and the like.
+
+unterminated macro arguments
+    The ) of a macro call is missing. The rest of the file was read
+    as its arguments.
+
+
+SH4CC: messages about full tables
+------------------------------------------------------------------------
+
+    These say nothing against the program. It is too big for this
+    model. The desk model has room; or do what is suggested.
+
+code full                       One module may have 90K of code. Divide
+                                the file.
+
+function or initializer too     Split the function at a natural place.
+big (nodes)                     Moving other functions to another file
+function too big (IR)           doesn't help. For (values), a long run
+function too big (values)       of printf calls or a large table built
+function too big (blocks)       by statements is the usual cause.
+function too big (live values)
+function too big (liveness)
+
+includes nested too deeply      12 files deep. Often a header that
+includes or macros nested       includes itself.
+too deeply
+
+literal out of range            A function longer than its constants can
+literal pool full               reach. Split it.
+
+macro expansion too long        12,000 characters for one expansion,
+macro too long                  2,000 for a definition. Make it a
+macro parameters too long       function.
+
+name pool full                  Too many or too long names. Include
+too many macros                 less: a header that declares everything
+too many symbols                fills these first.
+too many types
+
+switch tables too large         800 entries in the switches of one
+                                function.
+
+too many fixups                 References to other modules and to
+too many relocations            strings. Divide the file.
+
+too many labels                 In one function.
+
+too many macro arguments        16.
+
+too much assembly               400 lines of __asm__ in one file. Use
+                                ASMSH.
+
+
+SHLINK
+------------------------------------------------------------------------
+
+an EDL needs at least one       Use -f elf or -f bin for a program with
+relocation                      no addresses in it.
+
+base must be 4-byte aligned     As it says.
+-base does not apply to exe
+output
+
+damaged object, damaged         Compile again. If it stays, the file was
+relocation, damaged symbol      copied as text.
+table
+
+image exceeds the 960 KB        Code, data and BSS together. Look for a
+Edelweiss arena                 large array in the map.
+image exceeds the 1 MB NTOS
+module limit
+
+input too large                 All objects together: 768K.
+
+no entry symbol                 Give -e. In C the name has an underscore
+                                in front.
+
+not a big-endian SH ELF object  From another compiler, or a source file.
+
+symbol defined twice            Two modules define it, or one is on the
+                                command line twice. In a header write
+                                extern.
+
+too many objects, symbols,      192 objects, 2,048 names.
+relocations
+
+undefined symbol                A module or library is missing. If the
+                                name is ___lldiv or another with ll in
+                                it, link rt/int64.c; if ___fadd and the
+                                like, rt/softfp.c.
+
+unknown format                  -f elf, edl, bin or exe.
+
+
+ASMSH
+------------------------------------------------------------------------
+
+    ASMSH gives file and line and names what it couldn't read. An
+    operand out of reach is the most common: a mov.l from the literal
+    pool reaches 1,020 bytes ahead, bt and bf 256 bytes either way,
+    bra 4K.

@@ -12,6 +12,7 @@
 #include "src/lexer.c"
 #include "src/types.c"
 #include "src/expr.c"
+#include "src/int64.c"
 #include "src/decl.c"
 
 /* Code generator */
@@ -51,6 +52,67 @@ void write_map(void)
 
 #include "src/list.c"
 
+int number_text(char *out, int value)
+{
+	int n = value > 9 ? number_text(out, value / 10) : 0;
+
+	out[n] = '0' + value % 10;
+	return n + 1;
+}
+
+/* -P: the text after macros and #include, for sh4cpp */
+void write_preprocessed(char *path)
+{
+	int fd = open(path, OUTPUT_FLAGS, 0644);
+	int at = 0, out_line = 0;
+	char *name = 0, *s;
+	char *buffer = code; /* free as nothing is compiled */
+
+	if (fd < 0)
+		compile_error("cannot write the output");
+	keep_spelling = 1;
+	for (next_token(); token_kind != KEOF; next_token()) {
+		if (at > CODE_MAX - TOKEN_MAX - 600) {
+			write(fd, buffer, at);
+			at = 0;
+		}
+		if (file_name != name || line != out_line) {
+			buffer[at++] = '\n';
+			if (file_name != name || line < out_line || line > out_line + 6) {
+				s = "#line ";
+				while (*s)
+					buffer[at++] = *s++;
+				at += number_text(buffer + at, line);
+				buffer[at++] = ' ';
+				buffer[at++] = '"';
+				for (s = file_name; *s; s++)
+					buffer[at++] = *s;
+				buffer[at++] = '"';
+				buffer[at++] = '\n';
+			} else
+				for (; out_line < line - 1; out_line++)
+					buffer[at++] = '\n';
+			name = file_name;
+			out_line = line;
+		} else
+			buffer[at++] = ' ';
+		if (token_kind == KSTR) /* __FILE__ or #x */
+			buffer[at++] = '"';
+		for (s = token_text; *s; s++) {
+			if (token_kind == KSTR && *s == '\\')
+				buffer[at++] = '\\';
+			buffer[at++] = *s;
+		}
+		if (token_kind == KSTR)
+			buffer[at++] = '"';
+		if (token_kind == KNUM) /* __LINE__ */
+			at += number_text(buffer + at, token_value);
+	}
+	buffer[at++] = '\n';
+	write(fd, buffer, at);
+	close(fd);
+}
+
 static int tool_main(int argc, char **argv)
 {
 	int i;
@@ -58,7 +120,7 @@ static int tool_main(int argc, char **argv)
 	char *output = 0;
 	char *arg;
 	char *listing = 0;
-	int map = 0;
+	int map = 0, only_preprocess = 0;
 
 	init_types();
 	init_lexer();
@@ -71,6 +133,8 @@ static int tool_main(int argc, char **argv)
 			output = argv[++i];
 		else if (string_equal(arg, "-map"))
 			map = 1;
+		else if (string_equal(arg, "-P"))
+			only_preprocess = 1;
 		else if (arg[0] == '-' && arg[1] == 'D') {
 			/* -Dname or -Dname=value */
 			char *spec = arg[2] ? arg + 2 : argv[++i];
@@ -95,7 +159,7 @@ static int tool_main(int argc, char **argv)
 	}
 	if (!input || !output) {
 		print_text(
-		    "usage: sh4cc [-I dir] [-map] [-list file.lis] input.c -o output.obj\n");
+		    "usage: sh4cc [-I dir] [-D name] [-map] [-list file.lis] [-P] input.c -o output.obj\n");
 		return 2;
 	}
 	output_path = output;
@@ -106,6 +170,10 @@ static int tool_main(int argc, char **argv)
 		return 1;
 	}
 
+	if (only_preprocess) {
+		write_preprocessed(output);
+		return 0;
+	}
 	want_listing = listing != 0;
 	compile_unit();
 	write_object(output);

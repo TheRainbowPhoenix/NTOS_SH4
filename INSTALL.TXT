@@ -1,0 +1,91 @@
+/**********************************************************************/
+                              INSTALL.TXT
+                       The SH-Compiler Toolchain
+------------------------------------------------------------------------
+
+To jump to a section, search for "SECTION #" with its number.
+
+--------
+CONTENTS
+--------
+
+SECTION 1. Requirements
+SECTION 2. On a PC, from source
+SECTION 3. On the device
+SECTION 4. Is it all there?
+SECTION 5. Changing the sizes
+
+-----------------------
+SECTION 1. Requirements
+-----------------------
+
+To compile with          DESK        any PC with a C compiler
+                         POCKET      an SH4 with 944K to spare, and
+                                     open, read, write, close, unlink
+                                     and exit
+To run the tests         Python 3 and make
+To run the programs      ExQlem, or a big-endian SH4AL-DSP board
+
+A library isn't required. The compiler asks for no malloc.
+
+--------------------------------
+SECTION 2. On a PC, from source
+--------------------------------
+
+        make
+
+builds sh4cc, asmsh_lite and shlink in this directory. Without make:
+
+        cc -O2 -fsigned-char -w sh4cc.c -o sh4cc
+        cc -O2 -fsigned-char -w asm/asmsh_lite.c -o asmsh_lite
+        cc -O2 -fsigned-char -w shlink.c -o shlink
+        cc -O2 -w cpp/sh4cpp.c -o sh4cpp
+
+------------------------
+SECTION 3. On the device
+------------------------
+
+        make pocket
+
+compiles the compiler with itself. build/pocket.o is the pocket model,
+an object like any other. Link it with a startup module and the six
+routines above. test/simrt.c has them for the simulator.
+
+The memory map of the pocket model, in bytes:
+
+        code and constants        89,000
+        tables                   862,000
+        stack                      4,900
+        --------------------------------
+        together                 956,000    of 966,656
+
+asmsh_lite and shlink are smaller. Compile them the same way.
+
+---------------------------
+SECTION 4. Is it all there?
+---------------------------
+
+        make fit          the pocket model compiles itself inside 944K
+        make bootstrap    compiler built by itself, twice, same bytes
+        make check        programs give what the PC compiler's give
+
+Each stops at the first difference.
+
+------------------------------
+SECTION 5. Changing the sizes
+------------------------------
+
+The tables of both models are at the top of src/common.h. When a
+message in ERRORS.TXT names a table, raise it there. -DSH4CC_POCKET
+and -DSH4CC_HOST choose the model by hand.
+
+NODE_MAX, MATRIX and SETS belong together in the pocket model: the
+register allocator works in the memory of the expression tree, which
+is finished by then. If they stop fitting, src/regalloc.c won't
+compile, on purpose.
+
+A smaller arena? Take SYMBOL_MAX (64 bytes each), POOL_MAX, CODE_MAX
+and MACRO_MAX first. make fit tells what the compiler still needs for
+itself.
+
+/**************************** END OF FILE *****************************/

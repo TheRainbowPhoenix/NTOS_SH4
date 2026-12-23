@@ -95,7 +95,7 @@ int pool_use_pos[POOL_USE_MAX];
 int pool_use_entry[POOL_USE_MAX];
 int pool_use_count;
 int fixup_pos[FIXUP_MAX];
-int fixup_kind[FIXUP_MAX];
+char fixup_kind[FIXUP_MAX];
 int fixup_value[FIXUP_MAX];
 struct Sym *fixup_symbol[FIXUP_MAX];
 int fixup_count;

@@ -939,7 +939,7 @@ void gen_function(struct Sym *f)
 	int out, start, fs, saved;
 	int return_label, firstlab, last, open_end;
 	int old_literals, old_loads, redo;
-	int pv[16];
+	int pv[ARGS_MAX];
 	struct Ins *x;
 
 	if (f->body->op == SASM) {
@@ -976,7 +976,7 @@ void gen_function(struct Sym *f)
 	return_label = new_label();
 	np = 0;
 	for (v = f->params; v; v = v->next_local) {
-		if (np >= 16)
+		if (np >= ARGS_MAX)
 			compile_error("too many parameters");
 		pv[np] = v->vreg ? v->vreg - 1 : new_vreg();
 		x = ir_add(IPARAM, pv[np], -1, -1);

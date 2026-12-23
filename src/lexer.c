@@ -7,6 +7,8 @@ int line;
 struct Input inputs[INPUT_MAX];
 int input_depth, macro_depth, token_kind, token_value, token_unsigned;
 int token_float; /* IEEE bits in token_value */
+int token_long, token_high; /* a 64-bit number and its high word */
+int token_wide; /* L"text" */
 char token_text[TOKEN_MAX];
 int token_length;
 char *macro_name[MACRO_MAX];
@@ -33,7 +35,7 @@ enum {
 	KEY_VOLATILE,
 	KEY_ATTRIBUTE,
 	KEY_DECLSPEC,
-	KEY_TYPE = 38
+	KEY_TYPE = 39
 };
 char *keywords[] = {
     "const",    "signed",    "inline",   "register",      "far",
@@ -41,7 +43,7 @@ char *keywords[] = {
     "_near",    "_cdecl",    "_pascal",  "__far",         "__near",
     "__cdecl",  "_export",   "_huge",    "_stdcall",      "__stdcall",
     "__inline", "static",    "extern",   "volatile",      "__attribute__",
-    "__declspec", "int",     "char",     "void",          "short",
+    "__declspec", "__int64", "int",     "char",     "void",          "short",
     "long",     "unsigned",  "struct",   "union",         "enum",
     "typedef",  "float",     "double",   "if",            "else",
     "while",    "for",       "do",       "return",        "break",
@@ -317,6 +319,12 @@ void read_word(char *out)
 	out[n] = 0;
 }
 
+char *cursor_word(char *out)
+{
+	read_word(out);
+	return out;
+}
+
 void skip_line(void)
 {
 	for (;;) {
@@ -336,7 +344,7 @@ void skip_comment(void);
 void pp_space(void)
 {
 	for (;;) {
-		if (*cursor == ' ' || *cursor == '\t' || *cursor == '\r')
+		if (*cursor == ' ' || (*cursor >= '\t' && *cursor != '\n' && *cursor <= '\r'))
 			cursor++;
 		else if (*cursor == '\\' && (cursor[1] == '\n' || cursor[1] == '\r')) {
 			cursor += cursor[1] == '\n' ? 2 : 3;
@@ -384,7 +392,7 @@ int pp_primary(void)
 	}
 	if (*cursor == '\'') {
 		cursor++;
-		v = read_char();
+		v = (char)read_char();
 		if (*cursor == '\'')
 			cursor++;
 		return v;
@@ -645,11 +653,31 @@ void arena_put(int *out, int c)
 
 void arena_put_argument(int *out, int k, int quoted)
 {
-	int i, c;
+	int i, c, m;
+	char word[256];
+	char *text;
 
+	/* A lone name that is a macro: its text goes in, in case a ## waits further on */
+	c = mac_end[k] - mac_start[k];
+	if (!quoted && c > 0 && c < 256) {
+		for (i = 0; i < c && is_word[expand_arena[mac_start[k] + i] & 255]; i++)
+			word[i] = expand_arena[mac_start[k] + i];
+		word[i] = 0;
+		m = i == c && word[0] > '9' ? find_macro(word, name_hash(word)) : -1;
+		if (m >= 0 && !macro_params[m] && !string_equal(macro_body[m], word)) {
+			for (text = macro_body[m]; *text; text++)
+				arena_put(out, *text);
+			return;
+		}
+	}
+	m = 0;
 	for (i = mac_start[k]; i < mac_end[k]; i++) {
 		c = expand_arena[i];
-		if (quoted && (c == '"' || c == '\\'))
+		if (c == '"' && (i == mac_start[k] || expand_arena[i - 1] != '\\'))
+			m = !m; /* inside a string */
+		if (quoted == 1 && c == ' ' && expand_arena[i - 1] == ' ' && !m)
+			continue;
+		if (quoted == 1 && (c == '"' || c == '\\'))
 			arena_put(out, '\\');
 		arena_put(out, c);
 	}
@@ -662,6 +690,7 @@ int expand_function_macro(int m)
 	int depth = 0;
 	int quote = 0;
 	int fixed = 0; /* parameters before "..." */
+	int pasted = 0; /* right after ## */
 	int saved_line = line;
 	char *saved = cursor;
 	char *body = macro_body[m];
@@ -672,9 +701,14 @@ int expand_function_macro(int m)
 		REFILL();
 		if (*cursor == '\n' && !macro_depth)
 			line++;
-		if (*cursor == ' ' || *cursor == '\t' || *cursor == '\r' || *cursor == '\n')
+		if (*cursor == ' ' || (*cursor >= '\t' && *cursor != '\n' && *cursor <= '\r') || *cursor == '\n')
 			cursor++;
-		else
+		else if (!*cursor && input_depth > 1 && !inputs[input_depth - 1].is_file) {
+			pop_input(); /* the name was all of another macro: its '(' comes after that one */
+			saved = cursor;
+			saved_line = line;
+			mark = expand_used;
+		} else
 			break;
 	}
 	if (*cursor != '(') {
@@ -693,6 +727,11 @@ int expand_function_macro(int m)
 	for (;;) {
 		REFILL();
 		c = *cursor;
+		if (!c && input_depth > 1 && !inputs[input_depth - 1].is_file) {
+			inputs[input_depth - 1].expand_mark = expand_used;
+			pop_input();
+			continue;
+		}
 		if (!c)
 			compile_error("unterminated macro arguments");
 		cursor++;
@@ -709,7 +748,15 @@ int expand_function_macro(int m)
 				quote = 0;
 		} else if (c == '"' || c == '\'')
 			quote = c;
-		else if (c == '(')
+		else if (c == '/' && *cursor == '*') { /* comments may hold commas and quotes */
+			cursor--;
+			skip_comment();
+			c = ' ';
+		} else if (c == '/' && *cursor == '/') {
+			while (*cursor && *cursor != '\n')
+				cursor++;
+			c = ' ';
+		} else if (c == '(')
 			depth++;
 		else if (c == ')') {
 			if (!depth)
@@ -751,8 +798,10 @@ int expand_function_macro(int m)
 			for (j = i; is_identifier_char(body[j]); j++)
 				;
 			k = find_parameter(body, i, j - i);
+			for (c = j; body[c] == ' '; c++)
+				;
 			if (k >= 0)
-				arena_put_argument(&out, k, 0);
+				arena_put_argument(&out, k, (body[c] == '#' && body[c + 1] == '#') || pasted ? 2 : 0);
 			else
 				for (k = i; k < j; k++)
 					arena_put(&out, body[k]);
@@ -763,6 +812,8 @@ int expand_function_macro(int m)
 			i += 2;
 			while (body[i] == ' ')
 				i++;
+			pasted = 1;
+			continue;
 		} else if (c == '#') {
 			for (j = i + 1; body[j] == ' '; j++)
 				;
@@ -782,6 +833,7 @@ int expand_function_macro(int m)
 			arena_put(&out, c);
 			i++;
 		}
+		pasted = 0;
 	}
 	expand_arena[out] = 0;
 	/* slide the text down over the arguments */
@@ -816,43 +868,31 @@ char *join_path(char *dir, int dir_length, char *name)
 
 	for (i = 0; i < dir_length && n < 500; i++)
 		path[n++] = dir[i];
-	if (n && path[n - 1] != '/')
+	if (n && path[n - 1] != '/' && path[n - 1] != '\\')
 		path[n++] = '/';
 	for (i = 0; name[i] && n < 511; i++)
 		path[n++] = name[i];
 	return intern_string(path, n);
 }
 
-/* Try both cases for DOS headers */
-int open_source_any_case(char *path)
+/* As written, then the part from "base" in capitals and in small letters: DOS
+   headers come in all three. Names of files that aren't there are forgotten. */
+int open_source_any_case(char *path, int base)
 {
-	char buffer[512];
-	int n = string_length(path);
-	int base = 0;
 	int i, mode;
 
-	if (open_source(path))
-		return 1;
-	if (n > 500)
-		return 0;
-	for (i = 0; i < n; i++)
-		if (path[i] == '/' || path[i] == '\\')
-			base = i + 1;
-	for (mode = 0; mode < 2; mode++) {
-		for (i = 0; i < n; i++) {
-			char c = path[i];
-			if (i >= base) {
-				if (mode == 0 && c >= 'a' && c <= 'z')
-					c -= 32;
-				if (mode == 1 && c >= 'A' && c <= 'Z')
-					c += 32;
-			}
-			buffer[i] = c;
-		}
-		buffer[n] = 0;
-		if (open_source(intern_string(buffer, n)))
+	for (mode = 0; mode < 3; mode++) {
+		for (i = base; mode && path[i]; i++)
+			if (path[i] == '\\')
+				path[i] = '/';
+			else if (mode == 1 && path[i] >= 'a' && path[i] <= 'z')
+				path[i] -= 32;
+			else if (mode == 2 && path[i] >= 'A' && path[i] <= 'Z')
+				path[i] += 32;
+		if (open_source(path))
 			return 1;
 	}
+	pool_used = path - pool;
 	return 0;
 }
 
@@ -889,11 +929,11 @@ void handle_include(void)
 			if (file_name[i] == '/' || file_name[i] == '\\')
 				slash = i + 1;
 		path = join_path(file_name, slash, name);
-		found = open_source_any_case(path);
+		found = open_source_any_case(path, slash);
 	}
 	for (i = 0; !found && i < include_dir_count; i++) {
 		path = join_path(include_dirs[i], string_length(include_dirs[i]), name);
-		found = open_source_any_case(path);
+		found = open_source_any_case(path, string_length(path) - n);
 	}
 	if (found)
 		return;
@@ -903,6 +943,43 @@ void handle_include(void)
 		compile_error(": include file not found (use -I)");
 	}
 	open_builtin(text, intern_string(name, n));
+}
+
+/* #pragma pack(n), pack(), pack(push), pack(push, n), pack(pop) */
+#define PACK_MAX 16
+int pack_align = 8;
+char pack_stack[PACK_MAX];
+int pack_depth;
+void handle_pragma(void)
+{
+	char word[256];
+	int v;
+
+	read_word(word);
+	pp_space();
+	if (!string_equal(word, "pack") || *cursor != '(')
+		return;
+	do {
+		cursor++;
+		pp_space();
+		if (*cursor == ')')
+			pack_align = 8;
+		else if (string_equal(cursor_word(word), "push")) {
+			if (pack_depth >= PACK_MAX)
+				compile_error("#pragma pack(push) too deep");
+			pack_stack[pack_depth++] = pack_align;
+		} else if (string_equal(word, "pop")) {
+			if (pack_depth)
+				pack_align = pack_stack[--pack_depth];
+		} else {
+			v = word[0] - '0';
+			if (find_macro(word, name_hash(word)) >= 0)
+				v = macro_body[find_macro(word, name_hash(word))][0] - '0';
+			if (v == 1 || v == 2 || v == 4 || v == 8)
+				pack_align = v;
+		}
+		pp_space();
+	} while (*cursor == ',');
 }
 
 void handle_directive(void)
@@ -919,7 +996,7 @@ void handle_directive(void)
 	}
 	if (string_equal(word, "define")) {
 		char *name;
-		char body[1024];
+		char *body = token_text; /* nothing is in it now */
 		char params[256];
 		int n = 0;
 		int np = -1;
@@ -965,6 +1042,8 @@ void handle_directive(void)
 			REFILL();
 			if (!*cursor || *cursor == '\n')
 				break;
+			if (n >= TOKEN_MAX - 4)
+				compile_error("macro too long");
 			if (*cursor == '\\' &&
 			    (cursor[1] == '\n' || (cursor[1] == '\r' && cursor[2] == '\n'))) {
 				cursor += cursor[1] == '\n' ? 2 : 3;
@@ -986,8 +1065,6 @@ void handle_directive(void)
 				body[n++] = ' ';
 				continue;
 			}
-			if (n >= 1020)
-				compile_error("macro too long");
 			if (*cursor != '\r')
 				body[n++] = *cursor;
 			cursor++;
@@ -1016,6 +1093,8 @@ void handle_directive(void)
 		if (word[1] == 'l')
 			skip_conditional(0);
 	}
+	else if (string_equal(word, "pragma"))
+		handle_pragma();
 	else if (string_equal(word, "error"))
 		compile_error("#error");
 	else if (string_equal(word, "undef")) {
@@ -1023,7 +1102,7 @@ void handle_directive(void)
 		read_word(word);
 		while ((m = find_macro(word, name_hash(word))) >= 0)
 			macro_name[m] = "";
-	} else if (!string_equal(word, "pragma") &&
+	} else if (
 	           !string_equal(word, "line") && word[0])
 		compile_error("unsupported preprocessor directive");
 	skip_line();
@@ -1147,6 +1226,31 @@ int is_one_of(int c, char *set)
 	return *set;
 }
 
+int wide_quote; /* just after L */
+int keep_spelling; /* -P: numbers, strings and :: as they are written */
+
+int spelling_length(void)
+{
+	char *p = cursor;
+	int c = *p;
+
+	if (c == '"' || c == '\'') {
+		for (p++; *p && *p != c && *p != '\n'; p++)
+			if (*p == '\\' && p[1])
+				p += p[1] == '\r' && p[2] == '\n' ? 2 : 1;
+		if (p - cursor > TOKEN_MAX - 3)
+			compile_error("string too long");
+		return p - cursor + (*p == c);
+	}
+	if ((c >= '0' && c <= '9') || (c == '.' && p[1] >= '0' && p[1] <= '9')) {
+		while (is_word[*p & 255] || *p == '.' ||
+		       ((*p == '-' || *p == '+') && (p[-1] == 'e' || p[-1] == 'E') && cursor[1] != 'x' && cursor[1] != 'X'))
+			p++;
+		return p - cursor;
+	}
+	return c == ':' && p[1] == ':' ? 2 : 0;
+}
+
 void next_token(void)
 {
 	int c;
@@ -1173,7 +1277,7 @@ void next_token(void)
 			cursor++;
 			continue;
 		}
-		if (c == ' ' || c == '\t' || c == '\r') {
+		if (c == ' ' || (c > '\n' && c <= '\r') || c == '\t') { /* page breaks too */
 			cursor++;
 			continue;
 		}
@@ -1197,7 +1301,24 @@ void next_token(void)
 		break;
 	}
 	token_length = 0;
+	if (keep_spelling && c != '_' && (!is_word[c & 255] || (c >= '0' && c <= '9'))) {
+		length = spelling_length();
+		if (length) {
+			for (; length; length--)
+				if (*cursor == '\\' && (cursor[1] == '\n' || cursor[1] == '\r')) {
+					length -= cursor[1] == '\r';
+					cursor += cursor[1] == '\r' ? 3 : 2;
+					length--;
+					line++;
+				} else
+					token_text[token_length++] = *cursor++;
+			token_text[token_length] = 0;
+			token_kind = KPUNCT;
+			return;
+		}
+	}
 	token_float = 0;
+	token_long = token_wide = 0;
 	token_key = 0;
 	if ((c >= '0' && c <= '9') ||
 	    (c == '.' && cursor[1] >= '0' && cursor[1] <= '9')) {
@@ -1226,19 +1347,44 @@ void next_token(void)
 				cursor++;
 			}
 		}
-		while (digit_value(*cursor) < radix)
-			token_value = token_value * radix + digit_value(*cursor++);
-		while (*cursor == 'u' || *cursor == 'U' || *cursor == 'l' || *cursor == 'L') {
+		token_high = 0;
+		while (digit_value(*cursor) < radix) {
+			i = (token_value & 65535) * radix + digit_value(*cursor++);
+			length = ((unsigned)token_value >> 16) * radix + ((unsigned)i >> 16);
+			token_high = token_high * radix + ((unsigned)length >> 16);
+			token_value = length << 16 | (i & 65535);
+		}
+		length = 0;
+		for (;; cursor++)
 			if (*cursor == 'u' || *cursor == 'U')
 				token_unsigned = 1;
-			cursor++;
-		}
-		if (token_value < 0 && radix != 10)
+			else if (*cursor == 'l' || *cursor == 'L')
+				length++;
+			else if ((*cursor == 'i' || *cursor == 'I') && cursor[1] == '6' && cursor[2] == '4') {
+				length = 2; /* Borland's 5i64 */
+				cursor += 2;
+			} else
+				break;
+		token_long = length > 1 || token_high;
+		if ((token_long ? token_high : token_value) < 0 && radix != 10)
 			token_unsigned = 1;
 		token_text[0] = 0;
 		return;
 	}
 	if (is_identifier_char(c)) {
+		if (c == 'L' && (cursor[1] == '\'' || cursor[1] == '"')) {
+			cursor++;
+			wide_quote = 1;
+			next_token();
+			wide_quote = 0;
+			if (keep_spelling) {
+				for (i = ++token_length; i; i--)
+					token_text[i] = token_text[i - 1];
+				token_text[0] = 'L';
+			}
+			token_wide = 1;
+			return;
+		}
 		macro = 0; /* the same as name_hash() */
 		while (is_word[(c = *cursor) & 255] && token_length < 255) {
 			token_text[token_length++] = c;
@@ -1284,6 +1430,8 @@ void next_token(void)
 		token_value = read_char();
 		while (*cursor && *cursor != '\'' && *cursor != '\n') /* 'ab' */
 			token_value = (token_value << 8) | (read_char() & 255);
+		if (token_value < 256 && !wide_quote)
+			token_value = (char)token_value; /* char has a sign */
 		cursor++;
 		token_kind = KNUM;
 		token_unsigned = 0;
@@ -1293,6 +1441,11 @@ void next_token(void)
 	if (c == '"') {
 		cursor++;
 		while (*cursor && *cursor != '"') {
+			if (*cursor == '\\' && (cursor[1] == '\n' || (cursor[1] == '\r' && cursor[2] == '\n'))) {
+				cursor += cursor[1] == '\n' ? 2 : 3; /* goes on in the next line */
+				line++;
+				continue;
+			}
 			if (token_length >= TOKEN_MAX - 1)
 				compile_error("string too long");
 			token_text[token_length++] = read_char();
@@ -1413,22 +1566,29 @@ int string_bucket[HASH_MAX]; /* the last literal with each hash, plus 1 */
    the first copy as long as that is still in memory. */
 int add_string_literal(int *length)
 {
-	int start = string_size;
+	int wide = token_wide;
+	int start, i, old;
 	int hash = 0;
-	int i, old;
 
+	if (wide && string_size & 1)
+		add_string_byte(0);
+	start = string_size;
 	while (token_kind == KSTR) {
 		for (i = 0; i < token_length; i++) {
+			if (wide)
+				add_string_byte(0);
 			add_string_byte(token_text[i]);
 			hash += hash * 2 + token_text[i];
 		}
 		next_token();
 	}
 	add_string_byte(0);
-	*length = string_size - start;
+	if (wide)
+		add_string_byte(0);
+	*length = (string_size - start) >> wide;
 	hash = (hash ^ hash >> 7) & (HASH_MAX - 1);
 	old = string_bucket[hash] - 1;
-	if (old >= string_spool.flushed && start >= string_spool.flushed) {
+	if (old >= string_spool.flushed && start >= string_spool.flushed && !wide) {
 		for (i = 0; i < *length && strings[old + i - string_spool.flushed] ==
 		                               strings[start + i - string_spool.flushed];
 		     i++)

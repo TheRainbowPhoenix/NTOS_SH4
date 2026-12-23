@@ -92,7 +92,7 @@ struct Sym *splice_members(struct Type *type, struct Sym *last,
 	if (!inner->members)
 		return last;
 	if (offset) {
-		at = align_up(*offset, inner->align);
+		at = align_up(*offset, inner->align < pack_align ? inner->align : pack_align);
 		*offset = at + inner->size;
 	}
 	if (inner->align > type->align)
@@ -120,7 +120,7 @@ struct Type *parse_struct(int is_union)
 	int offset = 0;
 	int biggest = 0;
 	int bits = 0; /* where the next bit field goes, 0: at offset */
-	int width, unit;
+	int width, unit, align;
 
 	name[0] = 0;
 	if (token_kind == KID) {
@@ -161,6 +161,7 @@ struct Type *parse_struct(int is_union)
 					bits = offset * 8;
 				if (is_union)
 					bits = 0;
+				align = member_type->align < pack_align ? member_type->align : pack_align;
 				if (!width || bits / unit != (bits + width - 1) / unit)
 					bits = align_up(bits, unit);
 				if (member_name[0]) {
@@ -172,8 +173,8 @@ struct Type *parse_struct(int is_union)
 					else
 						type->members = member;
 					last = member;
-					if (member_type->align > type->align)
-						type->align = member_type->align;
+					if (align > type->align)
+						type->align = align;
 				}
 				bits += width;
 				offset = (bits + 7) / 8;
@@ -183,17 +184,18 @@ struct Type *parse_struct(int is_union)
 			}
 			bits = 0;
 			member = new_symbol(member_name, SMEMBER, member_type);
+			align = member_type->align < pack_align ? member_type->align : pack_align;
 			if (is_union) {
 				member->offset = 0;
 				if (member_type->size > biggest)
 					biggest = member_type->size;
 			} else {
-				offset = align_up(offset, member_type->align);
+				offset = align_up(offset, align);
 				member->offset = offset;
 				offset += member_type->size;
 			}
-			if (member_type->align > type->align)
-				type->align = member_type->align;
+			if (align > type->align)
+				type->align = align;
 			if (last)
 				last->next = member;
 			else
@@ -266,8 +268,10 @@ struct Type *parse_type_specifier(void)
 		else if (accept("float") || accept("double"))
 			kind = TFLOAT;
 		else if (accept("long")) {
-			if (token_is("long"))
-				compile_error("long long is not supported");
+			if (accept("long"))
+				kind = TLONG;
+		} else if (accept("__int64")) {
+			kind = TLONG;
 		} else if (!accept("int") && !accept("const") && !accept("signed"))
 			break;
 	}
@@ -275,6 +279,8 @@ struct Type *parse_type_specifier(void)
 		return type_void;
 	if (kind == TFLOAT)
 		return type_float;
+	if (kind == TLONG)
+		return uns ? type_ulong : type_long;
 	if (kind == TINT)
 		return uns ? type_uint : type_int;
 	if (kind == TCHAR && !uns)
@@ -512,7 +518,11 @@ void init_scalar(struct Type *type, int offset)
 		n = n->lhs;
 	if (n->op == NNUM) {
 		n = convert_value(n, type);
-		put_data_value(offset, n->value, type->size);
+		if (is_long(type)) {
+			put_data_value(offset, n->third->value, 4);
+			put_data_value(offset + 4, n->value, 4);
+		} else
+			put_data_value(offset, n->value, type->size);
 	} else if (n->op == NSTR && type->size == 4) {
 		put_data_value(offset, n->value, 4);
 		add_relocation(offset, REL_STRING, 0);
@@ -533,7 +543,10 @@ void init_scalar(struct Type *type, int offset)
 		if (offset > late_base)
 			n = new_node(NADD, n, new_number(offset - late_base));
 		n->type = pointer_to(type);
-		n = new_node(NASSIGN, new_deref(n), convert_value(source, type));
+		if (is_long(type))
+			n = new_copy(new_deref(n), long_in_memory(convert_value(source, type)), type);
+		else
+			n = new_node(NASSIGN, new_deref(n), convert_value(source, type));
 		n->type = type;
 		append_statement(&late_head, &late_tail, new_node(SEXPR, n, 0));
 		return;
@@ -578,6 +591,15 @@ int init_value(struct Type *type, int offset)
 	int count = 0;
 	struct Sym *member;
 
+	if (type->kind == TARR && type->base->size == 2 && token_kind == KSTR && token_wide) {
+		for (; token_kind == KSTR; next_token())
+			for (i = 0; i < token_length; i++)
+				if (!type->size || n * 2 < type->size)
+					put_data_value(offset + 2 * n++, token_text[i] & 255, 2);
+		if (!type->size || n * 2 < type->size)
+			put_data_value(offset + 2 * n, 0, 2);
+		return n + 1;
+	}
 	if (type->kind == TARR && type->base->size == 1 && token_kind == KSTR) {
 		while (token_kind == KSTR) {
 			for (i = 0; i < token_length; i++) {
@@ -592,7 +614,7 @@ int init_value(struct Type *type, int offset)
 		return n + 1;
 	}
 	if (accept("{")) {
-		if (type->kind == TARR && type->base->size == 1 && token_kind == KSTR) {
+		if (type->kind == TARR && token_kind == KSTR && type->base->size == 1 + token_wide) {
 			count = init_value(type, offset); /* { "text" } */
 			accept(",");
 			expect("}");
@@ -631,7 +653,7 @@ int init_value(struct Type *type, int offset)
 		}
 		return count;
 	}
-	if (is_aggregate(type)) { /* inner braces left out */
+	if (is_aggregate(type) && !is_long(type)) { /* inner braces left out */
 		member = type->members;
 		if (type->kind == TARR && type->base->size)
 			count = type->size / type->base->size;
@@ -783,13 +805,16 @@ void parse_local_declaration(struct Node **head, struct Node **tail)
 			s->next_local = current_function->locals;
 			current_function->locals = s;
 			if (accept("=")) {
-				if (is_aggregate(type) && (token_is("{") || token_kind == KSTR)) {
+				if (is_long(type)) {
+					init = long_in_memory(convert_value(parse_assignment(), type));
+					init = new_copy(new_variable(s), init, type);
+				} else if (is_aggregate(type) && (token_is("{") || token_kind == KSTR)) {
 					init = copy_initializer(s, type);
 				} else if (type->kind == TSTRUCT)
 					init = new_copy(new_variable(s), parse_assignment(), type);
 				else {
 					init = parse_assignment();
-					if (is_float(type) != is_float(init->type))
+					if (differs(type, init->type))
 						init = convert_value(init, type);
 					init = new_node(NASSIGN, new_variable(s), init);
 					init->type = type;
@@ -934,10 +959,12 @@ struct Node *parse_statement(void)
 		n = new_node(SRET, 0, 0);
 		if (!token_is(";")) {
 			n->lhs = parse_expression();
-			if (current_function && current_function->type->kind == TSTRUCT) {
+			if (current_function && is_long(current_function->type))
+				n->lhs = long_in_memory(convert_value(n->lhs, current_function->type));
+			if (current_function && is_by_address(current_function->type)) {
 				struct Sym *r = find_in_list(locals, "__ret");
 				struct Node *dst, *ptr;
-				if (!r || n->lhs->type->kind != TSTRUCT)
+				if (!r || !is_by_address(n->lhs->type))
 					compile_error("return: struct expected");
 				ptr = new_variable(r);
 				dst = new_deref(ptr);
@@ -947,7 +974,7 @@ struct Node *parse_statement(void)
 					         new_variable(r));
 				n->lhs->type = r->type;
 			} else if (current_function &&
-			           is_float(current_function->type) != is_float(n->lhs->type))
+			           differs(current_function->type, n->lhs->type))
 				n->lhs = convert_value(n->lhs, current_function->type);
 		}
 		expect(";");
@@ -1066,6 +1093,9 @@ int parse_function(struct Type *result, char *name, int is_static)
 	char sig[32];
 	int sig_length, node_mark;
 	int old_style = 0;
+	struct Sym *longs = 0;
+	struct Sym *word, *next;
+	int k;
 	struct Sym *tag_mark = tags;
 
 	f = find_global(name);
@@ -1083,7 +1113,7 @@ int parse_function(struct Type *result, char *name, int is_static)
 	sig_length = 0;
 	variadic = -1;
 	goto_count = 0;
-	if (result->kind == TSTRUCT) { /* Hidden first arg for struct return */
+	if (is_by_address(result)) { /* Hidden first arg for struct return */
 		v = new_symbol("__ret", SLOCAL, pointer_to(result));
 		v->next = locals;
 		locals = v;
@@ -1115,6 +1145,27 @@ int parse_function(struct Type *result, char *name, int is_static)
 			if (type->kind == TFUNC)
 				type = pointer_to(type);
 		}
+		if (is_long(type)) { /* two words, put together in split_longs() */
+			v = new_symbol(param_name, SLOCAL, type);
+			v->next = longs;
+			longs = v;
+			for (k = 0; k < 2; k++) {
+				if (sig_length < 30)
+					sig[sig_length++] = k ? 'l' : 'h';
+				word = new_symbol("", SLOCAL, type_uint);
+				if (last)
+					last->next_local = word;
+				else
+					params = word;
+				last = word;
+				if (k)
+					v->params = word;
+				else
+					v->locals = word;
+			}
+			accept(",");
+			continue;
+		}
 		if (sig_length < 30)
 			sig[sig_length++] = is_float(type) ? 'f' : 'i';
 		if (type->kind == TARR)
@@ -1134,7 +1185,7 @@ int parse_function(struct Type *result, char *name, int is_static)
 	skip_qualifiers();
 	sig[sig_length] = 0;
 	if (old_style)
-		parse_old_parameters(result->kind == TSTRUCT, params, sig);
+		parse_old_parameters(is_by_address(result), params, sig);
 	sig_length = string_length(sig);
 	if (sig_length)
 		f->sig = intern_string(sig, sig_length);
@@ -1160,8 +1211,23 @@ int parse_function(struct Type *result, char *name, int is_static)
 		locals = v;
 		f->locals = v;
 	}
+	for (word = longs; word; word = next) {
+		next = word->next;
+		word->next = locals;
+		locals = word;
+		word->next_local = f->locals;
+		f->locals = word;
+		longs = word;
+	}
 	expect("{");
 	f->body = declared_asm ? parse_asm_body() : parse_block();
+	for (word = longs; word && word->locals; word = word->next) {
+		outer = new_comma(new_assign(long_word(new_variable(word), 0), new_variable(word->locals)),
+		                  new_assign(long_word(new_variable(word), 1), new_variable(word->params)));
+		outer = new_node(SEXPR, outer, 0);
+		outer->next = f->body->lhs;
+		f->body->lhs = outer;
+	}
 	if (variadic >= 0) {
 		/* va_start() copies __va_next, the address of the first extra argument */
 		outer = new_node(NASSIGN, new_variable(v), new_node(NVARARGS, 0, 0));
