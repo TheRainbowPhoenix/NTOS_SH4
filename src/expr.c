@@ -123,7 +123,7 @@ struct Node *float_number(int bits)
 struct Node *runtime_call(char *name, struct Node *a, struct Node *b,
                           struct Type *result)
 {
-	struct Sym *s = find_in_list(globals, name);
+	struct Sym *s = find_global(name);
 	struct Node *call, *x;
 
 	if (!s)
@@ -280,15 +280,24 @@ struct Node *new_add_sub(int op, struct Node *a, struct Node *b)
 	if (is_pointer(b->type)) {
 		n = new_binary(NSUB, a, b);
 		n->type = type_int;
-		n->value = 0;
 		if (a->type->base->size > 1) {
 			n = new_binary(NDIV, n, new_number(a->type->base->size));
-			n->value = 0;
-			n->type = type_int;
+			if (n->op == NDIV)
+				n->value = 2; /* the remainder is known to be 0 */
 		}
 		return n;
 	}
+	if ((b->op == NADD || b->op == NSUB) && b->rhs->op == NNUM &&
+	    !is_pointer(b->type) && b->type->size == 4) {
+		/* p + (i + 1) is (p + i) + 1: neighbours share p + i */
+		n = new_add_sub(op, a, b->lhs);
+		return new_add_sub(op == b->op ? NADD : NSUB, n, b->rhs);
+	}
 	n = new_node(op, a, scale_index(b, a->type->base->size));
+	if (op == NSUB && n->rhs->op == NNUM) { /* one form for all displacements */
+		n->op = NADD;
+		n->rhs = new_number(-n->rhs->value);
+	}
 	n->type = pointer_to(a->type->base);
 	return n;
 }
@@ -320,7 +329,7 @@ struct Node *new_member(struct Node *a, char *name)
 	}
 	n = new_node(NMEMBER, a, 0);
 	n->value = m->offset;
-	n->type = m->type;
+	n->type = a->type->vol ? volatile_type(m->type) : m->type;
 	return n;
 }
 
@@ -406,6 +415,8 @@ struct Node *parse_postfix(struct Node *n)
 	struct Node *m;
 
 	for (;;) {
+		if (token_kind != KPUNCT)
+			return n;
 		if (accept("[")) {
 			m = parse_expression();
 			expect("]");
@@ -501,6 +512,8 @@ struct Node *parse_unary(void)
 	char name[256];
 	int op;
 
+	if (token_kind != KPUNCT && !token_key)
+		return parse_postfix(parse_primary());
 	if (accept("-")) {
 		a = parse_unary();
 		if (is_float(a->type)) {
@@ -510,12 +523,11 @@ struct Node *parse_unary(void)
 			n->type = type_float;
 			return n;
 		}
-		if (a->op == NNUM)
-			return new_number(-a->value);
 		n = new_node(NNEG, a, 0);
-		n->type = a->type;
-		if (a->type->size < 4)
-			n->type = type_int;
+		if (a->op == NNUM)
+			n = new_number(-a->value);
+		if (is_unsigned_type(a->type))
+			n->type = type_uint;
 		return n;
 	}
 	if (accept("+"))
@@ -528,9 +540,9 @@ struct Node *parse_unary(void)
 	}
 	if (accept("~")) {
 		a = parse_unary();
-		if (a->op == NNUM)
-			return new_number(~a->value);
 		n = new_node(NBNOT, a, 0);
+		if (a->op == NNUM)
+			n = new_number(~a->value);
 		if (is_unsigned_type(a->type))
 			n->type = type_uint;
 		return n;
@@ -613,28 +625,32 @@ struct Node *parse_unary(void)
 
 int precedence(void)
 {
+	int c = token_text[0];
+	int d = token_text[1];
+
 	if (token_kind != KPUNCT)
 		return 0;
-	if (token_is("*") || token_is("/") || token_is("%"))
-		return 10;
-	if (token_is("+") || token_is("-"))
-		return 9;
-	if (token_is("<<") || token_is(">>"))
-		return 8;
-	if (token_is("<") || token_is("<=") || token_is(">") || token_is(">="))
-		return 7;
-	if (token_is("==") || token_is("!="))
-		return 6;
-	if (token_is("&"))
-		return 5;
-	if (token_is("^"))
-		return 4;
-	if (token_is("|"))
-		return 3;
-	if (token_is("&&"))
-		return 2;
-	if (token_is("||"))
-		return 1;
+	switch (c) {
+	case '*':
+	case '/':
+	case '%':
+		return d ? 0 : 10;
+	case '+':
+	case '-':
+		return d ? 0 : 9;
+	case '<':
+	case '>':
+		return d != c ? 7 : token_text[2] ? 0 : 8;
+	case '=':
+	case '!':
+		return d == '=' ? 6 : 0;
+	case '&':
+		return d == c ? 2 : d ? 0 : 5;
+	case '^':
+		return d ? 0 : 4;
+	case '|':
+		return d == c ? 1 : d ? 0 : 3;
+	}
 	return 0;
 }
 
@@ -707,41 +723,33 @@ struct Node *parse_ternary(void)
 		c->rhs = convert_value(c->rhs, type_float);
 		c->third = convert_value(c->third, type_float);
 	}
-	if (c->lhs->op == NNUM && c->rhs->op == NNUM && c->third->op == NNUM)
-		return c->lhs->value ? c->rhs : c->third;
 	c->type = c->rhs->type;
 	if (!is_pointer(c->type) && is_pointer(c->third->type))
 		c->type = c->third->type;
 	if (c->type->kind == TARR)
 		c->type = pointer_to(c->type->base);
+	else if (c->type->kind >= TCHAR && c->type->kind <= TINT &&
+	         c->third->type->kind >= TCHAR && c->third->type->kind <= TINT)
+		c->type = is_unsigned_type(c->type) || is_unsigned_type(c->third->type)
+		              ? type_uint
+		              : type_int;
+	if (c->lhs->op == NNUM && c->rhs->op == NNUM && c->third->op == NNUM) {
+		n = c->lhs->value ? c->rhs : c->third;
+		n->type = c->type;
+		return n;
+	}
 	return c;
 }
 
 int compound_operator(void)
 {
-	if (token_kind != KPUNCT || !token_text[1])
+	int d = token_text[1];
+
+	if (token_kind != KPUNCT || !d || token_text[2] == '.')
 		return 0;
-	if (token_is("+="))
-		return NADD;
-	if (token_is("-="))
-		return NSUB;
-	if (token_is("*="))
-		return NMUL;
-	if (token_is("/="))
-		return NDIV;
-	if (token_is("%="))
-		return NMOD;
-	if (token_is("&="))
-		return NAND;
-	if (token_is("|="))
-		return NOR;
-	if (token_is("^="))
-		return NXOR;
-	if (token_is("<<="))
-		return NSHL;
-	if (token_is(">>="))
-		return NSHR;
-	return 0;
+	if (token_text[2] != '=' && (d != '=' || is_one_of(token_text[0], "=!<>")))
+		return 0;
+	return binary_operator(token_text);
 }
 
 struct Node *parse_assignment(void)

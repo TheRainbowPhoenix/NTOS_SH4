@@ -3,9 +3,10 @@
 /* Declarators, initial data and statement trees */
 
 struct Node *parse_statement(void);
-int declared_static, saw_extern;
+int declared_static, saw_extern, saw_volatile;
 struct Node *current_switch;
 struct Node *parse_asm_body(void);
+int variadic; /* parameters before "...", or -1 */
 /* One label table per function */
 #define GOTO_MAX 32
 char *goto_names[GOTO_MAX];
@@ -48,21 +49,20 @@ int skip_qualifiers(void)
 	int is_static = 0;
 
 	for (;;) {
-		if (accept("static"))
+		if (token_key == KEY_STATIC)
 			is_static = 1;
-		else if (accept("__attribute__")) {
+		else if (token_key == KEY_EXTERN)
+			saw_extern = 1;
+		else if (token_key == KEY_VOLATILE)
+			saw_volatile = 1;
+		else if (token_key == KEY_ATTRIBUTE) {
+			next_token();
 			expect("(");
 			skip_parentheses();
-		} else if (accept("extern"))
-			saw_extern = 1;
-		else if (!accept("const") && !accept("volatile") && !accept("signed") &&
-		         !accept("inline") && !accept("register") && !accept("far") &&
-		         !accept("near") && !accept("huge") && !accept("cdecl") &&
-		         !accept("pascal") && !accept("_far") && !accept("_near") &&
-		         !accept("_cdecl") && !accept("_pascal") && !accept("__far") &&
-		         !accept("__near") && !accept("__cdecl") && !accept("_export") &&
-		         !accept("_huge"))
+			continue;
+		} else if (!token_key || token_key > KEY_IGNORED)
 			return is_static;
+		next_token();
 	}
 }
 
@@ -70,20 +70,8 @@ int starts_type(void)
 {
 	struct Sym *s;
 
-	if (token_kind != KID)
-		return 0;
-	if (token_is("int") || token_is("char") || token_is("void") ||
-	    token_is("short") || token_is("long") || token_is("unsigned") ||
-	    token_is("signed") || token_is("struct") || token_is("union") ||
-	    token_is("enum") || token_is("const") || token_is("static") ||
-	    token_is("extern") || token_is("volatile") || token_is("typedef") ||
-	    token_is("inline") || token_is("register") || token_is("__attribute__") ||
-	    token_is("float") || token_is("double") || token_is("far") ||
-	    token_is("near") || token_is("huge") || token_is("cdecl") ||
-	    token_is("pascal") || token_is("_far") || token_is("_near") ||
-	    token_is("_cdecl") || token_is("_pascal") || token_is("__far") ||
-	    token_is("__near") || token_is("__cdecl"))
-		return 1;
+	if (token_kind != KID || token_key)
+		return token_key && token_key <= KEY_TYPE;
 	s = find_symbol(token_text);
 	return s && s->kind == STYPEDEF;
 }
@@ -223,13 +211,18 @@ struct Type *parse_type_specifier(void)
 
 struct Type *parse_base_type(void)
 {
-	int is_static = skip_qualifiers();
-	struct Type *t = parse_type_specifier();
+	struct Type *t;
+	int is_static, vol;
 
+	saw_volatile = 0;
+	is_static = skip_qualifiers();
+	vol = saw_volatile;
+	t = parse_type_specifier();
+	saw_volatile = vol;
 	if (skip_qualifiers())
 		is_static = 1;
 	declared_static = is_static;
-	return t;
+	return saw_volatile ? volatile_type(t) : t;
 }
 
 struct Type *parse_array_suffix(struct Type *t)
@@ -252,7 +245,9 @@ struct Type *parse_declarator(struct Type *type, char *name)
 
 	while (accept("*")) {
 		type = pointer_to(type);
+		saw_volatile = 0;
 		skip_qualifiers();
+		type->vol = saw_volatile;
 	}
 	name[0] = 0;
 	if (accept("(")) {
@@ -504,6 +499,7 @@ void parse_local_declaration(struct Node **head, struct Node **tail)
 			}
 		} else {
 			s = new_symbol(name, SLOCAL, type);
+			s->address_taken = type->vol;
 			s->next = locals;
 			locals = s;
 			s->next_local = current_function->locals;
@@ -560,6 +556,35 @@ struct Node *parse_condition(void)
 	return n;
 }
 
+/* An expression, perhaps with a label */
+struct Node *parse_simple_statement(void)
+{
+	struct Node *n, *outer;
+
+	if (token_kind == KID && !macro_depth) {
+		char *p = cursor;
+		while (*p == ' ' || *p == '\t')
+			p++;
+		if (*p == ':' && p[1] != ':') {
+			n = new_node(SLABEL, 0, 0);
+			n->value = goto_slot(token_text);
+			if (goto_defined[n->value])
+				compile_error("label defined twice");
+			goto_defined[n->value] = 1;
+			next_token();
+			expect(":");
+			outer = n;
+			if (!token_is("}"))
+				n->next = parse_statement();
+			n = new_node(SBLOCK, outer, 0);
+			return n;
+		}
+	}
+	n = new_node(SEXPR, parse_expression(), 0);
+	expect(";");
+	return n;
+}
+
 struct Node *parse_statement(void)
 {
 	struct Node *n, *outer;
@@ -568,6 +593,8 @@ struct Node *parse_statement(void)
 		return parse_block();
 	if (accept(";"))
 		return new_node(SBLOCK, 0, 0);
+	if (token_kind == KID && !token_key)
+		return parse_simple_statement();
 	if (accept("if")) {
 		n = new_node(SIF, 0, 0);
 		n->lhs = parse_condition();
@@ -682,28 +709,7 @@ struct Node *parse_statement(void)
 		expect(";");
 		return n;
 	}
-	if (token_kind == KID && !macro_depth) {
-		char *p = cursor;
-		while (*p == ' ' || *p == '\t')
-			p++;
-		if (*p == ':' && p[1] != ':') {
-			n = new_node(SLABEL, 0, 0);
-			n->value = goto_slot(token_text);
-			if (goto_defined[n->value])
-				compile_error("label defined twice");
-			goto_defined[n->value] = 1;
-			next_token();
-			expect(":");
-			outer = n;
-			if (!token_is("}"))
-				n->next = parse_statement();
-			n = new_node(SBLOCK, outer, 0);
-			return n;
-		}
-	}
-	n = new_node(SEXPR, parse_expression(), 0);
-	expect(";");
-	return n;
+	return parse_simple_statement();
 }
 
 /* File scope */
@@ -728,23 +734,6 @@ struct Node *parse_asm_body(void)
 
 void gen_function(struct Sym *f);
 /* Emit each function as soon as its body closes */
-int text_add(char *dst, int n, char *src)
-{
-	while (*src)
-		dst[n++] = *src++;
-	dst[n] = 0;
-	return n;
-}
-
-int text_add_number(char *dst, int n, int value)
-{
-	if (value >= 10)
-		dst[n++] = '0' + value / 10;
-	dst[n++] = '0' + value % 10;
-	dst[n] = 0;
-	return n;
-}
-
 int parse_function(struct Type *result, char *name, int is_static)
 {
 	struct Sym *f;
@@ -752,11 +741,12 @@ int parse_function(struct Type *result, char *name, int is_static)
 	struct Sym *last = 0;
 	struct Sym *v;
 	struct Type *type;
+	struct Node *outer;
 	char param_name[256];
 	char sig[32];
 	int sig_length, node_mark;
 
-	f = find_in_list(globals, name);
+	f = find_global(name);
 	if (!f)
 		f = add_global(name, SFUNC, result);
 	f->type = result;
@@ -769,6 +759,7 @@ int parse_function(struct Type *result, char *name, int is_static)
 	local_types = 0;
 	local_pool = 0;
 	sig_length = 0;
+	variadic = -1;
 	goto_count = 0;
 	if (result->kind == TSTRUCT) { /* Hidden first arg for struct return */
 		v = new_symbol("__ret", SLOCAL, pointer_to(result));
@@ -780,6 +771,7 @@ int parse_function(struct Type *result, char *name, int is_static)
 	for (int pg = -1; !accept(")"); need_progress(&pg)) {
 		if (accept("...")) {
 			sig[sig_length++] = '.';
+			variadic = 0;
 			continue;
 		}
 		type = parse_base_type();
@@ -817,55 +809,26 @@ int parse_function(struct Type *result, char *name, int is_static)
 	current_function = f;
 	f->params = params;
 	f->locals = 0;
-	for (sig_length = 0; f->sig && f->sig[sig_length]; sig_length++)
-		if (f->sig[sig_length] == '.') {
-			/* Pad to 12 words for va_start (__va) */
-			int fixed = 0;
-			char text[640];
-			int length = 0;
-			int k;
-			for (v = params; v; v = v->next_local)
-				fixed++;
-			if (fixed > 10)
-				compile_error("too many parameters before \"...\"");
-			for (k = 0; fixed + k < 12; k++) {
-				char hidden[8];
-				hidden[0] = '_';
-				hidden[1] = '_';
-				hidden[2] = 'v';
-				hidden[3] = '0' + k / 10;
-				hidden[4] = '0' + k % 10;
-				hidden[5] = 0;
-				v = new_symbol(hidden, SLOCAL, type_int);
-				v->next = locals;
-				locals = v;
-				if (last)
-					last->next_local = v;
-				else
-					params = v;
-				last = v;
-			}
-			f->params = params;
-			k = 12 - fixed;
-			length = text_add(text, length, "int __va[");
-			length = text_add_number(text, length, k);
-			length = text_add(text, length, "]; char *__va_next; ");
-			for (fixed = 0; fixed < k; fixed++) {
-				length = text_add(text, length, "__va[");
-				length = text_add_number(text, length, fixed);
-				length = text_add(text, length, "] = __v");
-				text[length++] = '0' + fixed / 10;
-				text[length++] = '0' + fixed % 10;
-				text[length++] = ';';
-				text[length++] = ' ';
-			}
-			length = text_add(text, length, "__va_next = (char *)&__va[0];");
-			text[length] = 0;
-			open_builtin(intern_string(text, string_length(text)), "va_start");
-			break;
-		}
+	v = 0;
+	if (variadic >= 0) {
+		variadic = 0;
+		for (v = params; v; v = v->next_local)
+			variadic++;
+		v = new_symbol("__va_next", SLOCAL, pointer_to(type_char));
+		v->next = locals;
+		locals = v;
+		f->locals = v;
+	}
 	expect("{");
 	f->body = declared_asm ? parse_asm_body() : parse_block();
+	if (variadic >= 0) {
+		/* va_start() copies __va_next, the address of the first extra argument */
+		outer = new_node(NASSIGN, new_variable(v), new_node(NVARARGS, 0, 0));
+		outer->type = v->type;
+		outer = new_node(SEXPR, outer, 0);
+		outer->next = f->body->lhs;
+		f->body->lhs = outer;
+	}
 	for (sig_length = 0; sig_length < goto_count; sig_length++)
 		if (!goto_defined[sig_length]) {
 			error_detail(goto_names[sig_length]);
@@ -896,17 +859,21 @@ void parse_toplevel(void)
 	struct Type *base, *type;
 	struct Sym *s;
 	char name[256];
-	int is_typedef, is_extern, is_static;
+	int is_typedef, is_extern, is_static, vol;
 
 	if (accept(";"))
 		return;
 	saw_extern = 0;
+	saw_volatile = 0;
 	is_static = skip_qualifiers();
 	declared_asm = accept("__asm__");
 	if (declared_asm && skip_qualifiers())
 		is_static = 1;
 	is_typedef = accept("typedef");
+	vol = saw_volatile;
 	base = parse_base_type();
+	if (vol)
+		base = volatile_type(base);
 	if (declared_static)
 		is_static = 1;
 	is_extern = saw_extern;
@@ -923,7 +890,7 @@ void parse_toplevel(void)
 			accept(",");
 			continue;
 		}
-		s = find_in_list(globals, name);
+		s = find_global(name);
 		if (!s) {
 			s = add_global(name, SGLOBAL, type);
 			s->is_static = is_static;
@@ -934,12 +901,24 @@ void parse_toplevel(void)
 				s->type = type;
 		}
 		if (accept("=")) {
-			if (s->defined)
+			if (s->defined == 1)
 				compile_error("redefinition");
-			s->offset = define_data_object(&type);
+			if (s->defined)
+				init_value(type, s->offset);
+			else
+				s->offset = define_data_object(&type);
 			s->type = type;
 			s->defined = 1;
 			s->value = 0;
+		} else if (!s->value && !s->defined && type->size == 4 &&
+		           !is_aggregate(type)) {
+			/* A word nobody initialized yet. With a known place it can share
+			   the address constant of its neighbours, see gen_place(). */
+			data_size = align_up(data_size, 4);
+			s->offset = data_size;
+			set_data(data_size + 3, 0);
+			data_size += 4;
+			s->defined = 2;
 		}
 		accept(",");
 	}

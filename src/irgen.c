@@ -11,6 +11,7 @@ enum {
 	IADD,
 	ISUB,
 	IMUL,
+	IMULH,
 	IAND,
 	IOR,
 	IXOR,
@@ -23,9 +24,12 @@ enum {
 	INOT,
 	IEXT,
 	ILOAD,
+	ILOADX,
 	ISTORE,
+	ISTOREX, /* src1 + src2 is the address, imm the register to store */
 	IDIV,
 	ISET,
+	ILOADP, /* load and step the pointer */
 	IBR,
 	IJMP,
 	ILABEL,
@@ -37,7 +41,20 @@ enum {
 #define TABLE_MAX 1024
 int switch_labels[SWITCH_MAX];
 int switch_label_count;
-enum { CEQ, CNE, CGE, CLT, CGT, CLE, CHS, CLO, CHI, CLS }; /* inverse of c is c^1 */
+enum {
+	CEQ,
+	CNE,
+	CGE,
+	CLT,
+	CGT,
+	CLE,
+	CHS,
+	CLO,
+	CHI,
+	CLS,
+	CTZ,
+	CTNZ
+}; /* inverse of c is c^1 */
 struct Ins {
 	int op, dest, src1, src2, imm;
 	int aux, label, depth;
@@ -47,14 +64,7 @@ struct Ins ir[MAXIR];
 int ir_count;
 int call_args[MAXARG];
 int call_arg_count, vreg_count;
-int is_variable[MAXV];
-int reg_of[MAXV];
-int spill_weight[MAXV];
-int crosses_call[MAXV];
-int move_hint[MAXV];
-int arg_hint[MAXV];
-int use_count[MAXV];
-int spill_slot[MAXV];
+char is_variable[MAXV];
 int loop_depth, break_label, continue_label, address_offset;
 
 int new_vreg(void)
@@ -210,7 +220,7 @@ void gen_branch(struct Node *n, int when, int lab);
 /* Base (-1 for SP), displacement in aoff */
 int gen_address(struct Node *n)
 {
-	int b, off;
+	int b;
 
 	if (n->op == NCOMMA) {
 		gen_value(n->lhs);
@@ -229,9 +239,10 @@ int gen_address(struct Node *n)
 			compile_error("not an lvalue");
 		n->sym->uses = 1;
 		address_offset = 0;
-		return ir_address(n->sym->section,
-		                  n->sym->section == REL_SYMBOL ? 0 : n->sym->offset,
-		                  n->sym->section == REL_SYMBOL ? n->sym : 0);
+		if (n->sym->section == REL_SYMBOL && !n->sym->defined)
+			return ir_address(REL_SYMBOL, 0, n->sym);
+		return ir_address(n->sym->section == REL_BSS ? REL_BSS : REL_DATA,
+		                  n->sym->offset, n->sym);
 	}
 	if (n->op == NSTR) {
 		address_offset = 0;
@@ -249,12 +260,32 @@ int gen_address(struct Node *n)
 	}
 	if (n->op == NMEMBER) {
 		b = gen_address(n->lhs);
-		off = address_offset + n->value;
-		address_offset = off;
+		address_offset += n->value;
 		return b;
 	}
 	compile_error("not an lvalue");
 	return 0;
+}
+
+/* The address of a word to load or store. One constant serves 64 bytes of
+   this module's data, the displacement picks the word. */
+int gen_place(struct Node *n)
+{
+	int b = gen_address(n);
+	struct Ins *i;
+	int at;
+
+	if (b < 0 || !ir_count)
+		return b;
+	i = &ir[ir_count - 1];
+	if (i->op == IADDRG && i->dest == b && n->type->size == 4 &&
+	    (i->aux == REL_DATA || i->aux == REL_BSS) && !is_aggregate(n->type)) {
+		at = i->imm + address_offset;
+		i->imm = at & ~63;
+		i->sym = 0;
+		address_offset = at & 63;
+	}
+	return b;
 }
 
 int gen_address_value(int base, int off)
@@ -264,9 +295,26 @@ int gen_address_value(int base, int off)
 	return ir_add_const(base, off);
 }
 
-int fits_displacement(struct Type *t, int off)
+/* mov.b, mov.w and mov.l have a 4-bit displacement in units of the size */
+int fits_displacement(int size, int off)
 {
-	return t->size == 4 && off >= 0 && off < 64 && !(off & 3);
+	return off >= 0 && off < 16 * size && !(off & (size - 1));
+}
+
+/* Base register for an access. A place in the frame gets an address of its
+   own (aux 2) until the layout is known, see place_locals(). */
+int gen_base(int size, int base, int off)
+{
+	if (base < 0) {
+		base = ir_with_imm(IADDRL, -1, off);
+		ir[ir_count - 1].aux = 2;
+		address_offset = 0;
+	} else if (!fits_displacement(size, off)) {
+		base = ir_add_const(base, off);
+		address_offset = 0;
+	} else
+		address_offset = off;
+	return base;
 }
 
 int gen_load(struct Type *t, int base, int off)
@@ -276,15 +324,12 @@ int gen_load(struct Type *t, int base, int off)
 
 	if (is_aggregate(t))
 		return gen_address_value(base, off);
-	if (!fits_displacement(t, off)) {
-		base = gen_address_value(base, off);
-		off = 0;
-	}
+	base = gen_base(t->size, base, off);
 	d = new_vreg();
 	i = ir_add(ILOAD, d, base, -1);
-	i->imm = off;
+	i->imm = address_offset;
 	i->aux = t->size;
-	i->label = t->uns;
+	i->label = (t->uns != 0) + 2 * t->vol;
 	return d;
 }
 
@@ -292,13 +337,11 @@ void gen_store(struct Type *t, int base, int off, int v)
 {
 	struct Ins *i;
 
-	if (!fits_displacement(t, off)) {
-		base = gen_address_value(base, off);
-		off = 0;
-	}
+	base = gen_base(t->size, base, off);
 	i = ir_add(ISTORE, -1, base, v);
-	i->imm = off;
+	i->imm = address_offset;
 	i->aux = t->size;
+	i->label = 2 * t->vol;
 }
 
 int exact_log2(int v)
@@ -311,6 +354,137 @@ int exact_log2(int v)
 	return 0;
 }
 
+/* instructions for a shift by a constant, 3 when it needs a count in r1 */
+int shift_cost(int n, int kind)
+{
+	if (!n)
+		return 0;
+	if (kind == 2)
+		return n < 2 ? n : n == 2 || n == 16 || n == 31 ? 2 : 3;
+	if (n == 1 || n == 2 || n == 8 || n == 16)
+		return 1;
+	if (n == 3 || n == 4 || n == 9 || n == 10 || n == 17 || n == 18 || n == 24 ||
+	    (n == 31 && kind))
+		return 2;
+	return 3;
+}
+
+/* a * c: shift, add or subtract, shift when that beats mul.l */
+int ir_multiply(int a, int c)
+{
+	int limit = c >= -128 && c <= 127 ? 1 : 2; /* a wide factor costs a literal */
+	int low = 0;
+	int k, t;
+
+	if (!c)
+		return ir_const(0);
+	while (!(c & 1)) {
+		c = (c >> 1) & 0x7FFFFFFF;
+		low++;
+	}
+	if (c != 1) {
+		k = exact_log2(c - 1);
+		t = exact_log2(c + 1);
+		if (k && shift_cost(k, 0) + shift_cost(low, 0) <= limit)
+			a = ir_binary(IADD, ir_shift(a, k, 0), a);
+		else if (t && shift_cost(t, 0) + shift_cost(low, 0) <= limit)
+			a = ir_binary(ISUB, ir_shift(a, t, 0), a);
+		else {
+			a = ir_binary(IMUL, a, ir_const(c << low));
+			low = 0;
+		}
+	}
+	return ir_shift(a, low, 0);
+}
+
+int ir_multiply_high(int a, int c, int u)
+{
+	int d = ir_binary(IMULH, a, ir_const(c));
+
+	ir[ir_count - 1].aux = u;
+	return d;
+}
+
+/* a / c for c > 2, not a power of two: multiply by a scaled reciprocal
+   (Granlund and Montgomery). u: unsigned */
+int ir_divide(int a, int c, int u)
+{
+	unsigned d = c;
+	unsigned q, r, q1, r1, limit, delta;
+	int p = 31;
+	int extra = 0;
+	int t;
+
+	if (u) {
+		limit = 0xFFFFFFFF - (0 - d) % d;
+		q = 0x7FFFFFFF / d;
+		r = 0x7FFFFFFF % d;
+		q1 = 0x80000000 / limit;
+		r1 = 0x80000000 % limit;
+	} else {
+		limit = 0x7FFFFFFF - 0x80000000 % d;
+		q = 0x80000000 / d;
+		r = 0x80000000 % d;
+		q1 = 0x80000000 / limit;
+		r1 = 0x80000000 % limit;
+	}
+	do {
+		p++;
+		q1 *= 2;
+		if (r1 >= limit - r1) {
+			q1++;
+			r1 -= limit - r1;
+		} else
+			r1 *= 2;
+		if (u) {
+			if (r + 1 >= d - r) {
+				if (q >= 0x7FFFFFFF)
+					extra = 1;
+				q = 2 * q + 1;
+				r = 2 * r + 1 - d;
+			} else {
+				if (q >= 0x80000000)
+					extra = 1;
+				q = 2 * q;
+				r = 2 * r + 1;
+			}
+			delta = d - 1 - r;
+		} else {
+			q *= 2;
+			r *= 2;
+			if (r >= d) {
+				q++;
+				r -= d;
+			}
+			delta = d - r;
+		}
+	} while (p < (u ? 64 : 63) && (q1 < delta || (q1 == delta && !r1)));
+	q++;
+	t = ir_multiply_high(a, q, u);
+	if (u) {
+		if (!extra)
+			return ir_shift(t, p - 32, 1);
+		/* the multiplier has 33 bits */
+		a = ir_shift(ir_binary(ISUB, a, t), 1, 1);
+		return ir_shift(ir_binary(IADD, a, t), p - 33, 1);
+	}
+	if (q >> 31)
+		t = ir_binary(IADD, t, a);
+	t = ir_shift(t, p - 32, 2);
+	return ir_binary(ISUB, t, ir_shift(a, 31, 2));
+}
+
+/* the inverse of odd c modulo 2^32 */
+int inverse_of(int c)
+{
+	int x = c;
+	int i;
+
+	for (i = 0; i < 4; i++)
+		x *= 2 - c * x;
+	return x;
+}
+
 /* a (op) b where b is an expression; u = unsigned operation */
 int gen_binary(int op, int a, struct Node *b, int u)
 {
@@ -320,6 +494,12 @@ int gen_binary(int op, int a, struct Node *b, int u)
 	if (b->op == NNUM) {
 		c = b->value;
 		k = exact_log2(c);
+		if (op == NDIV && u == 2) {
+			for (k = 0; !(c & 1); k++)
+				c >>= 1;
+			a = ir_shift(a, k, 2);
+			return c == 1 ? a : ir_binary(IMUL, a, ir_const(inverse_of(c)));
+		}
 		if (op == NADD)
 			return ir_add_const(a, c);
 		if (op == NSUB)
@@ -328,8 +508,8 @@ int gen_binary(int op, int a, struct Node *b, int u)
 			return ir_shift(a, c & 31, 0);
 		if (op == NSHR)
 			return ir_shift(a, c & 31, u ? 1 : 2);
-		if (op == NMUL && k)
-			return ir_shift(a, k, 0);
+		if (op == NMUL)
+			return ir_multiply(a, c);
 		if (op == NAND && (c == 255 || c == 65535)) { /* a mask is a zero extension */
 			d = new_vreg();
 			i = ir_add(IEXT, d, a, -1);
@@ -344,6 +524,18 @@ int gen_binary(int op, int a, struct Node *b, int u)
 		if (op == NDIV && k) {
 			t = ir_shift(ir_shift(a, 31, 2), 32 - k, 1);
 			return ir_shift(ir_binary(IADD, a, t), k, 2);
+		}
+		if (op == NMOD && k) {
+			t = ir_shift(ir_shift(a, 31, 2), 32 - k, 1);
+			d = ir_binary(IADD, a, t);
+			d = ir_binary(IAND, d, ir_const(c - 1));
+			return ir_binary(ISUB, d, t);
+		}
+		if ((op == NDIV || op == NMOD) && c > 2) {
+			d = ir_divide(a, c, u);
+			if (op == NDIV)
+				return d;
+			return ir_binary(ISUB, a, ir_multiply(d, c));
 		}
 	}
 	t = gen_value(b);
@@ -393,6 +585,42 @@ int mirror_condition(int c)
 	return c;
 }
 
+/* Prefer the comparisons with 0 and the smaller constants. Nonzero when
+   the constant can stay in the instruction. */
+int simplify_compare(int *cc, int *imm)
+{
+	int c = *cc;
+	int v = *imm;
+
+	if ((c == CGE || c == CLT) && v > 0 && constant_cost(v) >= constant_cost(v - 1)) {
+		c = c == CGE ? CGT : CLE; /* >= v is > v - 1 */
+		v--;
+	} else if ((c == CGT || c == CLE) && v > 0 && v < 0x7FFFFFFF &&
+	           constant_cost(v) > constant_cost(v + 1)) {
+		c = c == CGT ? CGE : CLT;
+		v++;
+	} else if ((c == CGT || c == CLE) && v == -1) {
+		c = c == CGT ? CGE : CLT;
+		v = 0;
+	} else if ((c == CHS || c == CLO) && v == 1) {
+		c = c == CHS ? CNE : CEQ;
+		v = 0;
+	} else if ((c == CHI || c == CLS) && !v)
+		c = c == CHI ? CNE : CEQ;
+	*cc = c;
+	*imm = v;
+	return (!v && c < CHS) || (c <= CNE && v >= -128 && v <= 127);
+}
+
+/* x % 8 == 0 whenever x & 7 is, whatever the sign */
+void mask_remainder(struct Node *n)
+{
+	if (n->op == NMOD && n->rhs->op == NNUM && exact_log2(n->rhs->value)) {
+		n->op = NAND;
+		n->rhs = new_number(n->rhs->value - 1);
+	}
+}
+
 /* evaluate the operands of comparison n; returns the condition code */
 int gen_compare_operands(struct Node *n, int *a, int *b, int *imm)
 {
@@ -405,12 +633,16 @@ int gen_compare_operands(struct Node *n, int *a, int *b, int *imm)
 		r = n->lhs;
 		cc = mirror_condition(cc);
 	}
+	if (cc <= CNE && r->op == NNUM && !r->value)
+		mask_remainder(l);
 	*a = gen_value(l);
 	*b = -1;
 	*imm = 0;
-	if (r->op == NNUM)
+	if (r->op == NNUM) {
 		*imm = r->value;
-	else
+		if (!simplify_compare(&cc, imm))
+			*b = ir_const(*imm);
+	} else
 		*b = gen_value(r);
 	return cc;
 }
@@ -418,29 +650,43 @@ int gen_compare_operands(struct Node *n, int *a, int *b, int *imm)
 /* copy size bytes in units of the type's alignment */
 void gen_block_copy(int dst, int src, int size, int unit)
 {
-	int to, from, end, t, top;
-	struct Ins *x, *y;
+	int to, from, left, t, top, off;
+	struct Ins *x;
 
 	if (unit > 4)
 		unit = 4;
+	if (size <= 4 * unit) {
+		for (off = 0; off < size; off += unit) {
+			t = new_vreg();
+			x = ir_add(ILOAD, t, src, -1);
+			x->aux = unit;
+			x->imm = off;
+			x->label = 0;
+			x = ir_add(ISTORE, -1, dst, t);
+			x->aux = unit;
+			x->imm = off;
+			x->label = 0;
+		}
+		return;
+	}
 	to = ir_unary(IMOV, dst);
 	from = ir_unary(IMOV, src);
-	end = ir_add_const(to, 0);
-	if (end == to)
-		end = ir_unary(IMOV, to);
-	end = ir_binary(IADD, end, ir_const(size));
+	left = ir_const(size / unit);
+	is_variable[to] = is_variable[from] = is_variable[left] = 1;
 	top = new_label();
 	ir_label(top);
 	t = new_vreg();
-	x = ir_add(ILOAD, t, from, -1);
+	x = ir_add(ILOADP, t, from, -1);
 	x->aux = unit;
-	y = ir_add(ISTORE, -1, to, t);
-	y->aux = unit;
-	x = ir_add(IADDI, from, from, -1);
-	x->imm = unit;
+	x->label = 0;
+	x = ir_add(ISTORE, -1, to, t);
+	x->aux = unit;
+	x->label = 0;
 	x = ir_add(IADDI, to, to, -1);
 	x->imm = unit;
-	ir_branch(CLO, to, end, 0, top);
+	x = ir_add(IADDI, left, left, -1);
+	x->imm = -1; /* last, to become DT */
+	ir_branch(CNE, left, -1, 0, top);
 }
 
 int gen_call(struct Node *n)
@@ -486,6 +732,10 @@ int gen_value(struct Node *n)
 	case NFUNCADDR:
 		n->sym->uses = 1;
 		return ir_address(REL_SYMBOL, 0, n->sym);
+	case NVARARGS:
+		d = ir_with_imm(IADDRL, -1, 0);
+		ir[ir_count - 1].aux = 1; /* counted from the incoming arguments */
+		return d;
 	case NCOPY:
 		a = gen_address(n->lhs);
 		a = gen_address_value(a, address_offset);
@@ -496,11 +746,9 @@ int gen_value(struct Node *n)
 	case NVAR:
 		if (is_register_var(n))
 			return n->sym->vreg - 1;
-		a = gen_address(n);
-		return gen_load(n->type, a, address_offset);
 	case NDEREF:
 	case NMEMBER:
-		a = gen_address(n);
+		a = gen_place(n);
 		return gen_load(n->type, a, address_offset);
 	case NADDR:
 		a = gen_address(n->lhs);
@@ -536,7 +784,7 @@ int gen_value(struct Node *n)
 			assign_to(d, ir_extend(n->type, gen_value(n->rhs)));
 			return d;
 		}
-		a = gen_address(n->lhs);
+		a = gen_place(n->lhs);
 		off = address_offset;
 		b = gen_value(n->rhs);
 		gen_store(n->type, a, off, b);
@@ -551,7 +799,7 @@ int gen_value(struct Node *n)
 			assign_to(d, ir_extend(ty, b));
 			return d;
 		}
-		a = gen_address(n->lhs);
+		a = gen_place(n->lhs);
 		off = address_offset;
 		old = gen_load(ty, a, off);
 		b = gen_binary(n->value, old, n->rhs,
@@ -567,7 +815,7 @@ int gen_value(struct Node *n)
 			assign_to(d, ir_extend(ty, ir_add_const(d, n->value)));
 			return old;
 		}
-		a = gen_address(n->lhs);
+		a = gen_place(n->lhs);
 		off = address_offset;
 		old = gen_load(ty, a, off);
 		gen_store(ty, a, off, ir_add_const(old, n->value));
@@ -582,12 +830,12 @@ int gen_value(struct Node *n)
 		gen_branch(n->lhs, 0, l1);
 		a = gen_value(n->rhs);
 		if (a >= 0)
-			ir_add(IMOV, d, a, -1);
+			assign_to(d, a);
 		ir_jump(l2);
 		ir_label(l1);
 		a = gen_value(n->third);
 		if (a >= 0)
-			ir_add(IMOV, d, a, -1);
+			assign_to(d, a);
 		ir_label(l2);
 		return d;
 	case NLAND:
@@ -608,8 +856,48 @@ int gen_value(struct Node *n)
 	default:
 		a = gen_value(n->lhs);
 		return gen_binary(n->op, a, n->rhs,
-		                  n->value || (n->type->kind == TPTR && n->op == NSHR));
+		                  n->value ? n->value
+		                           : (n->type->kind == TPTR && n->op == NSHR));
 	}
+	return 0;
+}
+
+/* The bound that n puts on a variable from below (up 0) or from above:
+   v >= bound or v <= bound */
+int is_bound(struct Node *n, int up, struct Node **v, int *bound)
+{
+	struct Node *l = n->lhs;
+	struct Node *r = n->rhs;
+	int strict = n->op == NLT;
+
+	if ((n->op != NLT && n->op != NLE) || n->value)
+		return 0;
+	if (up) {
+		*v = l;
+		*bound = r->value - strict;
+	} else {
+		*v = r;
+		*bound = l->value + strict;
+		r = l;
+	}
+	return is_register_var(*v) && r->op == NNUM && r->value > -1000000 &&
+	       r->value < 1000000;
+}
+
+/* lo <= v && v <= hi is one unsigned comparison, v - lo <= hi - lo */
+int gen_range_branch(struct Node *n, int when, int lab)
+{
+	struct Node *v, *w;
+	int lo, hi, a, i;
+
+	for (i = 0; i < 2; i++)
+		if (is_bound(i ? n->rhs : n->lhs, 0, &v, &lo) &&
+		    is_bound(i ? n->lhs : n->rhs, 1, &w, &hi) && v->sym == w->sym &&
+		    hi - lo > 0) {
+			a = ir_add_const(gen_value(v), -lo);
+			ir_branch(when ? CLS : CHI, a, ir_const(hi - lo), 0, lab);
+			return 1;
+		}
 	return 0;
 }
 
@@ -628,6 +916,8 @@ void gen_branch(struct Node *n, int when, int lab)
 		gen_branch(n->lhs, !when, lab);
 		return;
 	}
+	if (n->op == NLAND && gen_range_branch(n, when, lab))
+		return;
 	if (n->op == NLAND || n->op == NLOR) {
 		if ((n->op == NLOR) == when) {
 			gen_branch(n->lhs, when, lab);
@@ -645,6 +935,7 @@ void gen_branch(struct Node *n, int when, int lab)
 			ir_jump(lab);
 		return;
 	}
+	mask_remainder(n);
 	a = gen_value(n);
 	ir_branch(when ? CNE : CEQ, a, -1, 0, lab);
 }
@@ -691,8 +982,30 @@ void gen_switch(struct Node *n, int v)
 		return;
 	}
 	for (s = n->third; s; s = s->third)
-		ir_branch(CEQ, v, -1, s->value, s->body->value);
+		if (s->value >= -128 && s->value <= 127)
+			ir_branch(CEQ, v, -1, s->value, s->body->value);
+		else
+			ir_branch(CEQ, v, ir_const(s->value), 0, s->body->value);
 	ir_jump(fallback);
+}
+
+/* for (v = constant; v < constant; ...) needs no test before the first round */
+int starts_true(struct Node *n)
+{
+	struct Node *a = n->lhs;
+	struct Node *c = n->rhs;
+
+	if (!a || a->op != SEXPR || c->op < NEQ || c->op > NLE)
+		return 0;
+	a = a->lhs;
+	if (a->op != NASSIGN || a->lhs->op != NVAR || a->rhs->op != NNUM ||
+	    a->type->size != 4)
+		return 0;
+	if (c->lhs->op == NVAR && c->lhs->sym == a->lhs->sym && c->rhs->op == NNUM)
+		return fold_constant(c->op, a->rhs->value, c->rhs->value, c->value);
+	if (c->rhs->op == NVAR && c->rhs->sym == a->lhs->sym && c->lhs->op == NNUM)
+		return fold_constant(c->op, c->lhs->value, a->rhs->value, c->value);
+	return 0;
 }
 
 void gen_stmt(struct Node *n)
@@ -700,7 +1013,6 @@ void gen_stmt(struct Node *n)
 	int l1, l2, l3, ob, oc;
 	int v;
 	struct Node *s;
-	struct Ins *x;
 
 	if (!n)
 		return;
@@ -734,7 +1046,7 @@ void gen_stmt(struct Node *n)
 		continue_label = new_label();
 		l3 = new_label();
 		gen_stmt(n->lhs);
-		if (n->op == SFOR && n->rhs)
+		if (n->op == SFOR && n->rhs && !starts_true(n))
 			ir_jump(l3);
 		loop_depth++;
 		ir_label(l1);

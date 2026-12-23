@@ -17,14 +17,17 @@ citron: all
 
 .PHONY: all citron
 
-# Neptune simulator and TRAPA 34 runtime
-NEPTUNE ?= ../neptune
+# SH4 simulator and its TRAPA 34 runtime
 SIM = build/sh4sim
 SIMLINK = ./shlink -f bin -e _sim_start
+$(SIM): test/sh4sim.c rt/host.h
+	mkdir -p build
+	$(CC) -O2 -w $< -o $@
+
+# The compiler built by itself must make the same objects as the PC build
 .PHONY: bootstrap
-bootstrap: citron
-	$(CC) -O2 $(NEPTUNE)/sh4cc/sh4sim.c -o $(SIM)
-	./sh4cc $(NEPTUNE)/sh4cc/rt/simrt.c -o build/simrt.o
+bootstrap: citron $(SIM)
+	./sh4cc test/simrt.c -o build/simrt.o
 	./sh4cc sh4cc.c -o build/stage1.o
 	$(SIMLINK) -o build/stage1.bin build/simrt.o build/stage1.o
 	set -e; for src in sh4cc.c shlink.c asm/asmsh_lite.c; do \
@@ -35,11 +38,27 @@ bootstrap: citron
 		$(SIMLINK) -o $$tool.bin build/simrt.o $$tool.sh.o; \
 		echo "PASS $$src"; \
 	done
+	$(SIM) build/sh4cc.bin sh4cc.c -o build/stage3.o
+	cmp build/stage1.o build/stage3.o
 	$(SIM) build/sh4cc.bin examples/citron/citron.c -o build/kernel.sh.o
 	$(SIM) build/asmsh_lite.bin examples/citron/boot.src -object build/boot.sh.o
 	$(SIM) build/shlink.bin -f elf -base 0x8cfd0000 -e _start -o build/citron.sh.elf build/boot.sh.o build/kernel.sh.o
 	cmp build/citron.elf build/citron.sh.elf
 	python3 test/listing.py
+
+# Compiled programs must print what the PC compiler's builds print
+RANDOM_COUNT = 200
+.PHONY: check
+check: all $(SIM)
+	./sh4cc test/simrt.c -o build/simrt.o
+	./sh4cc rt/softfp.c -o build/softfp.o
+	$(CC) -O0 -w -fwrapv -fsigned-char test/regress.c -o build/regress
+	./build/regress > build/regress.ref
+	./sh4cc test/regress.c -o build/regress.o
+	$(SIMLINK) -o build/regress.bin build/simrt.o build/regress.o
+	$(SIM) build/regress.bin | cmp - build/regress.ref
+	@echo PASS regress
+	python3 test/random_c.py 1 $(RANDOM_COUNT) $(CC)
 
 .PHONY: samples
 samples: all

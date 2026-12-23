@@ -17,6 +17,7 @@ are static Android arm64 binaries built with the NDK for API 24 and up.
 * [Sample programs](doc/SAMPLES.TXT) - serial output, C modules, inline
   assembly, a separate assembler routine and the cITRON kernel
 * [Inside sh4cc](doc/INTERNAL.TXT) - design notes and a walk through a call
+* [Size and speed](doc/BENCH.TXT) - compared with the previous version and GCC
 
 From source, run `make samples` and `python3 examples/test.py qemu-system-sh4eb`
 for the four introductory programs. The manuals also give the individual
@@ -55,9 +56,10 @@ serial transcript and at least nine TMU0 interrupts.
 
 ## Self build
 
-With a checkout of the neptune branch alongside this tree, run
-`make bootstrap NEPTUNE=../neptune` on Linux. Only sh4sim and its
-runtime come from Neptune. The simulated SH4 compiler rebuilds all
-three tools. Compare each object byte for byte with the host build,
-then run the SH4 tools to make a second copy of citron.elf and compare
-the two images.
+Run `make bootstrap` on Linux. The simulated SH4 compiler rebuilds all
+three tools and then itself. Compare each object byte for byte with the
+host build, then run the SH4 tools to make a second copy of citron.elf
+and compare the two images.
+
+`make check` compares compiled programs with the PC compiler's builds,
+first test/regress.c and then random programs. Set RANDOM_COUNT for more.

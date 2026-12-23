@@ -35,21 +35,12 @@ jobs:
           esac
           file build/citron.elf
           sha256sum build/citron.elf
-      - name: Fetch Neptune simulator
-        if: matrix.host == 'linux-x86_64'
-        uses: actions/checkout@v4
-        with:
-          ref: 1477c90611f70b4c6e8983b5854feb90c1706472
-          path: build/neptune
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /sh4cc/sh4sim.c
-            /sh4cc/rt/host.h
-            /sh4cc/rt/simrt.c
       - name: Rebuild all three tools on simulated SH4
         if: matrix.host == 'linux-x86_64'
-        run: make bootstrap NEPTUNE=build/neptune
+        run: make bootstrap
+      - name: Compare compiled programs with GCC
+        if: matrix.host == 'linux-x86_64'
+        run: make check RANDOM_COUNT=1000
       - name: Boot cITRON on ExQlem
         run: |
           docker run --rm --entrypoint python3 -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src ghcr.io/therainbowphoenix/exqlem:latest examples/citron/test.py qemu-system-sh4eb

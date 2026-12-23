@@ -19,6 +19,7 @@
 #include "src/encode.c"
 #include "src/irgen.c"
 #include "src/regalloc.c"
+#include "src/optimize.c"
 #include "src/select.c"
 
 /* Object writer */

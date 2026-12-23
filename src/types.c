@@ -17,6 +17,7 @@ struct Type *new_type(int kind, int size, struct Type *base)
 	t->align = size ? size : 1;
 	t->base = base;
 	t->uns = 0;
+	t->vol = 0;
 	t->members = 0;
 	return t;
 }
@@ -31,6 +32,23 @@ struct Type *array_of(struct Type *base, int count)
 	struct Type *t = new_type(TARR, count * base->size, base);
 
 	t->align = base->align;
+	return t;
+}
+
+/* the same type with every access kept */
+struct Type *volatile_type(struct Type *type)
+{
+	struct Type *t;
+
+	if (type->vol || type->kind == TVOID || type->kind == TFUNC)
+		return type;
+	t = new_type(type->kind, type->size, type->base);
+	t->align = type->align;
+	t->uns = type->uns;
+	t->members = type->members;
+	t->vol = 1;
+	if (type->kind == TARR)
+		t->base = volatile_type(type->base);
 	return t;
 }
 
@@ -53,6 +71,7 @@ void clear_symbol(struct Sym *s, int kind, struct Type *type)
 	s->params = 0;
 	s->locals = 0;
 	s->next_local = 0;
+	s->chain = 0;
 	s->section = REL_SYMBOL;
 	s->is_static = 0;
 	s->defined = 0;
@@ -100,20 +119,31 @@ struct Sym *find_in_list(struct Sym *s, char *name)
 	return 0;
 }
 
+struct Sym *global_bucket[HASH_MAX];
+struct Sym *find_global(char *name)
+{
+	struct Sym *s = global_bucket[name_hash(name)];
+
+	while (s && !string_equal(s->name, name))
+		s = s->chain;
+	return s;
+}
+
 struct Sym *find_symbol(char *name)
 {
 	struct Sym *s = find_in_list(locals, name);
 
-	if (s)
-		return s;
-	return find_in_list(globals, name);
+	return s ? s : find_global(name);
 }
 
 /* File scope */
 struct Sym *add_global(char *name, int kind, struct Type *type)
 {
 	struct Sym *s = new_global_symbol(name, kind, type);
+	int hash = name_hash(name);
 
+	s->chain = global_bucket[hash];
+	global_bucket[hash] = s;
 	s->next = globals;
 	globals = s;
 	return s;

@@ -241,6 +241,7 @@ void compile_unit(void)
 		parse_toplevel();
 	file_name = 0;
 	line = 0;
+	flush_literal_pool();
 	/* Local divide routines on demand */
 	if (signed_div->uses) {
 		signed_div->offset = code_pos;

@@ -29,7 +29,12 @@ Inside SH4CC                                             Notes on design
     intermediate instructions per function. A file with a hundred
     small functions may compile where one long switch will fail.
     Splitting a large routine helps here. It won't cure an overflow
-    of the 64K code buffer, which belongs to the whole module.
+    of the 80K code buffer, which belongs to the whole module.
+
+    Code, tables and stack together stay below 960K. The compiler
+    compiled by itself takes about 860K. The optimizer has no tables
+    of its own. It borrows the conflict matrix, which the register
+    allocator doesn't need until the optimizer has finished.
 
     Input is read through an 8K window per open file. Older portions
     of initialized data and strings can go to temporary files. See
@@ -60,17 +65,25 @@ Inside SH4CC                                             Notes on design
                 can have its own register number at this point. These
                 numbers have no necessary connection with r0 to r15.
 
+    Improving   src/optimize.c gives equal values the same number. An
+                address or a field already in a register isn't fetched
+                again. Section 3 has more about this.
+
     Registers   src/regalloc.c works backwards to find values needed
                 later. Two values needed at the same time generally
                 cannot occupy the same register. Record these conflicts
                 in a bit matrix and assign the busiest values first.
                 Uses inside loops carry extra weight. A value that
-                doesn't fit gets a slot in the stack frame.
+                doesn't fit gets a slot in the stack frame. A constant
+                that doesn't fit is simply loaded again.
 
-                A call imposes its own rules. The first four ordinary
-                word arguments use r4 through r7. Further words go on
-                the stack. A word result comes back in r0. Putting the
-                string address straight into r4 saves a move.
+                Each value also has a list of registers it can't use
+                and some it would like. A call destroys r0 to r7. The
+                first four ordinary word arguments use r4 through r7.
+                Further words go on the stack. A word result comes back
+                in r0. Putting the string address straight into r4
+                saves a move. CMP/EQ #imm and the byte loads with a
+                displacement insist on r0. See clobbered().
 
     Output      Look at the first five words in hello.lis. The offsets
                 on the left are hexadecimal bytes from the start of
@@ -78,8 +91,8 @@ Inside SH4CC                                             Notes on design
 
         0000    4F22    sts.l pr,@-r15       save return address
         0002    D404    mov.l @(4,pc),r4     string address at 0014
-        0004    D104    mov.l @(4,pc),r1     routine address at 0018
-        0006    410B    jsr @r1
+        0004    D004    mov.l @(4,pc),r0     routine address at 0018
+        0006    400B    jsr @r0
         0008    0009    nop                  delay slot
 
     The 4 in each load is the encoded longword displacement. Take
@@ -99,7 +112,45 @@ Inside SH4CC                                             Notes on design
     Leave console.o off the link command and the second job fails.
 
 
-3   Why emit a function twice?
+3   What does it know already?
+------------------------------------------------------------------------
+
+    Take
+
+        if (p->next->op == 3)
+            return p->next->value;
+        p->next->op = 4;
+
+    There is no reason to load p->next three times. number_values() in
+    src/optimize.c walks over the instructions once. For each it looks
+    back for another that did the same to the same values. A store may
+    have changed what a load would find. may_alias() decides, and a
+    call may change anything.
+
+    After an if we arrive at a label from two sides. dominator() finds
+    the jump that both ways have passed. What was known there is still
+    known, unless something on the way changed it. At the top of a
+    loop start again with nothing. Constants and addresses can still
+    leave the loop, see hoist_constants().
+
+    volatile keeps an access out of all this. Every read and write of
+    a volatile object happens, in order. Device registers and words
+    shared with an interrupt handler need it.
+
+    The remaining passes look at a few instructions each.
+
+        step_pointer      *p++ in one instruction
+        index_access      @(r0,rn) in place of an addition
+        flatten_choice    c ? a : b with one jump or none
+        share_return      several places that return the same constant
+        share_callees     a register for a routine called often
+        find_tail_calls   a call before the end becomes a jump
+
+    Division by a constant is a multiplication, see ir_divide(). For
+    other divisors the module gets its own copy of the divide routine.
+
+
+4   Why emit a function twice?
 ------------------------------------------------------------------------
 
     A conditional branch has a short reach. A branch to a label near
@@ -116,6 +167,24 @@ Inside SH4CC                                             Notes on design
     the end of hello.lis. The last few words in a code listing aren't
     necessarily instructions.
 
+    A pool needn't come right after its function. The next function
+    may want the same addresses, so keep the pool open while the first
+    load can still reach it. If a function turns out too long for that,
+    put the pool in front of it and start the function again. Small
+    constants go first as halfwords for MOV.W.
+
+    Words of data in this module share a constant as well. gen_place()
+    rounds the address down to a multiple of 64 and leaves the rest to
+    the displacement in the instruction. Sixteen variables declared one
+    after the other need one address between them.
+
+    take_delay_slot() looks a few instructions back for one that can
+    move into the slot of a branch, call or return. registers_of()
+    tells it what each instruction reads and writes.
+
+    The entries of a switch table are offsets from BRAF. A byte is
+    enough while every case is within 510 bytes.
+
     For -list, src/encode.c marks data as it goes. Two bits per halfword
     distinguish code, short data, long data and paired DSP words.
     src/list.c reads the same patterns as the assembler. A first scan
@@ -123,7 +192,7 @@ Inside SH4CC                                             Notes on design
     By then the tree space is free for the label map.
 
 
-4   Where the assembler and linker come in
+5   Where the assembler and linker come in
 ------------------------------------------------------------------------
 
     Ordinary C goes straight to object code. There is no temporary
@@ -143,18 +212,29 @@ Inside SH4CC                                             Notes on design
     writer and PE writer can now use the same linked code.
 
 
-5   A useful check after changing the compiler
+6   Useful checks after changing the compiler
 ------------------------------------------------------------------------
 
-    On Linux point NEPTUNE at a checkout of the neptune branch.
-
-        make bootstrap NEPTUNE=../neptune
+        make bootstrap
 
     The host compiler builds an SH copy of sh4cc. Run that copy on
-    sh4sim and compile sh4cc.c, shlink.c and asm/asmsh_lite.c. Compare
-    each object with the one made by the host version. Then run all
-    three SH programs to build cITRON and compare the linked images.
+    test/sh4sim.c and compile sh4cc.c, shlink.c and asm/asmsh_lite.c.
+    Compare each object with the one made by the host version. The copy
+    then builds itself once more. Then run all three SH programs to
+    build cITRON and compare the linked images.
 
     Agreement catches differences between hosts. A mistake common to
-    both compilers can still pass. That is why the boot test also
-    checks what the program prints and counts timer interrupts.
+    both compilers can still pass. For those try
+
+        make check
+        make check RANDOM_COUNT=5000
+
+    test/regress.c has the code that once went wrong. test/random_c.py
+    invents programs. Each is compiled by sh4cc and by the PC compiler
+    and both must print the same. A program that fails is left in
+    build/random. An optimizer needs a few thousand of these before
+    you can trust a change to it. The boot test also checks what the
+    program prints and counts timer interrupts.
+
+    Two calls with side effects as arguments of a third are a trap.
+    C doesn't say which comes first, and the hosts disagree.

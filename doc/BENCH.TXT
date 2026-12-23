@@ -1,0 +1,48 @@
+========================================================================
+SH-Compiler Toolchain                              Size and speed, 12/2026
+========================================================================
+
+    Before is the compiler without src/optimize.c. GCC is 13.3 for
+    sh4-linux-gnu with -mb -m4-nofpu. Bytes of code and constants for
+    the files that all compilers accept.
+
+                                Before     Now    GCC -Os   GCC -O2
+    ----------------------------------------------------------------
+    Borland C++ examples         36096   29204      28337     37150
+    Neptune C library            37136   28960      30015     39967
+    Win32 libraries              57088   40992      41835     49479
+    Neptune programs             83372   65352      67234     79770
+    Java VM                      68184   50136      44492     58324
+    sh4cc, shlink, asmsh        102596   83992      88242    125998
+    arc4 crc32 md5 sha256 ...     5004    4192       3430      3676
+    ----------------------------------------------------------------
+    Together                    389476  302828     303585    394364
+
+    GCC keeps its divide routine in a library, which isn't counted.
+    sh4cc puts one of 156 bytes in each module that needs it.
+
+    Instructions on test/sh4sim.c, with the program and its library
+    compiled by the same compiler
+
+                                    Before          Now
+    ----------------------------------------------------------------
+    TCALC, a scripted session     13504639      8989242     - 33 %
+    PRIME1                         7665448      5498283     - 28 %
+    PRIME6                          543170       287518     - 47 %
+    BCDEMO                          271546       178978     - 34 %
+    BARCHART                        693191       197067     - 72 %
+    Java VM, Bench              4936099519   2614523042     - 47 %
+    sh4cc compiling its old self 152621794    122879889     - 19 %
+
+    The last line runs the old source compiled by either compiler. The
+    new compiler has more to do and still takes 129155693 instructions
+    for its own, longer source.
+
+    Memory for sh4cc on the target            980948       879484
+
+    What got larger. Division by a constant is now a multiplication,
+    much faster but 6 to 14 bytes longer. PRIME4 to PRIME6 divide by 2,
+    3 and 5 and grew from 360 to 384 bytes. The Java VM does 64-bit
+    arithmetic by hand where GCC has long long.
+
+    Instructions are not cycles. No figure here is from real hardware.

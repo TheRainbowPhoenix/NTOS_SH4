@@ -18,7 +18,33 @@ int next_mark = -1;
 int macro_count;
 char *include_dirs[16];
 int include_dir_count;
-char *punctuators[24];
+short macro_next[MACRO_MAX]; /* macros with the same hash, plus 1 */
+short macro_bucket[HASH_MAX];
+int token_key;     /* which keyword an identifier is, or 0 */
+char *refill_at;   /* no need to look at the file before the cursor gets here */
+char is_word[256]; /* letters, digits, _ */
+
+/* Keywords in the order that skip_qualifiers() and starts_type() want */
+enum {
+	KEY_NONE,
+	KEY_IGNORED = 18,
+	KEY_STATIC,
+	KEY_EXTERN,
+	KEY_VOLATILE,
+	KEY_ATTRIBUTE,
+	KEY_TYPE = 34
+};
+char *keywords[] = {
+    "const",   "signed",  "inline",   "register",      "far",     "near",
+    "huge",    "cdecl",   "pascal",   "_far",          "_near",   "_cdecl",
+    "_pascal", "__far",   "__near",   "__cdecl",       "_export", "_huge",
+    "static",  "extern",  "volatile", "__attribute__", "int",     "char",
+    "void",    "short",   "long",     "unsigned",      "struct",  "union",
+    "enum",    "typedef", "float",    "double",        "if",      "else",
+    "while",   "for",     "do",       "return",        "break",   "continue",
+    "switch",  "case",    "default",  "goto",          "sizeof",  0};
+char keyword_next[64];
+char keyword_bucket[HASH_MAX];
 
 void print_text(char *s)
 {
@@ -118,6 +144,7 @@ void push_input(char *text, int is_file)
 	inputs[input_depth].is_file = is_file;
 	inputs[input_depth].expand_mark = next_mark >= 0 ? next_mark : expand_used;
 	next_mark = -1;
+	refill_at = 0;
 	input_depth++;
 	cursor = text;
 	if (!is_file)
@@ -127,6 +154,7 @@ void push_input(char *text, int is_file)
 void pop_input(void)
 {
 	input_depth--;
+	refill_at = 0;
 	cursor = inputs[input_depth].resume;
 	if (inputs[input_depth].is_file) {
 		line = inputs[input_depth].line;
@@ -150,14 +178,18 @@ void refill(void)
 	int kept, i, n, end;
 	int eof = 0;
 
-	if (macro_depth || !file_depth)
+	if (macro_depth)
+		return;
+	refill_at = (char *)-1;
+	if (!file_depth)
 		return;
 	level = file_depth - 1;
 	if (file_fd[level] < 0 || file_end[level] < 0)
 		return;
 	base = source_arena + file_base[level];
 	end = file_end[level];
-	if (base + end - cursor >= WINDOW / 2)
+	refill_at = base + end - WINDOW / 2 + 1;
+	if (cursor < refill_at)
 		return;
 	kept = base + end - cursor;
 	for (i = 0; i < kept; i++)
@@ -181,7 +213,12 @@ void refill(void)
 	}
 	base[kept] = 0;
 	file_end[level] = (kept < WINDOW - 1 || eof) ? -1 : kept;
+	refill_at = 0;
 }
+
+#define REFILL()                                                                     \
+	if (cursor >= refill_at)                                                         \
+	refill()
 
 /* starts reading a file; returns 0 if it cannot be opened */
 int open_source(char *path)
@@ -203,7 +240,7 @@ int open_source(char *path)
 	file_depth++;
 	file_name = path;
 	line = 1;
-	refill();
+	REFILL();
 	return 1;
 }
 
@@ -220,27 +257,49 @@ void open_builtin(char *text, char *name)
 
 int is_identifier_char(int c)
 {
-	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' ||
-	       (c >= '0' && c <= '9');
+	return is_word[c & 255];
 }
 
-int find_macro(char *name)
+int name_hash(char *s)
+{
+	int h = 0;
+
+	while (*s)
+		h += h * 2 + *s++;
+	return (h ^ h >> 7) & (HASH_MAX - 1);
+}
+
+int find_macro(char *name, int hash)
 {
 	int i;
 
-	for (i = macro_count - 1; i >= 0; i--)
-		if (macro_name[i][0] == name[0] && string_equal(macro_name[i], name))
-			return i;
+	for (i = macro_bucket[hash]; i; i = macro_next[i - 1])
+		if (string_equal(macro_name[i - 1], name))
+			return i - 1;
 	return -1;
+}
+
+int find_keyword(char *name, int hash)
+{
+	int i;
+
+	for (i = keyword_bucket[hash]; i; i = keyword_next[i])
+		if (string_equal(keywords[i - 1], name))
+			return i;
+	return 0;
 }
 
 void define_macro(char *name, char *body)
 {
+	int hash = name_hash(name);
+
 	if (macro_count >= MACRO_MAX)
 		compile_error("too many macros");
 	macro_name[macro_count] = name;
 	macro_params[macro_count] = 0;
 	macro_body[macro_count++] = body;
+	macro_next[macro_count - 1] = macro_bucket[hash];
+	macro_bucket[hash] = macro_count;
 }
 
 void read_word(char *out)
@@ -257,7 +316,7 @@ void read_word(char *out)
 void skip_line(void)
 {
 	for (;;) {
-		refill();
+		REFILL();
 		if (!*cursor || *cursor == '\n')
 			return;
 		cursor++;
@@ -340,14 +399,14 @@ int pp_primary(void)
 		pp_space();
 		if (paren && *cursor == ')')
 			cursor++;
-		return find_macro(word) >= 0;
+		return find_macro(word, name_hash(word)) >= 0;
 	}
 	if (!word[0]) {
 		if (*cursor && *cursor != '\n')
 			cursor++;
 		return 0;
 	}
-	m = find_macro(word);
+	m = find_macro(word, name_hash(word));
 	if (m >= 0 && !macro_params[m]) {
 		saved = cursor;
 		cursor = macro_body[m];
@@ -477,7 +536,7 @@ void skip_conditional(int stop_at_else)
 	char word[256];
 
 	for (;;) {
-		refill();
+		REFILL();
 		if (!*cursor)
 			return;
 		if (*cursor == '\n') {
@@ -563,7 +622,7 @@ int expand_function_macro(int m)
 	int out, i, j, k, c;
 
 	for (;;) {
-		refill();
+		REFILL();
 		if (*cursor == '\n' && !macro_depth)
 			line++;
 		if (*cursor == ' ' || *cursor == '\t' || *cursor == '\r' || *cursor == '\n')
@@ -580,7 +639,7 @@ int expand_function_macro(int m)
 	mac_args = 0;
 	mac_start[0] = expand_used;
 	for (;;) {
-		refill();
+		REFILL();
 		c = *cursor;
 		if (!c)
 			compile_error("unterminated macro arguments");
@@ -838,7 +897,7 @@ void handle_directive(void)
 		while (*cursor == ' ' || *cursor == '\t')
 			cursor++;
 		for (;;) {
-			refill();
+			REFILL();
 			if (!*cursor || *cursor == '\n')
 				break;
 			if (*cursor == '\\' &&
@@ -876,7 +935,7 @@ void handle_directive(void)
 	} else if (string_equal(word, "ifdef") || string_equal(word, "ifndef")) {
 		negate = word[2] == 'n';
 		read_word(word);
-		if ((find_macro(word) >= 0) == negate)
+		if ((find_macro(word, name_hash(word)) >= 0) == negate)
 			skip_conditional(1);
 	} else if (string_equal(word, "if")) {
 		if (!eval_condition())
@@ -888,8 +947,7 @@ void handle_directive(void)
 	else if (string_equal(word, "undef")) {
 		int m;
 		read_word(word);
-		m = find_macro(word);
-		if (m >= 0)
+		while ((m = find_macro(word, name_hash(word))) >= 0)
 			macro_name[m] = "";
 	} else if (!string_equal(word, "endif") && !string_equal(word, "pragma") &&
 	           !string_equal(word, "line") && word[0])
@@ -1008,16 +1066,23 @@ void read_float_literal(void)
 	token_text[0] = 0;
 }
 
+int is_one_of(int c, char *set)
+{
+	while (*set && *set != c)
+		set++;
+	return *set;
+}
+
 void next_token(void)
 {
 	int c;
 
 	token_serial++;
-	int i, length, macro;
+	int i, length, macro, hash;
 	char *p;
 
 	for (;;) {
-		refill();
+		REFILL();
 		c = *cursor;
 		if (!c) {
 			if (input_depth > 1) {
@@ -1045,7 +1110,7 @@ void next_token(void)
 		if (c == '/' && cursor[1] == '*') {
 			cursor += 2;
 			for (;;) {
-				refill();
+				REFILL();
 				if (!*cursor || (*cursor == '*' && cursor[1] == '/'))
 					break;
 				if (*cursor == '\n')
@@ -1065,6 +1130,7 @@ void next_token(void)
 	}
 	token_length = 0;
 	token_float = 0;
+	token_key = 0;
 	if ((c >= '0' && c <= '9') ||
 	    (c == '.' && cursor[1] >= '0' && cursor[1] <= '9')) {
 		p = cursor;
@@ -1105,8 +1171,13 @@ void next_token(void)
 		return;
 	}
 	if (is_identifier_char(c)) {
-		while (is_identifier_char(*cursor) && token_length < 255)
-			token_text[token_length++] = *cursor++;
+		macro = 0; /* the same as name_hash() */
+		while (is_word[(c = *cursor) & 255] && token_length < 255) {
+			token_text[token_length++] = c;
+			macro += macro * 2 + c;
+			cursor++;
+		}
+		hash = (macro ^ macro >> 7) & (HASH_MAX - 1);
 		token_text[token_length] = 0;
 		if (token_text[0] == '_' && token_text[1] == '_' &&
 		    string_equal(token_text, "__LINE__")) {
@@ -1125,7 +1196,7 @@ void next_token(void)
 			token_kind = KSTR;
 			return;
 		}
-		macro = find_macro(token_text);
+		macro = find_macro(token_text, hash);
 		if (macro >= 0 && macro_params[macro]) {
 			if (expand_function_macro(macro)) {
 				next_token();
@@ -1137,6 +1208,7 @@ void next_token(void)
 			return;
 		}
 		token_kind = KID;
+		token_key = find_keyword(token_text, hash);
 		return;
 	}
 	if (c == '\'') {
@@ -1161,20 +1233,19 @@ void next_token(void)
 		return;
 	}
 	token_kind = KPUNCT;
-	for (i = 0; i < 22; i++) {
-		p = punctuators[i];
-		length = 0;
-		while (p[length] && cursor[length] == p[length])
-			length++;
-		if (!p[length]) {
-			for (i = 0; i < length; i++)
-				token_text[i] = *cursor++;
-			token_text[length] = 0;
-			return;
-		}
-	}
-	token_text[0] = *cursor++;
-	token_text[1] = 0;
+	i = cursor[1];
+	length = 1;
+	if (i == '=' && is_one_of(c, "+-*/%&|^<>=!"))
+		length = 2;
+	else if (i == c && is_one_of(c, "+-<>&|"))
+		length = cursor[2] == '=' && (c == '<' || c == '>') ? 3 : 2;
+	else if (c == '-' && i == '>')
+		length = 2;
+	else if (c == '.' && i == '.' && cursor[2] == '.')
+		length = 3;
+	for (i = 0; i < length; i++)
+		token_text[i] = *cursor++;
+	token_text[length] = 0;
 }
 
 int token_is(char *s)
@@ -1261,51 +1332,55 @@ void add_string_byte(int value)
 	string_size++;
 }
 
-/* Join adjacent strings, return section offset */
+int string_bucket[HASH_MAX]; /* the last literal with each hash, plus 1 */
+
+/* Join adjacent strings, return section offset. The same text again shares
+   the first copy as long as that is still in memory. */
 int add_string_literal(int *length)
 {
 	int start = string_size;
-	int i;
+	int hash = 0;
+	int i, old;
 
 	while (token_kind == KSTR) {
-		for (i = 0; i < token_length; i++)
+		for (i = 0; i < token_length; i++) {
 			add_string_byte(token_text[i]);
+			hash += hash * 2 + token_text[i];
+		}
 		next_token();
 	}
 	add_string_byte(0);
 	*length = string_size - start;
-	while (string_size & 3)
-		add_string_byte(0);
+	hash = (hash ^ hash >> 7) & (HASH_MAX - 1);
+	old = string_bucket[hash] - 1;
+	if (old >= string_spool.flushed && start >= string_spool.flushed) {
+		for (i = 0; i < *length && strings[old + i - string_spool.flushed] ==
+		                               strings[start + i - string_spool.flushed];
+		     i++)
+			;
+		if (i == *length) {
+			string_size = start;
+			return old;
+		}
+	}
+	string_bucket[hash] = start + 1;
 	return start;
 }
 
 void init_lexer(void)
 {
-	char **p = punctuators;
-	int i = 0;
+	int i, hash;
 
-	p[i++] = "<<=";
-	p[i++] = ">>=";
-	p[i++] = "...";
-	p[i++] = "->";
-	p[i++] = "++";
-	p[i++] = "--";
-	p[i++] = "<<";
-	p[i++] = ">>";
-	p[i++] = "<=";
-	p[i++] = ">=";
-	p[i++] = "==";
-	p[i++] = "!=";
-	p[i++] = "&&";
-	p[i++] = "||";
-	p[i++] = "+=";
-	p[i++] = "-=";
-	p[i++] = "*=";
-	p[i++] = "/=";
-	p[i++] = "%=";
-	p[i++] = "&=";
-	p[i++] = "|=";
-	p[i++] = "^=";
+	for (i = 0; i < 26; i++)
+		is_word['a' + i] = is_word['A' + i] = 1;
+	for (i = 0; i < 10; i++)
+		is_word['0' + i] = 1;
+	is_word['_'] = 1;
+	for (i = 0; keywords[i]; i++) {
+		hash = name_hash(keywords[i]);
+		keyword_next[i + 1] = keyword_bucket[hash];
+		keyword_bucket[hash] = i + 1;
+	}
 	data_spool.suffix = ".td";
 	data_spool.fd = -1;
 	string_spool.suffix = ".ts";

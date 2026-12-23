@@ -3,3 +3,5 @@
 /shlink
 /asmsh_lite
 /*.exe
+dist
+__pycache__

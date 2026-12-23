@@ -89,6 +89,15 @@ SH-Compiler Toolchain                                      User's Guide
                 precision. Programs doing floating point arithmetic may
                 need rt/softfp.c from the source tree compiled and linked.
 
+    volatile    The compiler keeps values in registers and leaves out
+                loads whose result it has. Declare device registers
+                and data shared with interrupt handlers volatile. Each
+                access to these is made as written.
+
+    Memory      One module can have up to 80K of code. The compiler
+                itself runs in 960K. Interrupt handlers must save MACH
+                and MACL as well as r0 to r7 and PR.
+
     Library     No host headers or host libraries are required. The kit
                 supplies no general purpose target C library. A prototype
                 for printf alone will leave _printf undefined at link time.

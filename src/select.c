@@ -1,92 +1,157 @@
 /* (C) Phoebe, part of the SH-Compiler Toolchain. Please refer to the parent LICENSE for usage rights. */
 
-/* SH instructions for one function. Args in r4-r7, result in r0. */
+/* SH instructions for one function. Args in r4-r7, result in r0. Values in
+   the frame pass through r0 and r1, which the allocator then leaves free. */
 
-void emit_spill_load(int r, int off)
+void emit_load(int size, int uns, int d, int base, int off)
 {
-	if (off < 64)
-		emit16(0x50F0 | (r << 8) | (off >> 2));
+	if (!fits_displacement(size, off)) {
+		emit_load_const(d, off);
+		emit_rr(0x300C, d, base);
+		base = d;
+		off = 0;
+	}
+	if (size == 4)
+		emit16(0x5000 | (d << 8) | (base << 4) | (off >> 2));
 	else {
-		emit_load_const(r, off);
-		emit_rr(0x300C, r, 15);
-		emit_rr(0x6002, r, r);
+		if (off) {
+			emit16((size == 1 ? 0x8400 : 0x8500) | (base << 4) | (off >> (size - 1)));
+			base = 0;
+		} else {
+			emit_rr(size == 1 ? 0x6000 : 0x6001, d, base);
+			base = d;
+		}
+		if (uns)
+			emit_rr(size == 1 ? 0x600C : 0x600D, d, base);
+		else
+			emit_mov(d, base);
 	}
 }
 
-void emit_spill_store(int s, int off)
+void emit_store(int size, int s, int base, int off)
 {
-	if (off < 64)
-		emit16(0x1F00 | (s << 4) | (off >> 2));
-	else {
+	if (!fits_displacement(size, off)) {
 		emit_load_const(1, off);
-		emit_rr(0x300C, 1, 15);
-		emit_rr(0x2002, 1, s);
+		emit_rr(0x300C, 1, base);
+		base = 1;
+		off = 0;
+	}
+	if (size == 4)
+		emit16(0x1000 | (base << 8) | (s << 4) | (off >> 2));
+	else if (off) {
+		emit_mov(0, s);
+		emit16((size == 1 ? 0x8000 : 0x8100) | (base << 4) | (off >> (size - 1)));
+	} else
+		emit_rr(size == 1 ? 0x2000 : 0x2001, base, s);
+}
+
+int locals_at;    /* the declared objects lie above the spilled values */
+int arguments_at; /* the incoming ones */
+
+/* What IIMM, IADDRG and IADDRL compute, into r alone */
+void emit_known(int r, struct Ins *x)
+{
+	int k;
+
+	if (x->op == IIMM)
+		emit_load_const(r, x->imm);
+	else if (x->op == IADDRG)
+		emit_load_literal(r, x->aux, x->imm, x->aux == REL_SYMBOL ? x->sym : 0);
+	else {
+		k = x->imm + locals_at;
+		if (x->aux) /* the arguments for "..." */
+			k = arguments_at + (variadic > 4 ? 4 * (variadic - 4) : 0);
+		if (k <= 254) {
+			emit_mov(r, 15);
+			for (; k > 0; k -= 127)
+				emit_add_imm(r, k > 127 ? 127 : k);
+		} else {
+			emit_load_const(r, k);
+			emit_rr(0x300C, r, 15);
+		}
 	}
 }
 
 int source_reg(int v, int scratch)
 {
-	if (reg_of[v])
+	if (reg_of[v] >= 0)
 		return reg_of[v];
-	emit_spill_load(scratch, spill_slot[v]);
+	if (spill_slot[v] < -1)
+		emit_known(scratch, &ir[-2 - spill_slot[v]]);
+	else
+		emit_load(4, 0, scratch, 15, spill_slot[v]);
 	return scratch;
 }
 
-/* Single use after call, leave result in r0 */
-int src_fresh(int v)
-{
-	int k = reg_of[v];
-
-	if (k && use_count[v] == 1 && !is_variable[v] && delay_barrier <= code_pos - 2 &&
-	    get16(code_pos - 2) == (0x6003 | (k << 8))) {
-		code_pos -= 2;
-		return 0;
-	}
-	return source_reg(v, 0);
-}
-
+/* A result for the frame goes to r0 first, store_dest() puts it there */
 int dest_reg(int v)
 {
-	return reg_of[v];
-} /* 0 means r0, then stored by done() */
+	return reg_of[v] < 0 ? 0 : reg_of[v];
+}
+
 void store_dest(int v)
 {
-	if (!reg_of[v])
-		emit_spill_store(0, spill_slot[v]);
+	if (reg_of[v] < 0)
+		emit_store(4, 0, 15, spill_slot[v]);
+}
+
+/* Copy a register to r0, unless r0 still has it from the last time */
+void emit_to_r0(int a)
+{
+	int at, regs, op;
+
+	for (at = code_pos - 2; a && at >= label_barrier && at >= code_pos - 24;
+	     at -= 2) {
+		op = get16(at);
+		if (op == (0x6003 | (a << 4)))
+			return;
+		regs = registers_of(op);
+		if (!regs ? (op & 0xF900) != 0x8900 && op : regs >> 16 & (1 | 1 << a))
+			break;
+	}
+	emit_mov(0, a);
 }
 
 /* T value for true */
 int emit_compare(struct Ins *x)
 {
-	int a = src_fresh(x->src1);
+	int a = source_reg(x->src1, 0);
 	int c = x->aux;
 	int b;
-	int v = x->imm;
 
 	if (x->src2 < 0) {
-		if (!v) {
-			if (c == CEQ || c == CNE) {
-				emit_rr(0x2008, a, a);
-				return c == CEQ;
-			}
-			if (c == CGT || c == CLE) {
-				emit16(0x4015 | (a << 8));
-				return c == CGT;
-			}
-			if (c == CGE || c == CLT) {
-				emit16(0x4011 | (a << 8));
-				return c == CGE;
-			}
+		if (c >= CTZ) {
+			emit_to_r0(a);
+			emit16(0xC800 | x->imm);
+			return c == CTZ;
 		}
-		if ((c == CEQ || c == CNE) && v >= -128 && v <= 127) {
-			emit_mov(0, a);
-			emit16(0x8800 | (v & 255));
+		if (x->imm) {
+			emit_to_r0(a);
+			emit16(0x8800 | (x->imm & 255));
 			return c == CEQ;
 		}
-		emit_load_const(1, v);
-		b = 1;
-	} else
-		b = source_reg(x->src2, 1);
+		if (c == CEQ || c == CNE) {
+			/* counting down to 0 is one instruction */
+			if (code_pos - 2 >= delay_barrier &&
+			    get16(code_pos - 2) == (0x70FF | (a << 8))) {
+				code_pos -= 2;
+				emit16(0x4010 | (a << 8));
+			} else
+				emit_rr(0x2008, a, a);
+			return c == CEQ;
+		}
+		if (c == CGT || c == CLE) {
+			emit16(0x4015 | (a << 8));
+			return c == CGT;
+		}
+		emit16(0x4011 | (a << 8));
+		return c == CGE;
+	}
+	b = source_reg(x->src2, 1);
+	if (c >= CTZ) {
+		emit_rr(0x2008, a, b);
+		return c == CTZ;
+	}
 	if (c == CEQ || c == CNE) {
 		emit_rr(0x3000, a, b);
 		return c == CEQ;
@@ -107,30 +172,35 @@ int emit_compare(struct Ins *x)
 	return c == CHI;
 }
 
+/* See shift_cost() for the shifts made of one or two instructions */
 void emit_shift(int r, int n, int kind)
 {
-	int base = kind ? 0x4001 : 0x4000;
+	int base = (kind ? 0x4001 : 0x4000) | (r << 8);
+	int step;
 
-	if (kind == 2) {
-		if (n == 1)
-			emit16(0x4021 | (r << 8));
-		else {
-			emit_mov_imm(1, -n);
-			emit_rr(0x400C, r, 1);
-		}
-		return;
-	}
-	if (n == 1)
-		emit16(base | (r << 8));
-	else if (n == 2 || n == 8 || n == 16)
-		emit16(base | (r << 8) | (n == 2 ? 0x08 : n == 8 ? 0x18 : 0x28));
-	else if (n == 3 || n == 4) {
-		emit_shift(r, 2, kind);
-		emit_shift(r, n - 2, kind);
-	} else {
+	if (shift_cost(n, kind) == 3) {
 		emit_mov_imm(1, kind ? -n : n);
-		emit_rr(0x400D, r, 1);
-	}
+		emit_rr(kind == 2 ? 0x400C : 0x400D, r, 1);
+	} else if (n == 31) {
+		/* the sign bit goes to T */
+		emit16(0x4000 | (r << 8));
+		if (kind == 2)
+			emit_rr(0x300A, r, r);
+		else
+			emit16(0x0029 | (r << 8));
+	} else if (kind == 2) {
+		if (n == 16) {
+			emit_rr(0x6009, r, r);
+			emit_rr(0x600F, r, r);
+		} else
+			while (n--)
+				emit16(0x4021 | (r << 8));
+	} else
+		while (n) {
+			step = n >= 16 ? 16 : n >= 8 ? 8 : n >= 2 ? 2 : 1;
+			emit16(base | (step == 16 ? 0x28 : step == 8 ? 0x18 : step == 2 ? 8 : 0));
+			n -= step;
+		}
 }
 
 int alu_opcode(int op)
@@ -150,111 +220,269 @@ int alu_opcode(int op)
 	return 0x400D;
 }
 
+/* Moves that happen at the same time. No register is written twice. */
+int move_to[8], move_from[8], move_count;
+void add_move(int to, int from)
+{
+	if (to != from) {
+		move_to[move_count] = to;
+		move_from[move_count++] = from;
+	}
+}
+
+void emit_moves(void)
+{
+	int i, j, busy, r;
+
+	while (move_count) {
+		busy = 0;
+		for (i = 0; i < move_count; i++)
+			busy |= 1 << move_from[i];
+		for (i = 0; i < move_count && (busy >> move_to[i] & 1); i++)
+			;
+		if (i == move_count) { /* a ring, break it */
+			for (j = 0; j < move_count; j++)
+				busy |= 1 << move_to[j];
+			for (r = 0; busy >> r & 1; r++)
+				;
+			emit_mov(r, move_from[0]);
+			j = move_from[0];
+			for (i = 0; i < move_count; i++)
+				if (move_from[i] == j)
+					move_from[i] = r;
+			continue;
+		}
+		emit_mov(move_to[i], move_from[i]);
+		move_count--;
+		move_to[i] = move_to[move_count];
+		move_from[i] = move_from[move_count];
+	}
+}
+
 int table_pos[TABLE_FIX_MAX];
 int table_label[TABLE_FIX_MAX];
+int table_base[TABLE_FIX_MAX]; /* where BRAF counts from */
 int table_count;
+int wide_tables; /* halfword entries, when some case is over 510 bytes away */
 void emit_switch(struct Ins *x)
 {
-	int a, i, at, skip;
+	int i, at, from;
 
-	/* Flush pool before jump table */
-	if (pool_use_count) {
-		skip = new_label();
-		emit_jump(0, skip);
-		flush_literal_pool();
-		label_pos[skip] = code_pos;
-		delay_barrier = code_pos;
-	}
-	a = source_reg(x->src1, 1);
-	emit_mov(1, a);
+	emit_mov(1, source_reg(x->src1, 1));
 	if (x->imm) {
 		if (x->imm >= -127 && x->imm <= 128)
 			emit_add_imm(1, -x->imm);
 		else {
-			put_const24(code_pos, 0, x->imm);
-			code_pos += 10;
-			emit_rr(0x3008, 1, 0);
+			emit_load_const(0, -x->imm);
+			emit_rr(0x300C, 1, 0);
 		}
 	}
-	if (x->aux - 1 <= 127)
-		emit_mov_imm(0, x->aux - 1);
-	else {
-		put_const24(code_pos, 0, x->aux - 1);
-		code_pos += 10;
-	}
+	emit_load_const(0, x->aux - 1);
 	emit_rr(0x3006, 1, 0); /* cmp/hi r0,r1 */
 	emit_jump(1, x->label);
-	emit16(0x4108); /* shll2 r1 */
+	if (wide_tables)
+		emit16(0x4100); /* shll r1 */
 	at = code_pos;
 	emit16(0xC700); /* mova table,r0 */
-	emit16(0x011E); /* mov.l @(r0,r1),r1 */
-	emit16(0x412B);
-	emit_nop(); /* jmp @r1 */
-	while (code_pos & 3)
+	if (wide_tables)
+		emit16(0x011D); /* mov.w @(r0,r1),r1 */
+	else {
+		emit16(0x011C); /* mov.b @(r0,r1),r1 */
+		emit16(0x611C); /* extu.b r1,r1 */
+		emit16(0x4100);
+	}
+	emit16(0x0123); /* braf r1 */
+	emit_nop();
+	from = code_pos;
+	if (pool_distance() > 900 - 2 * x->aux)
+		flush_literal_pool();
+	if (code_pos & 2)
 		emit_nop();
 	put16(at, 0xC700 | ((code_pos - ((at & ~3) + 4)) >> 2));
 	for (i = 0; i < x->aux; i++) {
 		if (table_count >= TABLE_FIX_MAX)
 			compile_error("switch tables too large");
-		table_pos[table_count] = code_pos;
+		table_pos[table_count] = code_pos + (wide_tables ? 0 : i & 1);
+		table_base[table_count] = from;
 		table_label[table_count++] = switch_labels[x->depth + i];
-		put32(code_pos, 0);
-		code_pos += 4;
+		if (wide_tables || i & 1 || i == x->aux - 1) {
+			emit16(0);
+			mark_code(code_pos - 2, DATA_W);
+		}
 	}
 	delay_barrier = code_pos;
 }
 
-void select_instruction(struct Ins *x, int leaf, int argoff, int return_label,
-                        int last)
+/* Nonzero when some entry needs more room */
+int fill_tables(void)
 {
-	int d, a, b, i, t;
-	int v, k, delayed;
-	int break_ret = 0;
+	int i, d;
+
+	for (i = 0; i < table_count; i++) {
+		d = label_pos[table_label[i]] - table_base[i];
+		if (wide_tables)
+			put16(table_pos[i], d);
+		else {
+			if (d < 0 || d > 510)
+				return 1;
+			code[table_pos[i]] = d >> 1;
+		}
+	}
+	return 0;
+}
+
+int saved_mask, leaf, frame_size;
+void emit_adjust_sp(int n);
+void emit_epilogue(void)
+{
+	int i;
+
+	emit_adjust_sp(frame_size);
+	if (!leaf)
+		emit16(0x4F26);
+	for (i = 14; i >= 8; i--)
+		if ((saved_mask >> i) & 1)
+			emit_pop(i);
+	if (variadic >= 0 && variadic < 4)
+		emit_adjust_sp(16 - 4 * variadic);
+}
+
+void emit_return(void)
+{
+	int k;
+
+	emit_epilogue();
+	k = take_delay_slot(0, 0);
+	emit16(0x000B);
+	emit16(k);
+	delay_barrier = code_pos;
+}
+
+void emit_arguments(struct Ins *x)
+{
+	int i, v;
+
+	for (i = 4; i < x->aux; i++) {
+		v = call_args[x->imm + i];
+		emit_store(4, source_reg(v, 0), 15, 4 * (i - 4));
+	}
+	for (i = 0; i < x->aux && i < 4; i++) {
+		v = call_args[x->imm + i];
+		if (reg_of[v] >= 0)
+			add_move(4 + i, reg_of[v]);
+	}
+	emit_moves();
+	for (i = 0; i < x->aux && i < 4; i++) {
+		v = call_args[x->imm + i];
+		if (reg_of[v] < 0)
+			source_reg(v, 4 + i);
+	}
+}
+
+/* The incoming parameters, all at once. They come first in ir[]. */
+void emit_parameters(void)
+{
+	struct Ins *x;
+	int i, pass;
+
+	for (pass = 0; pass < 3; pass++) {
+		for (i = 0; i < ir_count && (ir[i].op == IPARAM || ir[i].op == INOP); i++) {
+			x = &ir[i];
+			if (x->op == INOP)
+				continue;
+			if (x->imm >= 4) {
+				if (pass == 2) {
+					emit_load(4, 0, dest_reg(x->dest), 15,
+					          arguments_at + 4 * (x->imm - 4));
+					store_dest(x->dest);
+				}
+			} else if (reg_of[x->dest] < 0) {
+				if (!pass)
+					emit_store(4, 4 + x->imm, 15, spill_slot[x->dest]);
+			} else if (pass == 1)
+				add_move(reg_of[x->dest], 4 + x->imm);
+		}
+		emit_moves();
+	}
+}
+
+/* A return with its result in r0 already */
+int is_ready(struct Ins *x)
+{
+	return x->op == IRET && (x->src1 < 0 || reg_of[x->src1] == 0);
+}
+
+/* The next instruction that leaves any code */
+int next_code(int i)
+{
+	while (++i < ir_count && (ir[i].op == INOP || ir[i].op == ILABEL ||
+	                          (ir[i].op == IMOV && reg_of[ir[i].dest] >= 0 &&
+	                           reg_of[ir[i].dest] == reg_of[ir[i].src1])))
+		;
+	return i;
+}
+
+/* Does control get from i to the label without any code? */
+int falls_to(int i, int label, int return_label)
+{
+	int end = next_code(i);
+
+	if (label == return_label)
+		return end == ir_count || is_ready(&ir[end]);
+	while (++i < end)
+		if (ir[i].op == ILABEL && ir[i].label == label)
+			return 1;
+	return 0;
+}
+
+int skipped; /* a jump that a branch before it took over */
+void select_branch(struct Ins *x, int return_label)
+{
+	int i = x - ir;
+	int k = emit_compare(x) ? 1 : 2;
+	int j = next_code(i);
+
+	if (falls_to(i, x->label, return_label))
+		return;
+	/* branch around a jump: turn it into one branch */
+	if (j < ir_count && j == i + 1 &&
+	    (ir[j].op == IJMP || (is_ready(&ir[j]) && (!leaf || saved_mask ||
+	                                               frame_size || variadic >= 0))) &&
+	    falls_to(j, x->label, return_label)) {
+		skipped = j;
+		emit_jump(3 - k, ir[j].op == IJMP ? ir[j].label : return_label);
+	} else
+		emit_jump(k, x->label);
+}
+
+void select_instruction(struct Ins *x, int return_label, int last)
+{
+	int d, a, b, i, k;
 
 	switch (x->op) {
 	case IIMM:
-		d = dest_reg(x->dest);
-		emit_load_const(d, x->imm);
-		store_dest(x->dest);
-		break;
-	case IADDRL:
-		d = dest_reg(x->dest);
-		emit_mov(d, 15);
-		if (x->imm) {
-			if (x->imm < 128)
-				emit_add_imm(d, x->imm);
-			else {
-				emit_load_const(1, x->imm);
-				emit_rr(0x300C, d, 1);
-			}
-		}
-		store_dest(x->dest);
-		break;
 	case IADDRG:
-		d = dest_reg(x->dest);
-		emit_load_literal(d, x->aux, x->imm, x->sym);
+	case IADDRL:
+		if (spill_slot[x->dest] < -1)
+			break; /* every use loads it again */
+		emit_known(dest_reg(x->dest), x);
 		store_dest(x->dest);
 		break;
 	case ISWITCH:
 		emit_switch(x);
 		break;
 	case IMOV:
-		if (reg_of[x->dest]) {
-			if (reg_of[x->src1])
-				emit_mov(reg_of[x->dest], reg_of[x->src1]);
-			else
-				emit_spill_load(reg_of[x->dest], spill_slot[x->src1]);
-		} else {
-			a = source_reg(x->src1, 0);
-			emit_spill_store(a, spill_slot[x->dest]);
-		}
+		if (reg_of[x->dest] < 0)
+			emit_store(4, source_reg(x->src1, 0), 15, spill_slot[x->dest]);
+		else
+			emit_mov(reg_of[x->dest], source_reg(x->src1, reg_of[x->dest]));
 		break;
 	case IMUL:
+	case IMULH:
 		a = source_reg(x->src1, 0);
 		b = source_reg(x->src2, 1);
-		emit_rr(0x0007, a, b);
-		d = dest_reg(x->dest);
-		emit16(0x001A | (d << 8));
+		emit_rr(x->op == IMUL ? 0x0007 : x->aux ? 0x3005 : 0x300D, a, b);
+		emit16((x->op == IMUL ? 0x001A : 0x000A) | (dest_reg(x->dest) << 8));
 		store_dest(x->dest);
 		break;
 	case IADD:
@@ -269,13 +497,11 @@ void select_instruction(struct Ins *x, int leaf, int argoff, int return_label,
 		a = source_reg(x->src1, 0);
 		b = source_reg(x->src2, 1);
 		if (d == b && d != a) {
-			if (x->op == IADD || x->op == IAND || x->op == IOR || x->op == IXOR)
+			if (x->op == ISUB) {
+				emit_rr(0x600B, d, d);
+				emit_rr(0x300C, d, a);
+			} else
 				emit_rr(alu_opcode(x->op), d, a);
-			else {
-				emit_mov(1, b);
-				emit_mov(d, a);
-				emit_rr(alu_opcode(x->op), d, 1);
-			}
 		} else {
 			emit_mov(d, a);
 			emit_rr(alu_opcode(x->op), d, b);
@@ -283,179 +509,148 @@ void select_instruction(struct Ins *x, int leaf, int argoff, int return_label,
 		store_dest(x->dest);
 		break;
 	case IADDI:
-		d = dest_reg(x->dest);
-		a = source_reg(x->src1, 0);
-		emit_mov(d, a);
-		emit_add_imm(d, x->imm);
-		store_dest(x->dest);
-		break;
 	case ISHI:
 		d = dest_reg(x->dest);
-		a = source_reg(x->src1, 0);
-		emit_mov(d, a);
-		emit_shift(d, x->imm, x->aux);
+		emit_mov(d, source_reg(x->src1, 0));
+		if (x->op == IADDI)
+			emit_add_imm(d, x->imm);
+		else
+			emit_shift(d, x->imm, x->aux);
 		store_dest(x->dest);
 		break;
 	case INEG:
 	case INOT:
-		d = dest_reg(x->dest);
-		a = source_reg(x->src1, 0);
-		emit_rr(x->op == INEG ? 0x600B : 0x6007, d, a);
+		emit_rr(x->op == INEG ? 0x600B : 0x6007, dest_reg(x->dest),
+		        source_reg(x->src1, 0));
 		store_dest(x->dest);
 		break;
 	case IEXT:
-		d = dest_reg(x->dest);
-		a = source_reg(x->src1, 0);
-		emit_rr((x->aux ? 0x600C : 0x600E) + (x->imm == 2), d, a);
+		emit_rr((x->aux ? 0x600C : 0x600E) + (x->imm == 2), dest_reg(x->dest),
+		        source_reg(x->src1, 0));
 		store_dest(x->dest);
 		break;
 	case ILOAD:
-		/* Outgoing args may push us past disp4 */
-		if (x->src1 < 0 && x->imm >= 64) {
-			d = dest_reg(x->dest);
-			emit_spill_load(d, x->imm);
-			store_dest(x->dest);
-			break;
-		}
-		d = dest_reg(x->dest);
-		a = x->src1 < 0 ? 15 : src_fresh(x->src1);
-		if (x->aux == 4)
-			emit16(0x5000 | (d << 8) | (a << 4) | (x->imm >> 2));
-		else {
-			emit_rr(x->aux == 1 ? 0x6000 : 0x6001, d, a);
-			if (x->label)
-				emit_rr(x->aux == 1 ? 0x600C : 0x600D, d, d);
-		}
+		emit_load(x->aux, x->label & 1, dest_reg(x->dest),
+		          x->src1 < 0 ? 15 : source_reg(x->src1, 0),
+		          x->src1 < 0 ? x->imm + locals_at : x->imm);
 		store_dest(x->dest);
 		break;
-	case ISTORE:
-		if (x->src1 < 0 && x->imm >= 64) {
-			b = source_reg(x->src2, 0);
-			emit_spill_store(b, x->imm);
+	case ILOADX:
+		d = dest_reg(x->dest);
+		emit_mov(0, source_reg(x->src1, 0));
+		b = source_reg(x->src2, 1);
+		emit_rr(x->aux == 4 ? 0x000E : x->aux == 1 ? 0x000C : 0x000D, d, b);
+		if (x->aux < 4 && x->label & 1)
+			emit_rr(x->aux == 1 ? 0x600C : 0x600D, d, d);
+		store_dest(x->dest);
+		break;
+	case ISTOREX:
+		emit_mov(0, source_reg(x->src1, 0));
+		b = source_reg(x->src2, 1);
+		if (reg_of[x->imm] < 0) { /* one register too few */
+			emit_rr(0x300C, 0, b);
+			b = source_reg(x->imm, 1);
+			emit_rr(x->aux == 4 ? 0x2002 : x->aux == 1 ? 0x2000 : 0x2001, 0, b);
 			break;
 		}
-		a = x->src1 < 0 ? 15 : src_fresh(x->src1);
-		b = source_reg(x->src2, 1);
-		if (x->aux == 4)
-			emit16(0x1000 | (a << 8) | (b << 4) | (x->imm >> 2));
+		emit_rr(x->aux == 4   ? 0x0006
+		        : x->aux == 1 ? 0x0004
+		                      : 0x0005,
+		        b, reg_of[x->imm]);
+		break;
+	case ILOADP:
+		d = dest_reg(x->dest);
+		a = source_reg(x->src1, 1);
+		emit_rr(x->aux == 4 ? 0x6006 : x->aux == 1 ? 0x6004 : 0x6005, d, a);
+		if (x->aux < 4 && x->label & 1)
+			emit_rr(x->aux == 1 ? 0x600C : 0x600D, d, d);
+		store_dest(x->dest);
+		if (reg_of[x->src1] < 0) {
+			a = source_reg(x->src1, 0);
+			emit_add_imm(0, x->aux);
+			emit_store(4, 0, 15, spill_slot[x->src1]);
+		}
+		break;
+	case ISTORE:
+		b = source_reg(x->src2, 0);
+		if (x->src1 < 0)
+			emit_store(x->aux, b, 15, x->imm + locals_at);
 		else
-			emit_rr(x->aux == 1 ? 0x2000 : 0x2001, a, b);
+			emit_store(x->aux, b, source_reg(x->src1, 1), x->imm);
 		break;
 	case IDIV:
-		if (reg_of[x->src1])
-			emit_mov(4, reg_of[x->src1]);
-		else
-			emit_spill_load(4, spill_slot[x->src1]);
-		if (reg_of[x->src2])
-			emit_mov(5, reg_of[x->src2]);
-		else
-			emit_spill_load(5, spill_slot[x->src2]);
-		emit_call((x->aux & 1) ? unsigned_div : signed_div);
-		t = (x->aux & 2) ? 2 : 0;
-		if (reg_of[x->dest])
-			emit_mov(reg_of[x->dest], t);
-		else
-			emit_spill_store(t, spill_slot[x->dest]);
+		if (reg_of[x->src1] >= 0)
+			add_move(4, reg_of[x->src1]);
+		if (reg_of[x->src2] >= 0)
+			add_move(5, reg_of[x->src2]);
+		emit_moves();
+		if (reg_of[x->src1] < 0)
+			source_reg(x->src1, 4);
+		if (reg_of[x->src2] < 0)
+			source_reg(x->src2, 5);
+		emit_call((x->aux & 1) ? unsigned_div : signed_div, 0);
+		emit_mov(dest_reg(x->dest), x->aux & 2);
+		store_dest(x->dest);
 		break;
 	case ISET:
-		t = emit_compare(x);
+		k = emit_compare(x);
 		d = dest_reg(x->dest);
-		if (t)
+		if (k)
 			emit16(0x0029 | (d << 8));
-		else {
-			emit16(0x0029);
-			emit16(0xCA01);
-			emit_mov(d, 0);
+		else { /* 1 - T */
+			emit_mov_imm(d, -1);
+			emit_rr(0x600A, d, d);
 		}
 		store_dest(x->dest);
 		break;
 	case IBR:
-		t = emit_compare(x);
-		emit_jump(t ? 1 : 2, x->label);
+		select_branch(x, return_label);
 		break;
 	case IJMP:
-		emit_jump(0, x->label);
+		if (x - ir != skipped && !falls_to(x - ir, x->label, return_label))
+			emit_jump(0, x->label);
 		break;
 	case ILABEL:
 		label_pos[x->label] = code_pos;
-		delay_barrier = code_pos;
+		label_barrier = delay_barrier = code_pos;
 		break;
 	case ICALL:
-		for (i = 4; i < x->aux; i++) {
-			v = call_args[x->imm + i];
-			a = source_reg(v, 0);
-			k = 4 * (i - 4);
-			emit16(0x1F00 | (a << 4) | (k >> 2));
-		}
-		for (i = 0; i < x->aux && i < 4; i++) {
-			v = call_args[x->imm + i];
-			if (reg_of[v])
-				emit_mov(4 + i, reg_of[v]);
-			else
-				emit_spill_load(4 + i, spill_slot[v]);
-		}
-		if (x->src1 < 0)
-			emit_call(x->sym);
-		else {
+		emit_arguments(x);
+		a = -1;
+		if (x->src1 >= 0)
 			a = source_reg(x->src1, 1);
-			delayed = 0x0009;
-			if (delay_barrier <= code_pos - 2) {
-				t = get16(code_pos - 2);
-				if (((t >> 12) == 6 || (t >> 12) == 14) && ((t >> 8) & 15) >= 4 &&
-				    ((t >> 8) & 15) <= 7 && (t & 0xF00F) != 0x6006 && a != 1) {
-					delayed = t;
-					code_pos -= 2;
-				}
+		if (x->label > 0) { /* nothing left to do here but return */
+			if (a >= 8) {
+				emit_mov(0, a);
+				a = 0;
 			}
-			emit16(0x400B | (a << 8));
-			emit16(delayed);
+			emit_epilogue();
+		}
+		if (a < 0)
+			emit_call(x->sym, x->label > 0);
+		else {
+			i = take_delay_slot(1 << a, 0);
+			emit16((x->label > 0 ? 0x402B : 0x400B) | (a << 8));
+			emit16(i);
 			delay_barrier = code_pos;
 		}
-		if (x->dest >= 0) {
-			if (reg_of[x->dest])
-				emit_mov(reg_of[x->dest], 0);
-			else
-				emit_spill_store(0, spill_slot[x->dest]);
-		}
-		break;
-	case IPARAM:
-		if (x->imm < 4) {
-			if (reg_of[x->dest])
-				emit_mov(reg_of[x->dest], 4 + x->imm);
-			else
-				emit_spill_store(4 + x->imm, spill_slot[x->dest]);
-		} else {
-			d = dest_reg(x->dest);
-			emit_spill_load(d, argoff + 4 * (x->imm - 4));
+		if (x->dest >= 0 && x->label <= 0) {
+			emit_mov(dest_reg(x->dest), 0);
 			store_dest(x->dest);
 		}
 		break;
 	case IRET:
-		if (x->src1 >= 0) {
-			if (reg_of[x->src1] && use_count[x->src1] == 1 && !is_variable[x->src1] &&
-			    delay_barrier <= code_pos - 2) {
-				/* Retarget previous instruction to r0 */
-				t = get16(code_pos - 2);
-				k = reg_of[x->src1];
-				if (t == (0x6003 | (k << 8))) { /* mov r0,rN */
-					code_pos -= 2;
-					break_ret = 1;
-				} else if (((t >> 8) & 15) == k &&
-				           ((t >> 12) == 14 || (t >> 12) == 13 || (t >> 12) == 9 ||
-				            ((t >> 12) == 6 && (t & 15) != 6 && (t & 15) != 4))) {
-					code_pos -= 2;
-					emit16(t & 0xF0FF);
-					break_ret = 1;
-				}
-			}
-			if (break_ret)
-				;
-			else if (reg_of[x->src1])
-				emit_mov(0, reg_of[x->src1]);
-			else
-				emit_spill_load(0, spill_slot[x->src1]);
-		}
-		if (!last)
+		if (x->src1 >= 0)
+			emit_mov(0, source_reg(x->src1, 0));
+		if (last || x - ir == skipped || falls_to(x - ir, return_label, return_label))
+			break;
+		k = 0; /* instructions in the epilogue */
+		for (i = saved_mask; i; i &= i - 1)
+			k++;
+		k += !leaf + 2 * (frame_size != 0);
+		if (variadic < 0 && (!k || (k == 1 && !can_fill_slot())))
+			emit_return();
+		else
 			emit_jump(0, return_label);
 		break;
 	}
@@ -558,7 +753,7 @@ void asm_error(char *text)
 /* .data.l _name: the address of a C object or function */
 void asm_symbol_address(char *name, char *source)
 {
-	struct Sym *s = find_in_list(globals, name);
+	struct Sym *s = find_global(name);
 
 	if (code_pos & 3)
 		asm_error(source);
@@ -661,34 +856,111 @@ void gen_asm_function(struct Sym *f)
 	delay_barrier = code_pos;
 }
 
+/* A call right before the end becomes a jump, if the callee can't see
+   this frame. The registers are restored first. */
+void find_tail_calls(int frame)
+{
+	int i, j, skipped;
+
+	for (i = 0; i < ir_count && !frame; i++) {
+		if (ir[i].op != ICALL || ir[i].aux > 4)
+			continue;
+		skipped = 0;
+		for (j = i + 1; j < ir_count && ir[j].op == ILABEL; j++)
+			skipped = 1;
+		if (j < ir_count &&
+		    (ir[j].op != IRET || (ir[j].src1 >= 0 && ir[j].src1 != ir[i].dest)))
+			continue;
+		ir[i].label = 1;
+		if (j < ir_count && !skipped) {
+			ir[j].op = INOP;
+			ir[j].src1 = -1;
+		}
+	}
+}
+
+/* Outgoing stack arguments live at the bottom of the frame, declared objects
+   above. Distant words share an address with others in the same 64 bytes. */
+int place_locals(void)
+{
+	struct Ins *x;
+	int out = 0;
+	int i, at, reach;
+	int *access = value_id; /* the instruction that uses an address */
+
+	for (i = 0; i < ir_count; i++)
+		if (ir[i].op == ICALL && ir[i].aux - 4 > out)
+			out = ir[i].aux - 4;
+	out *= 4;
+	for (i = ir_count - 1; i >= 0; i--) {
+		x = &ir[i];
+		if ((x->op == ILOAD || x->op == ISTORE) && x->src1 >= 0)
+			access[x->src1] = i;
+		if (x->op != IADDRL || x->aux == 1)
+			continue;
+		x->imm += out;
+		if (x->aux == 2) {
+			reach = 16 * ir[access[x->dest]].aux;
+			at = x->imm & (reach - 1);
+			if (x->imm >= reach) {
+				x->imm -= at;
+				ir[access[x->dest]].imm = at;
+			}
+		}
+		x->aux = 0;
+	}
+	return out;
+}
+
+/* Registers for everything. The frame has the outgoing arguments, then
+   spilled values, then the declared objects. */
+void allocate(int out, int frame)
+{
+	int i, rounds;
+
+	for (i = 0; i < vreg_count; i++)
+		in_frame[i] = 0;
+	spilled = 0;
+	for (rounds = 1;; rounds++) {
+		build_interference();
+		locals_at = assign_registers(out) - out;
+		frame_size = frame + locals_at;
+		if (!again || scratch_reserved)
+			return;
+		if (rounds == 5)
+			scratch_reserved = 1;
+	}
+}
+
 void gen_function(struct Sym *f)
 {
 	struct Sym *v;
-	int i, k, np, leaf, frame;
-	int out, start, fs, saved, saved_mask;
-	int return_label, firstlab, last;
+	int i, k, np, frame;
+	int out, start, fs, saved;
+	int return_label, firstlab, last, open_end;
+	int old_literals, old_loads, redo;
 	int pv[16];
 	struct Ins *x;
 
 	if (f->body->op == SASM) {
+		flush_literal_pool();
 		gen_asm_function(f);
 		return;
 	}
 	current_function = f;
-	f->offset = code_pos;
 	ir_count = 0;
 	vreg_count = 0;
 	call_arg_count = 0;
 	label_count = 0;
 	loop_depth = 0;
 	switch_label_count = 0;
-	pool_count = 0;
-	pool_use_count = 0;
-	delay_barrier = code_pos;
 	/* locals: virtual registers when possible, otherwise stack slots */
 	frame = 0;
-	for (k = 0; k < 2; k++)
-		for (v = k ? f->locals : f->params; v; v = v->next_local) {
+	/* small objects first, for the short displacements */
+	for (k = 0; k < 4; k++)
+		for (v = k & 1 ? f->locals : f->params; v; v = v->next_local) {
+			if ((v->type->size > 32) != k >> 1)
+				continue;
 			if (v->byref) { /* struct by value: the caller's copy, addressed through this register */
 				v->vreg = new_vreg() + 1;
 				is_variable[v->vreg - 1] = 1;
@@ -717,106 +989,118 @@ void gen_function(struct Sym *f)
 		else if (v->byref)
 			;
 		else if (v->type->kind == TCHAR || v->type->kind == TSHORT)
-			assign_to(pv[i], ir_extend(v->type, pv[i]));
+			ir_add(IMOV, pv[i], ir_extend(v->type, pv[i]), -1);
 		i++;
 	}
 	gen_stmt(f->body);
 	simplify_branches(return_label);
+	out = place_locals();
+	optimize();
+	find_tail_calls(frame + variadic + 1);
 	leaf = 1;
-	out = 0;
-	for (i = 0; i < ir_count; i++) {
-		if (ir[i].op == ICALL) {
+	for (i = 0; i < ir_count; i++)
+		if ((ir[i].op == ICALL && ir[i].label <= 0) || ir[i].op == IDIV)
 			leaf = 0;
-			if (ir[i].aux - 4 > out)
-				out = ir[i].aux - 4;
-		}
-		if (ir[i].op == IDIV)
-			leaf = 0;
-	}
-	out *= 4;
-	/* outgoing stack arguments live at the bottom of the frame */
-	for (v = f->params; v; v = v->next_local)
-		if (!v->vreg)
-			v->offset += out;
-	for (v = f->locals; v; v = v->next_local)
-		if (!v->vreg)
-			v->offset += out;
-	for (i = 0; i < ir_count; i++) {
-		x = &ir[i];
-		if (x->op == IADDRL || ((x->op == ILOAD || x->op == ISTORE) && x->src1 < 0))
-			x->imm += out;
-	}
+	scratch_reserved = 0;
+	frame += out;
 	compute_liveness();
-	build_interference();
-	frame = assign_registers(leaf, frame + out);
-	saved_mask = 0;
-	for (i = 0; i < vreg_count; i++)
-		if (reg_of[i] >= 8)
-			saved_mask |= 1 << reg_of[i];
-	saved = 0;
-	for (i = 8; i <= 14; i++)
-		if ((saved_mask >> i) & 1)
-			saved++;
-	if (!leaf)
-		saved++;
+	allocate(out, frame);
 	last = ir_count - 1;
 	while (last >= 0 && (ir[last].op == INOP || ir[last].op == ILABEL))
 		last--;
+	open_end = last < 0 || !leaves(&ir[last]) || ir[last].op == IRET;
+	for (i = last + 1; i < ir_count; i++)
+		if (ir[i].op == ILABEL)
+			open_end = 1;
+	/* Literals still waiting for a pool are shared with the last function.
+	   Put them out here if they could end up too far away. */
+	if (pool_distance() + 4 * ir_count > 1000)
+		flush_literal_pool();
 	start = code_pos;
 	fs = fixup_count;
+	old_literals = pool_count;
+	old_loads = pool_use_count;
 	firstlab = label_count;
-	for (i = 0; i < JUMP_MAX; i++)
+	wide_tables = 0;
+	far_jumps = 0;
+	for (i = 0; i < JUMP_MAX && i < 2 * ir_count + 9; i++)
 		jump_size[i] = 0;
 	do {
+		redo = 0;
+		if (far_jumps && !scratch_reserved) {
+			scratch_reserved = 1;
+			allocate(out, frame);
+		}
+		saved_mask = 0;
+		saved = !leaf;
+		for (i = 0; i < vreg_count; i++)
+			if (reg_of[i] >= 8 && !(saved_mask >> reg_of[i] & 1)) {
+				saved_mask |= 1 << reg_of[i];
+				saved++;
+			}
 		code_pos = start;
+		f->offset = start;
 		fixup_count = fs;
 		label_count = firstlab;
 		jump_count = 0;
-		pool_count = 0;
-		pool_use_count = 0;
-		delay_barrier = code_pos;
+		pool_count = old_literals;
+		pool_use_count = old_loads;
+		label_barrier = delay_barrier = code_pos;
+		skipped = -1;
 		table_count = 0;
+		/* registers passed for "..." join the stack arguments */
+		for (i = 7; variadic >= 0 && i >= 4 + variadic; i--)
+			emit_push(i);
 		for (i = 8; i <= 14; i++)
 			if ((saved_mask >> i) & 1)
 				emit_push(i);
 		if (!leaf)
 			emit16(0x4F22);
-		emit_adjust_sp(-frame);
+		emit_adjust_sp(-frame_size);
+		arguments_at = frame_size + 4 * saved;
+		emit_parameters();
 		for (i = 0; i < ir_count; i++) {
-			if (pool_use_count && code_pos - pool_use_pos[0] > 700) {
+			if (pool_distance() > 880) {
+				if (old_loads) {
+					redo = 1;
+					break;
+				}
 				k = new_label();
 				emit_jump(0, k);
 				flush_literal_pool();
 				label_pos[k] = code_pos;
 			}
-			select_instruction(&ir[i], leaf, frame + 4 * saved, return_label,
-			                   i == last);
+			k = code_pos;
+			select_instruction(&ir[i], return_label, i == last);
+			/* the way past a jump costs nothing */
+			if (leaves(&ir[i]) && code_pos != k && delay_barrier == code_pos &&
+			    !old_loads && pool_distance() > 500)
+				flush_literal_pool();
+		}
+		if (redo) {
+			pool_count = old_literals;
+			pool_use_count = old_loads;
+			fixup_count = fs;
+			code_pos = start;
+			flush_literal_pool();
+			start = code_pos;
+			fs = fixup_count;
+			old_literals = old_loads = 0;
+			continue;
 		}
 		label_pos[return_label] = code_pos;
+		k = open_end;
 		for (i = 0; i < jump_count; i++)
-			if (jump_label[i] == return_label)
+			if (jump_label[i] == return_label) {
 				delay_barrier = code_pos;
-		emit_adjust_sp(frame);
-		if (!leaf)
-			emit16(0x4F26);
-		for (i = 14; i >= 8; i--)
-			if ((saved_mask >> i) & 1)
-				emit_pop(i);
-		k = take_delay_slot();
-		emit16(0x000B);
-		emit16(k);
-		delay_barrier = code_pos;
-		flush_literal_pool();
-	} while (relax_jumps());
-	for (i = 0; i < table_count; i++) {
-		put32(table_pos[i], label_pos[table_label[i]]);
-		if (fixup_count >= FIXUP_MAX)
-			compile_error("too many relocations");
-		fixup_pos[fixup_count] = table_pos[i];
-		fixup_kind[fixup_count] = REL_TEXT;
-		fixup_value[fixup_count] = label_pos[table_label[i]];
-		fixup_symbol[fixup_count++] = 0;
-	}
+				k = 1;
+			}
+		if (k)
+			emit_return();
+		redo = relax_jumps();
+		if (!redo && fill_tables())
+			redo = wide_tables = 1;
+	} while (redo);
 }
 
 void emit_divide_helper(int u)
@@ -837,7 +1121,12 @@ void emit_divide_helper(int u)
 	}
 	emit_mov(0, 4);
 	emit_mov_imm(1, 0);
-	emit16(0x0019); /* div0u */
+	emit_rr(0x600D, 2, 4);
+	emit_rr(0x3000, 2, 4); /* 16 steps are enough for 16 bits */
+	emit16(0x8F02);        /* bf/s to the first step */
+	emit16(0x0019);        /* div0u */
+	emit16(0xA020);        /* bra to the 17th */
+	emit16(0x4028);        /* shll16 r0 */
 	for (i = 0; i < 32; i++) {
 		emit16(0x4024);
 		emit_rr(0x3004, 1, 5);

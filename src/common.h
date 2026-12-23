@@ -27,7 +27,7 @@
 #else
 /* 960K device build */
 #define SOURCE_MAX    49152 /* one 8 KB window per open file */
-#define CODE_MAX      65536 /* .text of one object */
+#define CODE_MAX      81920 /* .text of one object */
 #define DATA_MAX      16384 /* window on .data */
 #define STRING_MAX    8192  /* window on string literals */
 #define POOL_MAX      28672
@@ -41,8 +41,8 @@
 #define SWITCH_MAX    800
 #define MAXW          35 /* MAXV / 32, rounded up */
 #define MAXB          400
-#define SETS          8192
-#define MATRIX        32768
+#define SETS          4096
+#define MATRIX        20352 /* a triangle of MAXV rows */
 #define FIXUP_MAX     2800
 #define JUMP_MAX      600
 #define TABLE_FIX_MAX 800
@@ -53,6 +53,7 @@
 #define INPUT_MAX    32
 #define FILE_DEPTH   12
 #define TOKEN_MAX    2048
+#define HASH_MAX     128
 
 enum { TVOID, TCHAR, TSHORT, TINT, TPTR, TARR, TSTRUCT, TFUNC, TFLOAT };
 enum { SLOCAL, SGLOBAL, SFUNC, SENUM, STYPEDEF, STAG, SMEMBER };
@@ -94,6 +95,7 @@ enum {
 	NCOMMA,
 	NCAST,
 	NFUNCADDR,
+	NVARARGS,
 	NCOPY,
 	SEXPR,
 	SIF,
@@ -112,22 +114,25 @@ enum {
 };
 
 struct Type {
-	int kind, size, align, uns;
+	int size;
+	short kind, align;
+	char uns, vol;
 	struct Type *base;
 	struct Sym *members;
 };
 struct Sym {
+	char kind, address_taken;
+	/* Global binding */
+	char section, is_static, defined;
+	char byref; /* Pointer to caller's struct copy */
 	char *name;
 	struct Type *type;
-	struct Sym *next;
-	int kind, offset, vreg, uses, address_taken;
+	struct Sym *next, *chain; /* chain: globals with the same hash */
+	int offset, vreg, uses;
 	int value;
 	struct Node *body;
 	struct Sym *params, *locals, *next_local;
-
-	/* Global binding and object file index */
-	int section, is_static, defined, index;
-	int byref; /* Pointer to caller's struct copy */
+	int index; /* in the object file */
 	char *sig; /* f float, i integer, . varargs */
 };
 struct Node {
