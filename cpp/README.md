@@ -1,30 +1,27 @@
 # sh4cpp - the C++ front end
 
-`sh4cpp` is the second executable of SH4CC (the MSVC `cl` + `c1xx` arrangement the project
-asked for). It lowers a Borland C++ 3/4-era subset of C++ to C, and `sh4cc` compiles the
-result. `sh4cxx` runs both: `sh4cxx -I dir file.cpp -o file.obj`.
+`sh4cc -P` runs the preprocessor, `sh4cpp` turns C++ into C, `sh4cc` compiles that. `cpp/sh4cxx` does
+all three, and links. [doc/CPP.TXT](../doc/CPP.TXT) is the manual, [doc/ABI.TXT](../doc/ABI.TXT) describes
+objects and names.
 
-Supported: classes and structs with member functions (inline or `Class::method`),
-public/private/protected (parsed, not enforced), constructors with base and member
-initialiser lists, destructors (run at scope exit, `return`, `delete`), single inheritance,
-virtual functions (one vptr per object, one vtable per class), implicit `this`,
-`Base::method()` calls, default arguments, references (lowered to pointers), `new`/`new[]`/
-`delete`/`delete[]`, overloaded methods (mangled by parameter types), static data members and
-methods, `friend` (ignored), `const int` constants (lowered to enums), `bool`/`true`/`false`
-(unless the program declares them itself), declarations after statements and in `for(...)`,
-and `cout << ...` / `cin >> ...` on the small runtime in `neptune/iostream.c`.
+| file | |
+|---|---|
+| `sh4cpp.c` | start, options, `-init`; includes the rest |
+| `src/base.c` | memory, text buffers, words of the input, types |
+| `src/names.c` | scopes, lookup, layout of classes, decorated names |
+| `src/ctext.c` | expressions as trees, and as C text |
+| `src/convert.c` | conversions, choice of overloads, calls, temporaries |
+| `src/expr.c` | parsing of expressions, new, delete, casts |
+| `src/template.c` | arguments, deduction, instances, qualified names |
+| `src/decl.c` | declarations, classes, templates |
+| `src/stmt.c` | statements, initializers, destructors, functions |
+| `src/output.c` | vtables, thunks, RTTI, file level, order of the output |
 
-Not supported (an error is reported): templates, exceptions, namespaces, multiple/virtual
-inheritance, operator overloading, RTTI, global objects that need constructors, temporaries
-of class type. Overloaded free functions are not mangled. `#include "x.h"` files are expanded
-by sh4cpp itself (so classes in headers are seen); `<...>` includes go through to sh4cc, but sh4cpp also reads
-their `typedef` names (windows.h: `HWND`, `LPRECT`) so they parse as types. Nested classes are hoisted to file scope.
-`PASCAL FAR NEAR CALLBACK WINAPI _export` and the other calling-convention words are ignored; a leading `::` is dropped.
+A function body is read twice: skipped when it is met, and compiled when the function is needed, with the
+scope it was written in. That is how members may use what the class declares later, and it is the whole
+of the template mechanism: an instance is the same words with other meanings for the parameters.
 
-The generated C is readable: `Point::Show` becomes `Point__Show(Point *this)`, a base class is
-the first member `__b`, the vptr is `__vptr`. Struct arguments use sh4cc's by-value ABI.
+Trees are thrown away after each function. Types, names and text stay.
 
-Tested by `make test` (tests/cxx1.cpp, output compared with g++ on the host) and by compiling
-the BC45 DOS C++ samples (VPOINT, VCIRC, LIST2, DEF2, MYMAIN, MYFUNCS).
-Also compiled and linked: Borland's Windows 3.1 `WHELLO.CPP` (classes, virtual, static members, nested struct
-with constructor, `LineDDA` callback). Not run on a device.
+`make check` runs `test/cpp`: programs whose output must be g++'s, names and sizes that must be
+Microsoft's (as clang makes them), and sh4cpp built by sh4cc.

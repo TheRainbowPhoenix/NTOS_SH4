@@ -8,7 +8,7 @@ all: $(TOOLS)
 sh4cc$(EXE): sh4cc.c $(COMMON) asm/sh4enc.c rt/softfp.c $(wildcard src/*)
 asmsh_lite$(EXE): asm/asmsh_lite.c $(COMMON) asm/sh4enc.c
 shlink$(EXE): shlink.c $(COMMON)
-sh4cpp$(EXE): cpp/sh4cpp.c
+sh4cpp$(EXE): cpp/sh4cpp.c $(wildcard cpp/src/*) rt/host.h rt/rsp.h
 $(TOOLS):
 	$(CC) $(CFLAGS) $< $(LDFLAGS) -o $@
 
@@ -88,6 +88,14 @@ check: all $(SIM)
 	$(CC) -O0 -w -fwrapv -fsigned-char -fshort-wchar test/int64.c -o build/int64ref
 	./build/int64ref | cmp - build/int64.txt
 	@echo PASS int64 packed words
+	python3 test/cpp/check.py
+	./sh4cc cpp/sh4cpp.c -o build/sh4cpp.o
+	$(SIMLINK) -o build/sh4cpp.bin build/simrt.o build/sh4cpp.o
+	./sh4cc -P -D__cplusplus=1 -Iinclude test/cpp/bases.cpp -o build/bases.ii
+	$(SIM) build/sh4cpp.bin -GX -GR build/bases.ii -o build/bases.sh.c
+	./sh4cpp -GX -GR build/bases.ii -o build/bases.pc.c
+	cmp build/bases.sh.c build/bases.pc.c
+	@echo PASS sh4cpp built by sh4cc
 	python3 test/random_c.py 1 $(RANDOM_COUNT) $(CC)
 
 .PHONY: samples

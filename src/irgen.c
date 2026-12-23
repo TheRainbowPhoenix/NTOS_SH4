@@ -240,7 +240,7 @@ int gen_address(struct Node *n)
 			compile_error("not an lvalue");
 		n->sym->uses = 1;
 		address_offset = 0;
-		if (n->sym->section == REL_SYMBOL && !n->sym->defined)
+		if (n->sym->section == REL_SYMBOL && (!n->sym->defined || n->sym->weak))
 			return ir_address(REL_SYMBOL, 0, n->sym);
 		return ir_address(n->sym->section == REL_BSS ? REL_BSS : REL_DATA,
 		                  n->sym->offset, n->sym);

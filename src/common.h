@@ -62,13 +62,14 @@
 #endif
 #define WINDOW       8192
 #define RELOC_BUFFER 128
-#define INPUT_MAX    64
 #ifdef SH4CC_HOST
 #define FILE_DEPTH   40
+#define INPUT_MAX    300
 #define TOKEN_MAX    16384
 #define EXPAND_MAX   262144 /* text of macro invocations being expanded */
 #else
 #define FILE_DEPTH   12
+#define INPUT_MAX    40
 #define TOKEN_MAX    2048
 #define EXPAND_MAX   12288
 #endif
@@ -146,6 +147,7 @@ struct Sym {
 	char kind, address_taken;
 	/* Global binding */
 	char section, is_static, defined;
+	char weak;
 	char byref; /* Pointer to caller's struct copy */
 	char *name;
 	struct Type *type;
@@ -165,7 +167,7 @@ struct Node {
 };
 /* Resume here after #include or macro expansion */
 struct Input {
-	char *resume, *file_name;
+	char *resume, *file_name, *body;
 	int line, is_file, source_mark, expand_mark;
 };
 

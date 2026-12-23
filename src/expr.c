@@ -298,9 +298,23 @@ struct Node *scale_index(struct Node *n, int size)
 }
 
 /* + and - with pointer arithmetic */
+struct Sym *va_last; /* in a function with "..." : the parameter before it, */
+struct Sym *va_next; /* and the variable with the address of the first one behind */
 struct Node *new_add_sub(int op, struct Node *a, struct Node *b)
 {
 	struct Node *n;
+
+	if (va_next && op == NADD && b->op == NNUM) {
+		/* (char *)&last + sizeof(last), the va_start() of other compilers */
+		for (n = a; n->op == NCAST; n = n->lhs)
+			;
+		if (n->op == NADDR && n->lhs->op == NVAR && n->lhs->sym == va_last &&
+		    b->value * (is_pointer(a->type) ? a->type->base->size : 1) == (va_last->type->size + 3 & -4)) {
+			n = new_node(NCAST, new_variable(va_next), 0);
+			n->type = a->type;
+			return n;
+		}
+	}
 
 	if (is_pointer(a->type) && b->type->kind == TLONG)
 		b = convert_long(b, type_int);

@@ -148,6 +148,7 @@ void push_input(char *text, int is_file)
 	inputs[input_depth].file_name = file_name;
 	inputs[input_depth].line = line;
 	inputs[input_depth].is_file = is_file;
+	inputs[input_depth].body = text;
 	inputs[input_depth].expand_mark = next_mark >= 0 ? next_mark : expand_used;
 	next_mark = -1;
 	refill_at = 0;
@@ -950,6 +951,7 @@ void handle_include(void)
 int pack_align = 8;
 char pack_stack[PACK_MAX];
 int pack_depth;
+char pragma_text[256];
 void handle_pragma(void)
 {
 	char word[256];
@@ -957,6 +959,20 @@ void handle_pragma(void)
 
 	read_word(word);
 	pp_space();
+	if (string_equal(word, "startup") || string_equal(word, "exit") || string_equal(word, "init_seg")) {
+		/* Borland's and Microsoft's order of start; for sh4cpp */
+		for (v = 0; pragma_text[v]; v++)
+			;
+		if (v < 160) {
+			pragma_text[v++] = '#';
+			pragma_text[v++] = word[0];
+			pragma_text[v++] = ' ';
+			while (*cursor && *cursor != '\r' && *cursor != '\n' && v < 254)
+				pragma_text[v++] = *cursor++;
+			pragma_text[v++] = '\n';
+			pragma_text[v] = 0;
+		}
+	}
 	if (!string_equal(word, "pack") || *cursor != '(')
 		return;
 	do {
@@ -1000,6 +1016,7 @@ void handle_directive(void)
 		char params[256];
 		int n = 0;
 		int np = -1;
+		int quoted = 0;
 		read_word(word);
 		name = intern_string(word, string_length(word));
 		if (*cursor == '(') {
@@ -1051,9 +1068,16 @@ void handle_directive(void)
 				body[n++] = ' ';
 				continue;
 			}
-			if (*cursor == '/' && cursor[1] == '/')
+			if (*cursor == '"')
+				quoted = !quoted;
+			else if (*cursor == '\\' && cursor[1]) {
+				if (cursor[1] == '"' || cursor[1] == '\\')
+					body[n++] = *cursor++;
+			} else if (*cursor == '\'' && cursor[1] == '"' && cursor[2] == '\'')
+				body[n++] = *cursor++, body[n++] = *cursor++;
+			else if (*cursor == '/' && cursor[1] == '/' && !quoted)
 				break;
-			if (*cursor == '/' && cursor[1] == '*') {
+			if (*cursor == '/' && cursor[1] == '*' && !quoted) {
 				cursor += 2;
 				while (*cursor && !(*cursor == '*' && cursor[1] == '/')) {
 					if (*cursor == '\n')
@@ -1071,6 +1095,18 @@ void handle_directive(void)
 		}
 		while (n && (body[n - 1] == ' ' || body[n - 1] == '\t'))
 			n--;
+		if (np < 0) { /* x ## y in a macro without parameters */
+			for (i = np = 0; i < n; i++)
+				if (body[i] == '#' && i + 1 < n && body[i + 1] == '#') {
+					while (np && body[np - 1] == ' ')
+						np--;
+					for (i++; body[i + 1] == ' ' && i + 1 < n; i++)
+						;
+				} else
+					body[np++] = body[i];
+			n = np;
+			np = -1;
+		}
 		define_macro(name, intern_string(body, n));
 		if (np >= 0)
 			macro_params[macro_count - 1] = intern_string(params, np);
@@ -1226,6 +1262,15 @@ int is_one_of(int c, char *set)
 	return *set;
 }
 
+int is_open_macro(char *body) /* a macro isn't replaced inside its own text */
+{
+	int i;
+
+	for (i = input_depth - 1; i > 0 && !inputs[i].is_file; i--)
+		if (inputs[i].body == body)
+			return 1;
+	return 0;
+}
 int wide_quote; /* just after L */
 int keep_spelling; /* -P: numbers, strings and :: as they are written */
 
@@ -1248,7 +1293,9 @@ int spelling_length(void)
 			p++;
 		return p - cursor;
 	}
-	return c == ':' && p[1] == ':' ? 2 : 0;
+	if (c == '-' && p[1] == '>' && p[2] == '*')
+		return 3;
+	return (c == ':' && p[1] == ':') || (c == '.' && p[1] == '*') ? 2 : 0;
 }
 
 void next_token(void)
@@ -1286,6 +1333,8 @@ void next_token(void)
 			continue;
 		}
 		if (c == '/' && cursor[1] == '/') {
+			while (input_depth > 1 && !inputs[input_depth - 1].is_file)
+				pop_input(); /* made by a macro: the line it stands in is a comment */
 			skip_line();
 			continue;
 		}
@@ -1371,6 +1420,16 @@ void next_token(void)
 		token_text[0] = 0;
 		return;
 	}
+	if (c == '`') { /* a name of any characters, from sh4cpp */
+		for (cursor++; *cursor && *cursor != '`' && token_length < 255;)
+			token_text[token_length++] = *cursor++;
+		if (*cursor != '`')
+			compile_error("name too long");
+		cursor++;
+		token_text[token_length] = 0;
+		token_kind = KID;
+		return;
+	}
 	if (is_identifier_char(c)) {
 		if (c == 'L' && (cursor[1] == '\'' || cursor[1] == '"')) {
 			cursor++;
@@ -1416,7 +1475,7 @@ void next_token(void)
 				next_token();
 				return;
 			}
-		} else if (macro >= 0) {
+		} else if (macro >= 0 && !is_open_macro(macro_body[macro])) {
 			push_input(macro_body[macro], 0);
 			next_token();
 			return;

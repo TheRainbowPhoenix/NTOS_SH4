@@ -1,0 +1,9 @@
+55 rect square
+~Rect 3
+~Shape
+~Rect 5
+~Shape
+~Rect 4
+~Shape
+7 1 9
+6 10 1

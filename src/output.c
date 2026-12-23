@@ -163,7 +163,7 @@ void write_object(char *path)
 		for (s = globals; s; s = s->next)
 			if (needs_symbol(s) && is_local_symbol(s) != pass) {
 				s->index = count++;
-				names += string_length(s->name) + 2;
+				names += string_length(s->name) + 1 + (s->name[0] != '?');
 			}
 		if (!pass)
 			first_global = count;
@@ -200,14 +200,15 @@ void write_object(char *path)
 				j = symbol_section(s);
 				elf_symbol(offset, j ? s->offset : 0,
 				           s->kind == SGLOBAL ? s->type->size : 0,
-				           (pass ? 16 : 0) + (s->kind == SFUNC ? 2 : 1), j);
-				offset += string_length(s->name) + 2;
+				           (pass ? s->weak ? 32 : 16 : 0) + (s->kind == SFUNC ? 2 : 1), j);
+				offset += string_length(s->name) + 1 + (s->name[0] != '?');
 			}
 	elf_byte(0);
 	for (pass = 0; pass < 2; pass++)
 		for (s = globals; s; s = s->next)
 			if (needs_symbol(s) && is_local_symbol(s) != pass) {
-				elf_byte('_');
+				if (s->name[0] != '?') /* Microsoft's C++ names stand alone */
+					elf_byte('_');
 				elf_bytes(s->name, string_length(s->name) + 1);
 			}
 	elf_bytes(section_names, 62);

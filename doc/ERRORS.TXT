@@ -251,8 +251,12 @@ symbol defined twice            Two modules define it, or one is on the
                                 command line twice. In a header write
                                 extern.
 
-too many objects, symbols,      192 objects, 2,048 names.
-relocations
+not a library, damaged library  Only ar archives, as shlink -f lib and
+                                others' ar make them.
+
+too many objects, symbols,      192 objects, 3,072 names, 8 libraries.
+libraries, relocations          Members of a library count if they are
+                                used. Put your modules into one.
 
 undefined symbol                A module or library is missing. If the
                                 name is ___lldiv or another with ll in
@@ -260,6 +264,50 @@ undefined symbol                A module or library is missing. If the
                                 like, rt/softfp.c.
 
 unknown format                  -f elf, edl, bin or exe.
+
+
+SH4CPP
+------------------------------------------------------------------------
+
+    A message names the file, the line and the word that was next. For
+    a mistake inside a template or a function made for one, the lines
+    below it say what was being made and who wanted it:
+
+        sh4cpp: list.h:40: ';': this operator isn't defined for class Pair
+        sh4cpp:   in List<Pair>::sort, needed at main.cpp:12
+
+    One mistake ends the run.
+
+a class is needed on the left   The object is a pointer (use ->), or
+                                its class was only declared.
+
+declared but not defined        A template without its body. Include
+                                that, too.
+
+expected ;                      Often the word before is an unknown
+                                type. Is a header or a -D missing?
+
+no function fits, no            The types of the arguments are in the
+constructor fits                message. Look for a missing const, or
+                                for a conversion too many.
+
+not supported, x86 code can't   See CPP.TXT.
+be translated
+
+out of memory                   Only in the program built for the SH4.
+                                Compile on a PC.
+
+    SH4CC says                  Then
+    --------------------------------------------------------------------
+    static assertion failed     The C structure isn't as large as SH4CPP
+                                computed. This is our mistake: please
+                                send us the source.
+
+    SHLINK says                 Then
+    --------------------------------------------------------------------
+    undefined symbol: ??2@...   Link rt/cxxrt.c.
+    ?name@@... of a C function  Its header doesn't say extern "C".
+                                Give the directory with -C.
 
 
 ASMSH

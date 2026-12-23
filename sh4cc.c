@@ -64,7 +64,7 @@ int number_text(char *out, int value)
 void write_preprocessed(char *path)
 {
 	int fd = open(path, OUTPUT_FLAGS, 0644);
-	int at = 0, out_line = 0;
+	int at = 0, out_line = 0, pack = 8;
 	char *name = 0, *s;
 	char *buffer = code; /* free as nothing is compiled */
 
@@ -75,6 +75,16 @@ void write_preprocessed(char *path)
 		if (at > CODE_MAX - TOKEN_MAX - 600) {
 			write(fd, buffer, at);
 			at = 0;
+		}
+		if (pack != pack_align || *pragma_text) {
+			for (s = pack != pack_align ? "\n#p " : "\n"; *s; s++)
+				buffer[at++] = *s;
+			if (pack != pack_align)
+				buffer[at++] = '0' + (pack = pack_align), buffer[at++] = '\n';
+			for (s = pragma_text; *s; s++)
+				buffer[at++] = *s;
+			*pragma_text = 0;
+			name = 0;
 		}
 		if (file_name != name || line != out_line) {
 			buffer[at++] = '\n';

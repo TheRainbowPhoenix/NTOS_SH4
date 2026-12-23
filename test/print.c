@@ -15,6 +15,8 @@ int printf(char *f, ...)
 		zero = *++f == '0';
 		for (width = 0; *f >= '0' && *f <= '9'; f++)
 			width = width * 10 + *f - '0';
+		if (*f == 'l')
+			f++;
 		if (*f == 's') {
 			for (s = (char *)*a++; *s; s++)
 				write(1, s, 1);

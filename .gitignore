@@ -3,5 +3,7 @@
 /shlink
 /asmsh_lite
 /*.exe
-dist
+/sh4cc-big
+/sh4cpp
+/dist
 __pycache__

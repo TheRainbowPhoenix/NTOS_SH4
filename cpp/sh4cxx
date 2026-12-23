@@ -1,21 +1,43 @@
 #!/bin/sh
-# sh4cxx: C++ driver = sh4cpp (C++ subset -> C) followed by sh4cc.
-# usage: sh4cxx [-Idir ...] input.cpp -o output.obj
-here=$(dirname "$0")/..
-src= ; out= ; opts=
+# sh4cxx: compile C++ modules, and link them.
+#   sh4cxx [-Idir] [-Dname] [-GX] [-GR] [-n] -c file.cpp [-o file.o]
+#   sh4cxx [options] file.cpp|file.o|file.lib ... -o program [-- what shlink needs besides]
+# -C dir is -I for the headers of a C library, whose functions keep their plain names.
+# -GX destroys objects that an exception passes, -GR adds run-time type information.
+bin=$(cd "$(dirname "$0")/.." && pwd)
+out= ; inc= ; cpp= ; only= ; files= ; link=
 while [ $# -gt 0 ]; do
   case "$1" in
     -o) out=$2; shift ;;
-    -I) opts="$opts -I $2"; shift ;;
-    -I*) opts="$opts $1" ;;
-    *) src=$1 ;;
+    -c) only=1 ;;
+    -I) inc="$inc -I $2"; shift ;;
+    -I*|-D*) inc="$inc $1" ;;
+    -C) inc="$inc -I $2"; cpp="$cpp -C $2"; shift ;;
+    -G*|-n) cpp="$cpp $1" ;;
+    --) shift; link="$*"; break ;;
+    -*) echo "sh4cxx: unknown option $1" >&2; exit 2 ;;
+    *) files="$files $1" ;;
   esac
   shift
 done
-[ -n "$src" ] || { echo "usage: sh4cxx [-Idir] input.cpp -o output.obj" >&2; exit 2; }
-[ -n "$out" ] || out=$(basename "$src" | sed 's/\.[^.]*$//').obj
-tmp=${TMPDIR:-/tmp}/sh4cxx.$$.c
-"$here/sh4cpp" $opts "$src" -o "$tmp" || exit 1
-"$here/sh4cc" $opts "$tmp" -o "$out"; rc=$?
-rm -f "$tmp"
-exit $rc
+[ -n "$files" ] || { sed -n '2,6s/^# *//p' "$0" >&2; exit 2; }
+tmp=${TMPDIR:-/tmp}/sh4cxx.$$; mkdir -p "$tmp" || exit 1
+trap 'rm -rf "$tmp"' 0
+compile() { # source object
+  "$bin/sh4cc" -P -D__cplusplus=1 $inc -I "$bin/include" "$1" -o "$tmp/x.ii" &&
+  "$bin/sh4cpp" $cpp "$tmp/x.ii" -o "$tmp/$(basename "$1" | sed 's/\.[^.]*$//').c" &&
+  "$bin/sh4cc" "$tmp/$(basename "$1" | sed 's/\.[^.]*$//').c" -o "$2"
+}
+objects=
+for f in $files; do
+  case "$f" in
+    *.o|*.obj|*.OBJ|*.lib|*.LIB|*.a) objects="$objects $f" ;;
+    *) o=$(basename "$f" | sed 's/\.[^.]*$//').o
+       if [ -n "$only" ]; then compile "$f" "${out:-$o}" || exit 1
+       else compile "$f" "$tmp/$o" || exit 1; objects="$objects $tmp/$o"; fi ;;
+  esac
+done
+[ -n "$only" ] && exit 0
+"$bin/sh4cpp" -init "$tmp/init.c" $objects && "$bin/sh4cc" "$tmp/init.c" -o "$tmp/init.o" &&
+"$bin/sh4cc" "$bin/rt/cxxrt.c" -o "$tmp/cxxrt.o" &&
+"$bin/shlink" $link -o "${out:-a.out}" $objects "$tmp/init.o" "$tmp/cxxrt.o"

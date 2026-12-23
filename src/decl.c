@@ -44,6 +44,7 @@ void skip_parentheses(void)
 	}
 }
 
+int saw_weak;
 /* Nonzero for static */
 int skip_qualifiers(void)
 {
@@ -59,6 +60,8 @@ int skip_qualifiers(void)
 		else if (token_key == KEY_ATTRIBUTE || token_key == KEY_DECLSPEC) {
 			next_token();
 			expect("(");
+			if (token_is("selectany")) /* the linker keeps one of several */
+				saw_weak = 1;
 			skip_parentheses();
 			continue;
 		} else if (!token_key || token_key > KEY_IGNORED)
@@ -1105,6 +1108,7 @@ int parse_function(struct Type *result, char *name, int is_static)
 	locals = 0;
 	if (is_static)
 		f->is_static = 1;
+	f->weak |= saw_weak;
 	node_mark = node_count;
 	in_function = 1;
 	local_symbols = 0;
@@ -1206,7 +1210,8 @@ int parse_function(struct Type *result, char *name, int is_static)
 		variadic = 0;
 		for (v = params; v; v = v->next_local)
 			variadic++;
-		v = new_symbol("__va_next", SLOCAL, pointer_to(type_char));
+		va_last = last;
+		v = va_next = new_symbol("__va_next", SLOCAL, pointer_to(type_char));
 		v->next = locals;
 		locals = v;
 		f->locals = v;
@@ -1241,6 +1246,7 @@ int parse_function(struct Type *result, char *name, int is_static)
 			error_detail(goto_names[sig_length]);
 			compile_error(": label not defined");
 		}
+	va_next = 0;
 	f->defined = 1;
 	gen_function(f);
 	/* Save return type before freeing locals */
@@ -1277,6 +1283,7 @@ void parse_toplevel(void)
 	}
 	saw_extern = 0;
 	saw_volatile = 0;
+	saw_weak = 0;
 	is_static = skip_qualifiers();
 	declared_asm = accept("__asm__");
 	if (declared_asm && skip_qualifiers())
@@ -1314,8 +1321,11 @@ void parse_toplevel(void)
 			continue;
 		}
 		s = find_global(name);
+		if (s)
+			s->weak |= saw_weak;
 		if (!s) {
 			s = add_global(name, SGLOBAL, type);
+			s->weak = saw_weak;
 			s->is_static = is_static;
 			s->value = is_extern;
 		} else if (!is_extern) {
@@ -1326,6 +1336,7 @@ void parse_toplevel(void)
 		if (accept("=")) {
 			if (s->defined == 1)
 				compile_error("redefinition");
+			s->weak |= saw_weak;
 			if (s->defined)
 				init_value(type, s->offset);
 			else

@@ -171,8 +171,15 @@ SH-Compiler Toolchain                                      User's Guide
     -e name      Entry symbol as spelled in the object, e.g. _start.
     -map         Print the addresses of global symbols.
     -M file      Write the map to a file.
+    -f lib       Collect the objects in a library (an ar archive).
     -l file      Library object providing fallback definitions.
-                 Supply an object filename, not an archive name.
+
+    A name that ends in .a or .lib is a library. Of its members those
+    are linked that define a missing name. Your own definition wins
+    over a library's. The place on the command line doesn't matter.
+
+        ./shlink -f lib -o rt.lib softfp.o int64.o print.o
+        ./shlink -f bin -o demo.bin demo.o rt.lib
 
     For bare code, give both -base and -e. The entry option selects the
     first instruction to execute. It does not move that code to the

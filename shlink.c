@@ -8,7 +8,8 @@
 
 #define ARENA_MAX        786432 /* all input files */
 #define OBJECT_MAX       192
-#define GLOBAL_MAX       2048
+#define GLOBAL_MAX       3072
+#define LIBRARY_MAX      8
 #define EDL_ORIGIN       0x8C700000
 #define EDL_LENGTH       0x000F0000
 #define PE_IMAGE_BASE    0x00400000
@@ -89,11 +90,25 @@ int section_count(char *object)
 	return get_half(object + 48);
 }
 
+void add_object(char *path, int start)
+{
+	char *p = arena + start;
+	int size = arena_used - start;
+
+	if (object_count >= OBJECT_MAX)
+		fail("too many objects", 0);
+	if (size < 52 || p[0] != 127 || p[1] != 'E' || p[4] != 1 || p[5] != 2 ||
+	    get_half(p + 16) != ELF_REL || get_half(p + 18) != ELF_SH)
+		fail("not a big-endian SH ELF object", path);
+	if (get_half(p + 46) != 40 || get_word(p + 32) < 0 ||
+	    get_word(p + 32) + 40 * get_half(p + 48) > size)
+		fail("damaged object", path);
+	objects[object_count] = p;
+	object_names[object_count++] = path;
+}
 void load_object(char *path)
 {
-	int fd, n;
-	char *p;
-	int start, size;
+	int fd, n, start;
 
 	if (object_count >= OBJECT_MAX)
 		fail("too many objects", 0);
@@ -108,16 +123,7 @@ void load_object(char *path)
 	close(fd);
 	if (arena_used >= ARENA_MAX)
 		fail("input too large", path);
-	p = arena + start;
-	size = arena_used - start;
-	if (size < 52 || p[0] != 127 || p[1] != 'E' || p[4] != 1 || p[5] != 2 ||
-	    get_half(p + 16) != ELF_REL || get_half(p + 18) != ELF_SH)
-		fail("not a big-endian SH ELF object", path);
-	if (get_half(p + 46) != 40 || get_word(p + 32) < 0 ||
-	    get_word(p + 32) + 40 * get_half(p + 48) > size)
-		fail("damaged object", path);
-	objects[object_count] = p;
-	object_names[object_count++] = path;
+	add_object(path, start);
 }
 
 /* 0 text, 1 read-only, 2 data, 3 bss, -1 not loaded */
@@ -162,6 +168,141 @@ int find_global(char *name)
 		if (global_name[i][0] == name[0] && string_equal(global_name[i], name))
 			return i;
 	return -1;
+}
+
+/* ---- libraries: ar archives, of which only the needed members are linked ---- */
+char *libraries[LIBRARY_MAX];
+int library_count;
+/* what the object defines (1) and wants (0), in global_name and global_lib until resolve_symbols() */
+void note_names(char *object)
+{
+	int i, n = find_symbol_table(object), g;
+	char *s;
+
+	for (i = 1; i < n; i++) {
+		s = symbol_table + 16 * i;
+		if (!((s[12] & 255) >> 4))
+			continue;
+		g = find_global(symbol_names + get_word(s));
+		if (g < 0) {
+			if (global_count >= GLOBAL_MAX)
+				fail("too many symbols", 0);
+			g = global_count++;
+			global_name[g] = symbol_names + get_word(s);
+			global_lib[g] = 0;
+		}
+		if (get_half(s + 14))
+			global_lib[g] = 1;
+	}
+}
+int is_needed(char *object)
+{
+	int i, n = find_symbol_table(object), g;
+	char *s;
+
+	for (i = 1; i < n; i++) {
+		s = symbol_table + 16 * i;
+		if (!((s[12] & 255) >> 4) || !get_half(s + 14))
+			continue;
+		g = find_global(symbol_names + get_word(s));
+		if (g >= 0 && !global_lib[g])
+			return 1;
+	}
+	return 0;
+}
+int read_some(int fd, char *p, int size)
+{
+	int n, got = 0;
+
+	while (got < size && (n = read(fd, p + got, size - got)) > 0)
+		got += n;
+	return got;
+}
+int search_library(char *path) /* how many members were added */
+{
+	int fd = open(path, 0, 0), size, start, i, added = 0;
+	char head[60], *p;
+
+	if (fd < 0)
+		fail("cannot open", path);
+	if (read_some(fd, head, 8) != 8 || head[0] != '!' || head[1] != '<')
+		fail("not a library", path);
+	while (read_some(fd, head, 60) == 60) {
+		size = 0;
+		for (i = 48; i < 58 && head[i] >= '0' && head[i] <= '9'; i++)
+			size = size * 10 + head[i] - '0';
+		start = arena_used = round_up(arena_used, 4);
+		size += size & 1;
+		if (arena_used + size >= ARENA_MAX)
+			fail("input too large", path);
+		p = arena + start;
+		if (read_some(fd, p, size) != size)
+			fail("damaged library", path);
+		if (size < 52 || p[0] != 127 || p[1] != 'E')
+			continue; /* its index */
+		arena_used += size;
+		add_object(path, start);
+		if (is_needed(p)) {
+			note_names(p);
+			object_lib[object_count - 1] = 1;
+			added++;
+		} else {
+			object_count--;
+			arena_used = start;
+		}
+	}
+	close(fd);
+	return added;
+}
+void search_libraries(void)
+{
+	int i, again = library_count;
+
+	for (i = 0; library_count && i < object_count; i++)
+		note_names(objects[i]);
+	while (again)
+		for (again = i = 0; i < library_count; i++)
+			again += search_library(libraries[i]);
+	global_count = 0;
+}
+/* shlink -f lib */
+int write_library(char *output, int count, char **names)
+{
+	char head[60];
+	int i, j, k, n, start;
+
+	if (!elf_open(output))
+		fail("cannot open output", output);
+	elf_bytes("!<arch>\n", 8);
+	for (i = 0; i < count; i++) {
+		for (j = 0; j < 60; j++)
+			head[j] = ' ';
+		for (j = k = 0; names[i][j]; j++)
+			if (names[i][j] == '/' || names[i][j] == '\\')
+				k = j + 1;
+		for (j = 0; j < 15 && names[i][k]; j++)
+			head[j] = names[i][k++];
+		head[j] = '/';
+		head[16] = head[28] = head[34] = head[40] = '0';
+		start = arena_used;
+		object_count = i; /* its own place in the list of names */
+		load_object(names[i]);
+		n = arena_used - start;
+		for (j = 0, k = 1; n / k >= 10; j++)
+			k *= 10;
+		for (j = 48; k; k /= 10)
+			head[j++] = '0' + n / k % 10;
+		head[58] = '`';
+		head[59] = '\n';
+		elf_bytes(head, 60);
+		elf_bytes(arena + start, n);
+		if (n & 1)
+			elf_bytes("\n", 1);
+		arena_used = 0;
+	}
+	if (!elf_close())
+		fail("cannot write", output);
+	return 0;
 }
 
 /* Pass 1. Final addresses in sh_addr */
@@ -226,7 +367,7 @@ void resolve_symbols(void)
 			if (g >= 0) {
 				if (bind == 2 || object_lib[o])
 					continue;
-				if (global_lib[g]) {
+				if (global_lib[g] || (global_entry[g][12] & 255) >> 4 == 2) {
 					global_entry[g] = s;
 					global_lib[g] = 0;
 					continue;
@@ -754,6 +895,15 @@ static int entry_address(char *entry_name)
 	return get_word(global_entry[g] + 4);
 }
 
+int is_library(char *path)
+{
+	int n = 0;
+
+	while (path[n])
+		n++;
+	return (n > 2 && path[n - 2] == '.' && (path[n - 1] | 32) == 'a') ||
+	       (n > 4 && path[n - 4] == '.' && (path[n - 3] | 32) == 'l' && (path[n - 2] | 32) == 'i' && (path[n - 1] | 32) == 'b');
+}
 static int tool_main(int argc, char **argv)
 {
 	int i;
@@ -761,6 +911,7 @@ static int tool_main(int argc, char **argv)
 	char *entry_name = 0;
 	int flat = 0;
 	int map = 0;
+	int lib = 0;
 	char *mapname = 0;
 	int have_base = 0;
 	int entry;
@@ -776,6 +927,8 @@ static int tool_main(int argc, char **argv)
 				flat = 1;
 			else if (string_equal(argv[i], "exe"))
 				pe = 1;
+			else if (string_equal(argv[i], "lib"))
+				lib = 1;
 			else if (!string_equal(argv[i], "edl") && !string_equal(argv[i], "elf"))
 				fail("unknown format", argv[i]);
 		} else if (string_equal(argv[i], "-base") && i + 1 < argc) {
@@ -792,11 +945,21 @@ static int tool_main(int argc, char **argv)
 			object_lib[object_count - 1] = 1;
 		} else if (argv[i][0] == '-')
 			fail("unknown option", argv[i]);
-		else
+		else if (lib) {
+			if (lib > OBJECT_MAX)
+				fail("too many objects", 0);
+			object_names[lib++ - 1] = argv[i];
+		} else if (is_library(argv[i])) {
+			if (library_count >= LIBRARY_MAX)
+				fail("too many libraries", 0);
+			libraries[library_count++] = argv[i];
+		} else
 			load_object(argv[i]);
 	}
+	if (lib && output)
+		return write_library(output, lib - 1, object_names);
 	if (!output || !object_count) {
-		say("usage: shlink [-f elf|edl|bin|exe] [-e symbol] [-base address] [-map] -o output input.obj "
+		say("usage: shlink [-f elf|edl|bin|exe|lib] [-e symbol] [-base address] [-map] -o output input.obj "
 		    "...\n");
 		return 2;
 	}
@@ -809,6 +972,7 @@ static int tool_main(int argc, char **argv)
 		fail("base must be 4-byte aligned", 0);
 	stub = flat ? 12 : 0;
 
+	search_libraries();
 	layout();
 	resolve_symbols();
 	if (!flat && !pe && image_end - base > EDL_LENGTH)

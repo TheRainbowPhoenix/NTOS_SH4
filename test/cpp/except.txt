@@ -1,0 +1,12 @@
+~T0 [int 42] ~T100 [again 42]
+~T1 ~T101 [text]
+~T2 [Big big 99 s2] ~T102 ret -1
+~T3 [Err 7] ~T103 ret 2
+~T4 ~T104 [...]
+~T5 ~T105 [ptr 5]
+~T6 [Err 5] ~T106 ret 2
+~T7 ~T107 ret 3
+nested 2
+1 1 1 1
+1
+1 0 1
