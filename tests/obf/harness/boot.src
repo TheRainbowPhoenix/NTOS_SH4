@@ -1,0 +1,17 @@
+; minimal bare startup for the classpad machine, DSP enabled
+	.section P,CODE
+	.import _main
+.global _start
+_start:
+	mov.l @(Lmask,pc),r0
+	ldc r0,sr
+	mov.l @(Lstack,pc),r15
+	mov.l @(Lmain,pc),r0
+	jsr @r0
+	nop
+Lhalt:	bra Lhalt
+	nop
+.align 4
+Lmask:	.long 0x400010f0   ; MD=1, IMASK=0xf, DSP=1
+Lstack:	.long 0x8c0ffff0
+Lmain:	.long _main

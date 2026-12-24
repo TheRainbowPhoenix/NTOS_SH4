@@ -1,0 +1,6 @@
+	.section P,CODE
+.global _ubc_gate
+_ubc_gate:            ; simulate a debugger that owns the UBC: gate never clears
+	mov #1,r0
+	rts
+	nop

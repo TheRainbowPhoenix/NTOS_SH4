@@ -1,0 +1,18 @@
+; vm_icbi(r4=start, r5=end): write back dirty data then invalidate I-cache
+	.section P,CODE
+.global _vm_icbi
+_vm_icbi:
+	mov #-32,r2
+	and r2,r4          ; align start down to 32
+Lloop:
+	cmp/hs r5,r4
+	bt Ldone
+	ocbwb @r4          ; flush data (so the JIT writes reach memory)
+	icbi @r4           ; invalidate instruction cache line
+	add #32,r4
+	bra Lloop
+	nop
+Ldone:
+	synco
+	rts
+	nop

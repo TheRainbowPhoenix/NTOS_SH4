@@ -1,0 +1,71 @@
+; ubc_gate(): returns 0 only if a hardware UBC break fired on the gate fetch.
+; A debugger that owns the UBC, or that single-steps past it, leaves the flag
+; at its unhealthy value and the caller's decryption key comes out wrong.
+	.section P,CODE
+.global _ubc_gate
+_ubc_gate:
+	mov.l Ldbh,r0
+	ldc r0,dbr            ; DBR = handler
+	mov #1,r2
+	mov.l Lcbcr,r3
+	mov.l r2,@r3          ; CBCR = 1 (UBDE: break vectors to DBR)
+	mov.l Lgatep,r0
+	mov.l Lbara,r3
+	mov.l r0,@r3          ; BARA = &gate
+	mov #0,r2
+	mov.l Lbamr,r3
+	mov.l r2,@r3          ; BAMR = 0
+	mov.l Lbbra,r3
+	mov.l Lbbrav,r2
+	mov.l r2,@r3          ; BBRA = (1<<13)|1  (pre-break, BIE)
+	mov.l Lflag,r3
+	mov #1,r2
+	mov.l r2,@r3          ; flag = 1 (unhealthy)
+	mov.l Lcrr,r3
+	mov.l Lcrrv,r2
+	mov.l r2,@r3          ; CRR = fetch|read|CE  -> arm
+	nop
+	nop
+Lgate:
+	nop                   ; fetching this triggers the break
+	nop
+	mov #0,r2
+	mov.l Lcrr,r3
+	mov.l r2,@r3          ; disarm
+	mov.l Lflag,r3
+	mov.l @r3,r0          ; return flag (0 if the handler ran)
+	rts
+	nop
+.align 4
+Ldbh:   .long _ubc_dbh
+Lcbcr:  .long 0xff200620
+Lbara:  .long 0xff200008
+Lbamr:  .long 0xff20000c
+Lbbra:  .long 0xff200004
+Lbbrav: .long 0x2001
+Lcrr:   .long 0xff200000
+Lcrrv:  .long 0x13
+Lgatep: .long Lgate
+Lflag:  .long _ubc_flag
+
+; break handler (runs in the banked register set; no stack use)
+.align 4
+.global _ubc_dbh
+_ubc_dbh:
+	mov.l Hflag,r0
+	mov #0,r1
+	mov.l r1,@r0          ; flag = 0 (healthy)
+	mov.l Hcrr,r0
+	mov.l r1,@r0          ; CRR = 0 (disable so RTE does not re-break)
+	mov.l Hccmfr,r0
+	mov.l r1,@r0          ; CCMFR = 0 (clear the match flag)
+	rte
+	nop
+.align 4
+Hflag:  .long _ubc_flag
+Hcrr:   .long 0xff200000
+Hccmfr: .long 0xff200600
+
+	.section BSS,DATA
+.global _ubc_flag
+_ubc_flag: .long 0
