@@ -610,13 +610,26 @@ struct Node *parse_statement_expression(void)
 
 int init_node(struct Type *type, int offset, struct Node *n);
 
+struct Node *first_value;
+int first_marks[3];
+
 void init_scalar(struct Type *type, int offset)
 {
 	int node_mark = node_count;
 	int type_mark = type_count;
 	int local_mark = local_types;
+	struct Node *n = first_value;
 
-	if (init_node(type, offset, parse_ternary()))
+	if (n) { /* read already, to see whether it is a structure */
+		first_value = 0;
+		node_mark = first_marks[0];
+		type_mark = first_marks[1];
+		local_mark = first_marks[2];
+	} else
+		n = parse_ternary();
+	if (is_aggregate(n->type) && !is_long(n->type) && n->op != NSTR && n->type->kind == TSTRUCT)
+		compile_error("a structure does not fit here");
+	if (init_node(type, offset, n))
 		return; /* kept for run time */
 	node_count = node_mark;
 	type_count = type_mark;
@@ -687,7 +700,13 @@ void init_bits(struct Sym *member, int offset)
 	int size = member->type->size;
 	int i, value;
 
-	value = parse_constant();
+	if (first_value) {
+		if (first_value->op != NNUM)
+			compile_error("constant expected");
+		value = first_value->value;
+		first_value = 0;
+	} else
+		value = parse_constant();
 	if (width < 32)
 		value &= (1 << width) - 1;
 	value <<= member->index >> 6;
@@ -785,6 +804,29 @@ int init_value(struct Type *type, int offset)
 		}
 		return count;
 	}
+	if (late_object && type->kind == TSTRUCT && (first_value || token_kind != KSTR)) {
+		/* a whole structure, or the first of its members */
+		struct Node *n = first_value, *to;
+
+		if (!n) {
+			first_marks[0] = node_count;
+			first_marks[1] = type_count;
+			first_marks[2] = local_types;
+			n = parse_ternary();
+		}
+		first_value = 0;
+		if (n->type->kind == TSTRUCT && n->type->members == type->members) {
+			to = new_node(NADDR, new_variable(late_object), 0);
+			late_object->address_taken = 1;
+			to->type = pointer_to(type);
+			to = new_node(NADD, to, new_number(offset - late_base));
+			to->type = pointer_to(type);
+			n = new_copy(new_deref(to), n, type);
+			append_statement(&late_head, &late_tail, new_node(SEXPR, n, 0));
+			return 0;
+		}
+		first_value = n;
+	}
 	if (is_aggregate(type) && !is_long(type)) { /* inner braces left out */
 		member = type->members;
 		if (type->kind == TARR && type->base->size)
@@ -810,6 +852,8 @@ int init_value(struct Type *type, int offset)
 	return 0;
 }
 
+int open_array; /* in an array whose end is not known yet */
+
 /* Infer [] bound from static initializer */
 int define_data_object(struct Type **type)
 {
@@ -819,12 +863,16 @@ int define_data_object(struct Type **type)
 	data_size = align_up(data_size, 4);
 	offset = data_size;
 	if (t->kind == TARR && !t->size) {
+		open_array++;
 		count = init_value(t, offset);
+		open_array--;
 		t = array_of(t->base, count);
 		*type = t;
-	} else
+		data_size = offset + t->size;
+	} else {
+		data_size = offset + t->size; /* &(T){ } inside comes after it */
 		init_value(t, offset);
-	data_size = offset + t->size;
+	}
 	return offset;
 }
 
@@ -853,9 +901,18 @@ struct Node *parse_compound_literal(struct Type *type)
 {
 	struct Node *n, *v;
 
-	v = new_temp(type);
 	if (!is_aggregate(type))
 		compile_error("compound literal of a simple type");
+	if (!in_function) { /* a static object without a name */
+		if (open_array)
+			compile_error("compound literal in an array without a size");
+		v = new_variable(new_symbol("", SGLOBAL, type));
+		v->sym->section = REL_DATA;
+		v->sym->offset = define_data_object(&type);
+		v->sym->type = v->type = type;
+		return v;
+	}
+	v = new_temp(type);
 	n = copy_initializer(v->sym, type);
 	v = new_variable(v->sym);
 	while (late_head) {

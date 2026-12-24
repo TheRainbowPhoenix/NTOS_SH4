@@ -259,6 +259,11 @@ static void step(uint32_t cur, int slot)
 		} else if ((op & 255) == 0x26) {
 			pr = rd(R[n], 4);
 			R[n] += 4;
+		} else if ((op & 255) == 0x2A)
+			pr = R[n];
+		else if ((op & 255) == 0x05) {
+			T = R[n] & 1;
+			R[n] = R[n] >> 1 | T << 31;
 		} else if ((op & 255) == 0x00) {
 			T = R[n] >> 31;
 			R[n] <<= 1;

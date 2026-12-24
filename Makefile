@@ -88,6 +88,12 @@ check: all $(SIM)
 	$(CC) -O0 -w -fwrapv -fsigned-char -fshort-wchar test/int64.c -o build/int64ref
 	./build/int64ref | cmp - build/int64.txt
 	@echo PASS int64 packed words
+	$(CC) -O0 -w -fwrapv test/structs.c -o build/structsref
+	./sh4cc test/structs.c -o build/structs.o
+	$(SIMLINK) -o build/structs.bin build/simrt.o build/print.o build/structs.o
+	./build/structsref > build/structs.ref
+	$(SIM) build/structs.bin | cmp - build/structs.ref
+	@echo PASS structs
 	python3 test/abi.py 1 15
 	python3 test/cpp/check.py
 	./sh4cc cpp/sh4cpp.c -o build/sh4cpp.o

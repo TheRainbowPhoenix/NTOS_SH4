@@ -369,12 +369,27 @@ int call_area(struct Ins *x)
 	return x->src2 & 1 ? 4 * n : 4 * (n - 4); /* Microsoft leaves room for the four in registers */
 }
 
+/* jump over the literals if they would get too far away */
+void break_pool(int limit)
+{
+	int k;
+
+	if (pool_distance() <= limit)
+		return;
+	k = new_label();
+	emit_jump(0, k);
+	flush_literal_pool();
+	label_pos[k] = code_pos;
+}
+
 void emit_arguments(struct Ins *x)
 {
 	int i, v, n = x->aux - (x->src2 >> 1), pass;
 
 	for (i = 4; i < n; i++) {
 		v = call_args[x->imm + i];
+		if (i > 32)
+			break_pool(940); /* structures by value: a long row of far places */
 		if (v >= 0)
 			emit_store(4, source_reg(v, 0), 15, 4 * (i - (x->src2 & 1 ? 0 : 4)));
 	}
@@ -406,6 +421,8 @@ void emit_parameters(void)
 				continue;
 			if (x->imm >= 4) {
 				if (pass == 2) {
+					if (x->imm > 32)
+						break_pool(940);
 					emit_load(4, 0, dest_reg(x->dest), 15,
 					          arguments_at + 4 * (x->imm - (current_function->abi == ABI_MS ? 0 : 4)));
 					store_dest(x->dest);
@@ -1053,7 +1070,9 @@ void gen_function(struct Sym *f)
 			open_end = 1;
 	/* Literals still waiting for a pool are shared with the last function.
 	   Put them out here if they could end up too far away. */
-	if (pool_distance() + 4 * ir_count > 1000)
+	for (k = 0; k < ir_count && (ir[k].op == IPARAM || ir[k].op == INOP); k++)
+		;
+	if (pool_distance() + 4 * ir_count + 10 * k > 1000)
 		flush_literal_pool();
 	start = code_pos;
 	fs = fixup_count;
@@ -1101,15 +1120,14 @@ void gen_function(struct Sym *f)
 			emit_store(4, 4 + i, 15, arguments_at + 4 * i); /* their own places */
 		emit_parameters();
 		for (i = 0; i < ir_count; i++) {
-			if (pool_distance() > 880) {
+			/* a call with structures by value can be long */
+			if (pool_distance() + (ir[i].op == ICALL && ir[i].aux > 8 ? 10 * ir[i].aux : 0) > 880 &&
+			    pool_use_count) {
 				if (old_loads) {
 					redo = 1;
 					break;
 				}
-				k = new_label();
-				emit_jump(0, k);
-				flush_literal_pool();
-				label_pos[k] = code_pos;
+				break_pool(0);
 			}
 			k = code_pos;
 			select_instruction(&ir[i], return_label, i == last);
