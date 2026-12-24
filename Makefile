@@ -94,6 +94,12 @@ check: all $(SIM)
 	./build/structsref > build/structs.ref
 	$(SIM) build/structs.bin | cmp - build/structs.ref
 	@echo PASS structs
+	./sh4cc test/gnu.c -o build/gnu.o
+	$(SIMLINK) -o build/gnu.bin build/simrt.o build/softfp.o build/rt64.o build/print.o build/gnu.o
+	$(SIM) build/gnu.bin | cmp - test/gnu.txt
+	! ./sh4cc test/gnubad1.c -o build/gnubad.o
+	! ./sh4cc test/gnubad2.c -o build/gnubad.o
+	@echo PASS gnu
 	python3 test/abi.py 1 15
 	python3 test/cpp/check.py
 	./sh4cc cpp/sh4cpp.c -o build/sh4cpp.o

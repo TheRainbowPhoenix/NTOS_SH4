@@ -1,0 +1,125 @@
+SH-Compiler Toolchain                           Code Protection (-obf)
+========================================================================
+
+SH4CC can protect code instead of optimising it.  Protection is OFF by
+default and is the deliberate opposite of the optimiser: it trades speed
+and size for resistance to study.  It is a HOST-ONLY feature -- the
+self-hosting pocket compiler and the 944K arena are byte-for-byte
+unchanged, because the whole obfuscator is compiled out of the pocket
+build (#ifndef SH4CC_POCKET).  You protect a release on a PC.
+
+Everything here is verified bit-for-bit against a DSP-accurate ExQlem:
+the protected program produces exactly the same output as the plain one.
+
+
+1   Turning it on
+------------------------------------------------------------------------
+    -obf1   substitution + opaque constants + order shuffle   (~1.0x)
+    -obf2   + DSP arithmetic mixing + saturation              (~1.1x mem,
+                                                                ~5x compute)
+    -obf3   + control-flow flattening                         (~1.1-1.5x)
+    -obf4   -obf3 with the strongest DSP/saturation rates
+
+    Or choose layers one at a time:
+    -obf-subst    an op becomes an equal, longer sequence
+    -obf-opaque   opaque constants (see -obf-sat)
+    -obf-sat      constants built through a real DSP overflow (saturation)
+    -obf-dsp      integer add/sub/and/or/xor/neg/not routed through the DSP
+    -obf-dsp-rate N   percent of eligible ops mixed (default 60)
+    -obf-dsp-level N  1 per-op (default); 2 rotate the DSP accumulators
+                  (A0/Y1) so the whole register file is used; 3 also bounce
+                  each result through a rotating slot of the DSP X RAM
+                  (0xe5000000), i.e. use the X/Y memory as a scratch stack
+    -obf-mba      expand ops to Mixed Boolean-Arithmetic identities first, so
+                  one C operation becomes a knot of DSP add/sub/and/or/xor
+    -obf-smc func ship FUNC's body XOR-masked in .text; a stub unmasks it in
+                  place at run time (self-modifying code).  Applies only to a
+                  pool-free, relocation-free body; link smcrt + vmrt_asm
+    -obf-gate     harden the -obf-vm functions (see below)
+    -obf-shuffle  independent ops and blocks reordered by the seed
+    -obf-flatten  the control flow rebuilt around a dispatcher, blocks laid
+                  out in a shuffled order so the listing no longer follows
+                  the flow; some blocks become unreachable junk
+    -obf-vm func  ship FUNC as ARM Thumb-2 bytecode, JIT-ed to SH4 (below)
+    -obf-seed N   reproducible randomness; a different seed, different code
+
+
+2   The DSP layer (the centre of gravity)
+------------------------------------------------------------------------
+    -obf-dsp lowers integer work onto the SH4AL-DSP: operands go into X0/Y0
+    through LDS, a P-operation (PADD, PSUB, PXOR, PAND, POR, PNEG ...)
+    computes the result in an accumulator, and STS reads it back.  A
+    decompiler that models only the SH4 integer core sees LDS/STS/F800-pairs
+    and loses the data flow.  Logic ops are split into two halfword passes
+    because the DSP's logical operations touch only the upper word -- an
+    extra wrinkle for a reader, exact for the machine.
+
+    -obf-sat builds constants on purpose through an integer-overflow
+    saturation: with SR.S set, 0x40000000 + 0x40000000 clamps to 0x7fffffff
+    (the device-validated behaviour, confirmed by cpuprobe on an fx-CP400),
+    and the wanted value is reached from there.  The literal never appears
+    in the pool, and the code carries genuine saturating arithmetic -- the
+    poorly documented corner the request asked to exercise.
+
+    SR.S is 0 in ordinary SH4CC output, so the layer sets it only around the
+    saturating step and clears it again.  DSP data registers (X0,X1,Y0,Y1,
+    A0,A1,M0,M1,DSR) are treated as scratch; SH4CC never uses them otherwise.
+    The target must run with SR.DSP = 1 (the ClassPad OS already does).
+
+
+3   The VM layer (-obf-vm)
+------------------------------------------------------------------------
+    A function of the form  T f(a,b,c){ return EXPR; }  (up to three int
+    parameters; EXPR using + - & | ^ << >> and 8-bit constants) is not
+    compiled to SH4 at all.  SH4CC translates it to 16-bit ARM Thumb-2
+    big-endian bytecode and emits, in its place, a thunk that calls
+    __vm_run() with the bytecode blob.  At run time __vm_run (in vmrt.c)
+    decodes the Thumb-2 and JITs it to SH4 in a scratch RAM buffer, flushes
+    the I-cache (OCBWB + ICBI) and runs it -- the gpSP / vxGOS technique.
+
+    Thumb-2 was chosen because its 16-bit encodings look tantalisingly close
+    to SuperH, to throw a reverse engineer off.  A static SH4 tool sees only
+    the small JIT and an opaque blob.
+
+    To use it, compile with -obf-vm NAME and link vmrt.o and vmrt_asm.o:
+        sh4cc -obf-vm white app.c -o app.o
+        shlink -f elf -base 0x8c010000 -e _start boot.o app.o vmrt.o vmrt_asm.o
+    A function outside the supported shape is compiled normally (no error),
+    so -obf-vm is always safe to pass.  The reference JIT recompiles on every
+    call; cache the buffer per blob for hot functions.
+
+
+4   Hardened VM (-obf-gate): anti-copy / anti-debug
+------------------------------------------------------------------------
+    With -obf-gate a -obf-vm function is shipped ENCRYPTED and run by
+    __vm_hrun (vmhard.c), which:
+      - hashes the encrypted blob (FNV-1a) against an embedded expected hash;
+      - folds in a value produced by a UBC break handler -- a HARDWARE
+        exception gate.  A debugger that owns the UBC, or that steps past the
+        gate, leaves the value wrong;
+      - measures its own run time with the performance counter; single-stepping
+        inflates it past a ceiling;
+      - decrypts the blob into the DSP X RAM with key XOR keystream XOR the
+        combined correction -- which is 0 only when nothing was tampered;
+      - JITs the decrypted Thumb-2 into IL RAM ("pram") and runs it.
+    If the blob is patched, the UBC is stolen, or execution is single-stepped,
+    every byte decrypts wrong and the function computes garbage.  The decrypt /
+    gate / JIT run once per blob; the result stays in IL RAM.
+    Link: vmhard.o vmrt.o vmrt_asm.o vmhard_asm.o.
+
+    What is NOT done: the relocate-to-separate-RAM second stage of an arbitrary
+    SH4 function, and a BTU (J_JP) dispatch, are not automatic compiler layers.
+    The VM already materialises non-native code into executable RAM at run
+    time, and -obf-smc rewrites real SH4 code in place, which cover the intent.
+
+
+5   Guarantees and limits
+------------------------------------------------------------------------
+    - Output is correct: checked against the plain build on ExQlem across
+      every layer, 7+ seeds, two workloads.
+    - Protected code is bigger and slower; see the ratios above and
+      RESULTS.TXT.  Shuffle and substitution are nearly free; saturation and
+      DSP cost most on compute-bound code.
+    - DSP and VM layers assume the DSP registers / a scratch RAM buffer are
+      free for the protected function, and SR.DSP = 1.
+    - The pocket (on-device, self-hosting) compiler contains none of this.

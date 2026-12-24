@@ -896,22 +896,30 @@ struct Node *copy_initializer(struct Sym *s, struct Type *type)
 	return new_copy(new_variable(s), new_variable(source), type);
 }
 
+/* (type){ ... } outside a function: an object without a name */
+struct Node *file_literal(struct Type *type)
+{
+	struct Sym *s = new_global_symbol("", SGLOBAL, type);
+
+	if (open_array)
+		compile_error("give the array with this compound literal a size");
+	s->section = REL_DATA;
+	s->offset = define_data_object(&type);
+	s->type = type;
+	s->defined = 1;
+	s->is_static = 1;
+	return new_variable(s);
+}
+
 /* (type){ ... } */
 struct Node *parse_compound_literal(struct Type *type)
 {
 	struct Node *n, *v;
 
+	if (!in_function)
+		return file_literal(type);
 	if (!is_aggregate(type))
 		compile_error("compound literal of a simple type");
-	if (!in_function) { /* a static object without a name */
-		if (open_array)
-			compile_error("compound literal in an array without a size");
-		v = new_variable(new_symbol("", SGLOBAL, type));
-		v->sym->section = REL_DATA;
-		v->sym->offset = define_data_object(&type);
-		v->sym->type = v->type = type;
-		return v;
-	}
 	v = new_temp(type);
 	n = copy_initializer(v->sym, type);
 	v = new_variable(v->sym);
@@ -954,6 +962,24 @@ void parse_local_declaration(struct Node **head, struct Node **tail)
 			next_declarator();
 		}
 		next_token();
+		return;
+	}
+	if (accept("__auto_type")) { /* GNU: the type of its value */
+		for (is_static = 0; is_static <= token_length; is_static++)
+			name[is_static] = token_text[is_static];
+		next_token();
+		expect("=");
+		init = parse_assignment();
+		type = init->type->kind == TARR ? pointer_to(init->type->base) : init->type;
+		s = new_symbol(name, SLOCAL, type);
+		s->next = locals;
+		locals = s;
+		s->next_local = current_function->locals;
+		current_function->locals = s;
+		init = is_aggregate(type) ? new_copy(new_variable(s), init, type)
+		                          : new_assign(new_variable(s), convert_value(init, type));
+		append_statement(head, tail, new_node(SEXPR, init, 0));
+		expect(";");
 		return;
 	}
 	saw_extern = 0;
@@ -1041,6 +1067,96 @@ struct Node *parse_block(void)
 	return block;
 }
 
+/* __asm__ volatile ("text" : "=r"(result) : : "memory");
+   The text becomes a small function of its own, emitted at the end of the file, and
+   the statement calls it. So there are no inputs, and what it changes is what any
+   call may change. The result leaves in r0. */
+struct Node *parse_asm_statement(void)
+{
+	struct Node *call, *result = 0;
+	struct Sym *s;
+	char text[256], name[16];
+	int i, n = 0;
+
+	skip_qualifiers();
+	expect("(");
+	for (; token_kind == KSTR; next_token())
+		for (i = 0; i < token_length; i++) {
+			if (n > 250)
+				compile_error("too much assembly");
+			if (token_text[i] == '%' && token_text[i + 1] == '0')
+				text[n++] = 'r';
+			else
+				text[n++] = token_text[i];
+		}
+	text[n] = 0;
+	if (accept(":") && token_kind == KSTR) {
+		if (token_text[0] != '=')
+			compile_error("__asm__ statements cannot have inputs");
+		next_token();
+		expect("(");
+		result = parse_expression();
+		expect(")");
+	}
+	if (accept(":") && token_kind == KSTR)
+		compile_error("__asm__ statements cannot have inputs");
+	if (accept(":"))
+		for (; token_kind == KSTR; accept(",")) {
+			/* r8 to r14 and pr belong to the caller */
+			if (string_equal(token_text, "pr") ||
+			    (token_text[0] == 'r' && (token_length == 3 || token_text[1] > '7')))
+				compile_error("__asm__ statements cannot change r8 to r14 or pr");
+			next_token();
+		}
+	expect(")");
+	expect(";");
+	for (i = 0; i < inline_count && !string_equal(inline_text[i], text); i++)
+		;
+	name[0] = '=';
+	name[1] = 'a';
+	name[2] = '0' + i / 10;
+	name[3] = '0' + i % 10;
+	name[4] = 0;
+	if (i == inline_count) {
+		if (inline_count == INLINE_MAX)
+			compile_error("too many __asm__ statements");
+		inline_text[inline_count] = intern_string(text, n);
+		inline_sym[inline_count] = add_global(name, SFUNC, type_uint);
+		inline_sym[inline_count++]->is_static = 1;
+	}
+	s = inline_sym[i];
+	call = new_node(NCALL, 0, 0);
+	call->sym = s;
+	call->type = type_uint;
+	if (result)
+		call = new_assign(result, call);
+	return new_node(SEXPR, call, 0);
+}
+
+/* the functions of the __asm__ statements */
+void gen_asm_statements(void)
+{
+	char *p, *q;
+	int i;
+
+	for (i = 0; i < inline_count; i++) {
+		asm_line_count = 0;
+		for (p = inline_text[i]; *p; p = *q ? q + 1 : q) {
+			for (q = p; *q && *q != '\n' && *q != ';'; q++)
+				;
+			asm_lines[asm_line_count++] = intern_string(p, q - p);
+		}
+		asm_lines[asm_line_count++] = "rts";
+		asm_lines[asm_line_count++] = "nop";
+		asm_lines[asm_line_count++] = 0;
+		inline_sym[i]->body = new_node(SASM, 0, 0);
+		inline_sym[i]->body->value = 0;
+		inline_sym[i]->params = inline_sym[i]->locals = 0;
+		inline_sym[i]->defined = 1;
+		gen_function(inline_sym[i]);
+	}
+}
+
 struct Node *parse_condition(void)
 {
 	struct Node *n;
@@ -1089,6 +1205,8 @@ struct Node *parse_statement(void)
 		return parse_block();
 	if (accept(";"))
 		return new_node(SBLOCK, 0, 0);
+	if (accept("__asm__"))
+		return parse_asm_statement();
 	if (accept("_Static_assert")) {
 		parse_static_assert();
 		return new_node(SBLOCK, 0, 0);
@@ -1444,7 +1562,12 @@ int parse_function(struct Type *result, char *name, int is_static)
 		}
 	va_next = 0;
 	f->defined = 1;
-	gen_function(f);
+#ifndef SH4CC_POCKET
+	if (obf.on && (obf.mask & OBF_SMC) && obf_smc_wanted(f))
+		obf_smc_function(f);
+	else
+#endif
+		gen_function(f);
 	/* Save return type before freeing locals */
 	f->type = type_int;
 	if (result >= types && result < types + type_count)

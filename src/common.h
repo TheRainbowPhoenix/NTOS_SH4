@@ -214,3 +214,45 @@ int in_function, local_symbols, local_types, local_pool;
 #define ASM_LINE_MAX 400
 char *asm_lines[ASM_LINE_MAX];
 int asm_line_count, declared_asm;
+/* texts of __asm__ statements and the functions made of them */
+#define INLINE_MAX 24
+char *inline_text[INLINE_MAX];
+struct Sym *inline_sym[INLINE_MAX];
+int inline_count;
+
+#ifndef SH4CC_POCKET
+enum {
+	OBF_SUBST = 1,
+	OBF_OPAQUE = 2,
+	OBF_DSP = 4,
+	OBF_SHUFFLE = 8,
+	OBF_FLATTEN = 16,
+	OBF_EXC = 32,
+	OBF_UNPACK = 64,
+	OBF_BTU = 128,
+	OBF_VM = 256,
+	OBF_MBA = 512,
+	OBF_SMC = 1024
+};
+struct Obf {
+	int on;      /* any protection at all */
+	int mask;    /* which layers */
+	int level;   /* 0..4, for reporting */
+	int dsp_rate;    /* percent of eligible ops routed through the DSP */
+	int subst_rate;  /* percent of eligible ops substituted */
+	int opaque_rate; /* percent of branch points given an opaque guard */
+	unsigned seed;   /* reproducible randomness */
+	unsigned state;  /* PRNG state */
+	int sat;         /* use SR.S saturation detours and opaque constants */
+	int mba_rate;    /* percent of ops expanded to Mixed Boolean-Arithmetic */
+	int dsp_level;   /* 1 per-op, 2 multi-register, 3 X/Y RAM scratch stack */
+	int vm_hard;        /* -obf-gate: hardened encrypted VM */
+	char *vm_names[16]; /* functions to run under the VM */
+	int vm_count;
+	char *smc_names[16]; /* functions to self-modify */
+	int smc_count;
+};
+extern struct Obf obf;
+void obf_smc_function(struct Sym *f);
+int obf_smc_wanted(struct Sym *f);
+#endif

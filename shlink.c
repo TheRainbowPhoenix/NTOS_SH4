@@ -6,8 +6,14 @@
 #include "rt/rsp.h"
 #include "asm/elf.c"
 
-#define ARENA_MAX        786432 /* all input files */
+/* all input files: the pocket model leaves room in 944K, a PC has more */
+#ifdef __SH4CC__
+#define ARENA_MAX        786432
 #define OBJECT_MAX       192
+#else
+#define ARENA_MAX        8388608
+#define OBJECT_MAX       400
+#endif
 #define GLOBAL_MAX       3072
 #define LIBRARY_MAX      8
 #define EDL_ORIGIN       0x8C700000

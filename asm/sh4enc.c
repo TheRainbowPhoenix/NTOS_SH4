@@ -375,11 +375,11 @@ int sh4_dsp_register(char *name)
 	return i + 6;
 }
 
-/* "@-R4" "@R4" "@R4+" "@R4+R8": returns mode 0, 4, 8 or 12 and the register */
+/* "@-R4" "@R4" "@R4+" "@R4+R8" "@R6+R9": returns mode 0, 4, 8, 12 or 13 and the register */
 int sh4_address(char *s, int *reg)
 {
 	int pre = 0;
-	int r;
+	int r, mode;
 
 	if (*s != '@')
 		return -1;
@@ -401,9 +401,8 @@ int sh4_address(char *s, int *reg)
 	s++;
 	if (!*s)
 		return 8;
-	if (sh4_pick("R8", s) == 0)
-		return 12;
-	return -1;
+	mode = sh4_pick("R8 R9", s);
+	return mode < 0 ? -1 : 12 + mode;
 }
 
 /* MOVX/MOVY/MOVS: the instruction word, or -1 */
@@ -413,16 +412,16 @@ int sh4_move(char *mnemonic, char *operands)
 	int store, mode, reg, a, d;
 	int kind, is_long;
 
-	kind = sh4_pick("MOVX.W MOVX.L MOVY.W MOVS.W MOVS.L", mnemonic);
+	kind = sh4_pick("MOVX.W MOVX.L MOVY.W MOVY.L MOVS.W MOVS.L", mnemonic);
 	if (kind < 0 || sh4_split(operands, part) != 2)
 		return -1;
 	store = part[0][0] != '@';
 	mode = sh4_address(part[store], &reg);
-	if (mode < 0)
-		return -1;
-	if (kind >= 3) { /* MOVS */
-		is_long = kind == 4;
-		if (mode == 12 || reg < 2 || reg > 5)
+	if (mode < 0 || (mode == 13) != ((kind == 2 || kind == 3) && mode > 11))
+		return -1; /* R8 counts for X and S, R9 for Y */
+	if (kind >= 4) { /* MOVS */
+		is_long = kind == 5;
+		if (reg < 2 || reg > 5)
 			return -1;
 		d = sh4_dsp_register(part[1 - store]);
 		if (d < 0)
@@ -439,9 +438,9 @@ int sh4_move(char *mnemonic, char *operands)
 	}
 	a = reg == 6 ? 0 : reg == 7 ? 1 : reg == 2 ? 2 : reg == 3 ? 3 : -1;
 	d = sh4_pick(store ? "A0 A1 Y0 Y1" : "Y0 Y1 X0 X1", part[1 - store]);
-	if (a < 0 || d < 0 || mode != 4)
+	if (a < 0 || d < 0 || mode == 0)
 		return -1;
-	return 0xF000 | (a << 8) | (d << 6) | (store << 4) | 1;
+	return 0xF000 | (a << 8) | (d << 6) | ((kind == 3) << 5) | (store << 4) | (mode >> 2);
 }
 
 /* DSP word 2. Condition 0 plain, 1 DCT, 2 DCF */
@@ -452,6 +451,14 @@ int sh4_operation(char *mnemonic, char *operands, int condition)
 	int low, high, se, sf;
 
 	n = sh4_split(operands, part);
+	op = sh4_pick("PSHL PSHA", mnemonic);
+	if (op >= 0 && n == 2 && part[0][0] == '#') { /* by a constant, -32 to 32 or -16 to 16 */
+		d = sh4_dsp_register(part[1]);
+		high = op ? 32 : 16;
+		if (condition || d < 0 || !sh4_number(part[0] + 1, &low) || low < -high || low > high)
+			return -1;
+		return (op << 12) | ((low & 127) << 4) | d;
+	}
 	op = sh4_pick("PADD PSUB PAND POR PXOR PSHA PSHL PADDC PSUBC", mnemonic);
 	if (op >= 0) {
 		if (n != 3 || (condition && op >= 7))
@@ -494,7 +501,7 @@ int sh4_operation(char *mnemonic, char *operands, int condition)
 			low |= sx << 6;
 		else {
 			sy = sh4_pick("Y0 Y1 M0 M1", part[0]);
-			if (sy < 0 || (op == 7))
+			if (sy < 0)
 				return -1;
 			high += 0x20;
 			low = (sy << 4) | (op == 6 ? 0x40 : 0);
@@ -533,12 +540,12 @@ int sh4_operation(char *mnemonic, char *operands, int condition)
 		return 0x4000 | (se << 10) | (sf << 8) | (d << 2);
 	}
 	op = sh4_pick("PSTS PLDS", mnemonic);
-	if (op >= 0 && n == 2 && !condition) {
+	if (op >= 0 && n == 2) {
 		sx = sh4_pick("MACH MACL", part[op]);
 		d = sh4_dsp_register(part[1 - op]);
 		if (sx < 0 || d < 0)
 			return -1;
-		return ((0xCD + sx * 16 + op * 32) << 8) | d;
+		return ((0xCD + condition + sx * 16 + op * 32) << 8) | d;
 	}
 	return -1;
 }
@@ -599,7 +606,8 @@ int sh4_encode(char *text, int pc, int *words)
 	int condition = 0;
 	int operation = -1;
 	int moves = 0;
-	int w;
+	int seen = 0; /* transfers on X: 1, on Y: 2 */
+	int w, w_is;
 	int used = 0;
 	char *s = text;
 
@@ -617,7 +625,7 @@ int sh4_encode(char *text, int pc, int *words)
 	for (i = n; i < 12; i++)
 		word[i] = "";
 	/* single integer instruction (also the P.. ones such as PREF) */
-	if (sh4_pick("DCT DCF NOPX NOPY MOVX.W MOVX.L MOVY.W MOVS.W MOVS.L", word[0]) <
+	if (sh4_pick("DCT DCF NOPX NOPY MOVX.W MOVX.L MOVY.W MOVY.L MOVS.W MOVS.L", word[0]) <
 	        0 &&
 	    n <= 2) {
 		/* the DSP parsers split operands in place, so integer is tried first */
@@ -648,7 +656,11 @@ int sh4_encode(char *text, int pc, int *words)
 	} else if (condition)
 		return -1;
 	while (i < n) {
-		if (sh4_pick("NOPX NOPY", word[i]) >= 0) {
+		w_is = sh4_pick("NOPX NOPY", word[i]) + 1;
+		if (w_is) {
+			if (seen & w_is)
+				return -1;
+			seen |= w_is;
 			i++;
 			used++;
 			continue;
@@ -660,9 +672,11 @@ int sh4_encode(char *text, int pc, int *words)
 		if (sh4_upper(word[i][3]) == 'S' && (n != 2 || operation >= 0))
 			return -1;
 		/* a combined transfer needs MOVX.W on R4/R5 and MOVY.W on R6/R7 */
-		if (moves && ((moves & 0x110) || (w & 0x200) || sh4_upper(word[i][3]) != 'Y'))
+		w_is = sh4_upper(word[i][3]) == 'X' ? 1 : 2;
+		if ((seen & w_is) || ((n != 2 || operation >= 0) && (w & (w_is == 1 ? 0x150 : 0x2A0))))
 			return -1;
 		moves |= w & 0x7FF;
+		seen |= w_is;
 		used++;
 		i += 2;
 		if (operation < 0 && n == 2) {

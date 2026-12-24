@@ -240,6 +240,7 @@ void compile_unit(void)
 	next_token();
 	for (int pg = -1; token_kind != KEOF; need_progress(&pg))
 		parse_toplevel();
+	gen_asm_statements();
 	file_name = 0;
 	line = 0;
 	flush_literal_pool();

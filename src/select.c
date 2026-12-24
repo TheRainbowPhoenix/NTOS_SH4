@@ -486,6 +486,160 @@ void select_branch(struct Ins *x, int return_label)
 		emit_jump(k, x->label);
 }
 
+#ifndef SH4CC_POCKET
+/* DSP-mixed lowering of an integer ALU op: the datapath goes through the
+ * SH4AL-DSP (X0/Y0/A0 and friends) instead of the plain core op, but the
+ * result left in register d is bit-for-bit the same.  Verified against a
+ * DSP-accurate ExQlem.  r0/r1 are free scratch here (caller-saved, and the
+ * op's own result has not been produced yet).  See src/obfusc.c. */
+void emit_dsp_lds(int reg, char *dsp) /* LDS Rn,dsp */
+{
+	int code = dsp[0] == 'A' ? 0x407A : dsp[0] == 'X' ? (dsp[1] == '0' ? 0x408A : 0x409A)
+	                                                   : (dsp[1] == '0' ? 0x40AA : 0x40BA);
+	emit16(code | (reg << 8));
+}
+
+void emit_dsp_sts(char *dsp, int reg) /* STS dsp,Rn */
+{
+	int code = dsp[0] == 'A' ? 0x007A : dsp[0] == 'X' ? (dsp[1] == '0' ? 0x008A : 0x009A)
+	                                                   : (dsp[1] == '0' ? 0x00AA : 0x00BA);
+	emit16(code | (reg << 8));
+}
+
+/* a P-operation with no X/Y memory transfer: 0xF800 prefix then the op word */
+void emit_dsp_p(int opword)
+{
+	emit16(0xF800);
+	emit16(opword);
+	mark_code(code_pos - 4, DSP_PAIR);
+}
+
+/* P-op word for the three-operand ALU: sx in {X0=0,X1=1,A0=2,A1=3},
+ * sy in {Y0=0,Y1=1,M0=2,M1=3}, dest is the raw DSP register number. */
+#define PW(high, sx, sy, d) (((high) << 8) | ((sx) << 6) | ((sy) << 4) | (d))
+#define DA0 7  /* A0: STS-able */
+#define DX1 9  /* X1: STS-able, second scratch accumulator */
+#define DY1 11 /* Y1: STS-able, rotated accumulator at dsp-level >= 2 */
+
+int obf_dsp_rot; /* spreads DSP register / X-RAM slot use across ops */
+
+/* dsp-level >= 3: bounce a value through the DSP's X RAM, so the datapath runs
+ * through the X/Y memory (a scratch stack) and not just registers. Identity. */
+void emit_dsp_xram(int d)
+{
+	int p;
+
+	for (p = 0; p == d; p++)
+		;
+	emit_push(p);
+	emit_load_const(p, 0xe5000000 + (obf_dsp_rot & 31) * 4); /* X RAM slot */
+	emit16(0x2002 | (p << 8) | (d << 4)); /* mov.l d,@p  (store to X RAM) */
+	emit16(0x6002 | (d << 8) | (p << 4)); /* mov.l @p,d  (reload)        */
+	emit_pop(p);
+}
+
+#define SH_SHLL16(n) (0x4028 | ((n) << 8))
+#define SH_SHLR16(n) (0x4029 | ((n) << 8))
+
+void emit_dsp_alu(int op, int d, int a, int b)
+{
+	int hi, s, acc;
+	char *accn;
+
+	obf_dsp_rot++;
+	/* dsp-level >= 2: rotate the result accumulator so the DSP register file
+	 * is used broadly (A0 and Y1), not one fixed accumulator. */
+	if (obf.dsp_level >= 2 && (obf_dsp_rot & 1)) {
+		acc = DY1;
+		accn = "Y1";
+	} else {
+		acc = DA0;
+		accn = "A0";
+	}
+	if (op == INEG || op == INOT) {
+		emit_dsp_lds(a, "X0");
+		emit_dsp_p(PW(0xC9, 0, 0, acc)); /* PNEG X0,acc -> -a */
+		emit_dsp_sts(accn, d);
+		if (op == INOT)
+			emit_add_imm(d, -1); /* ~a = -a - 1 */
+		if (obf.dsp_level >= 3)
+			emit_dsp_xram(d);
+		return;
+	}
+	if (op == IADD || op == ISUB) {
+		emit_dsp_lds(a, "X0");
+		emit_dsp_lds(b, "Y0");
+		emit_dsp_p(PW(op == IADD ? 0xB1 : 0xA1, 0, 0, acc)); /* PADD/PSUB */
+		emit_dsp_sts(accn, d);
+		if (obf.dsp_level >= 3)
+			emit_dsp_xram(d);
+		return;
+	}
+	/* IAND/IOR/IXOR: the DSP logic ops touch the upper word only, so each
+	 * half is done on its own and the two are stitched back together.  One
+	 * scratch register (any one that is not the destination) is borrowed on
+	 * the stack; the source registers are never written. */
+	hi = op == IAND ? 0x95 : op == IOR ? 0xB5 : 0xA5;
+	for (s = 0; s == d || s == a || s == b; s++) /* a scratch distinct from all */
+		;
+	emit_push(s);
+	emit_dsp_lds(a, "X0"); /* high half straight from a, b */
+	emit_dsp_lds(b, "Y0");
+	emit_dsp_p(PW(hi, 0, 0, DA0)); /* A0 = (a OP b) in bits 16..31 */
+	emit_mov(s, a);
+	emit16(SH_SHLL16(s));
+	emit_dsp_lds(s, "X0"); /* X0 = a << 16 */
+	emit_mov(s, b);
+	emit16(SH_SHLL16(s));
+	emit_dsp_lds(s, "Y0");          /* Y0 = b << 16 */
+	emit_dsp_p(PW(hi, 0, 0, DX1));  /* X1 = (a_lo OP b_lo) in bits 16..31 */
+	emit_dsp_sts("X1", s);
+	emit16(SH_SHLR16(s));  /* s = low half in bits 0..15 (logical) */
+	emit_dsp_sts("A0", d); /* d = high half; d != s */
+	emit_rr(0x200B, d, s); /* OR s into d */
+	emit_pop(s);
+	if (obf.dsp_level >= 3)
+		emit_dsp_xram(d);
+}
+#endif
+
+#ifndef SH4CC_POCKET
+/* An opaque constant built through a real SH4AL-DSP saturation.  With SR.S
+ * set, 0x40000000 + 0x40000000 overflows and the DSP clamps it to 0x7fffffff
+ * (the device-validated behaviour); the wanted value is then reached by an
+ * exact subtraction.  So the literal never appears in the pool and the code
+ * carries a genuine integer-overflow saturation.  SR.S is 0 in ordinary
+ * sh4cc output, so setting then clearing it restores the state. */
+void emit_sat_const(int d, int val)
+{
+	int s1, s2;
+
+	for (s1 = 0; s1 == d; s1++)
+		;
+	for (s2 = 0; s2 == d || s2 == s1; s2++)
+		;
+	emit_push(s1);
+	emit_push(s2);
+	emit16(0x0002 | (s1 << 8));           /* stc sr,s1 */
+	emit_mov_imm(s2, 2);
+	emit_rr(0x200B, s1, s2);              /* or s2,s1  (set S) */
+	emit16(0x400E | (s1 << 8));           /* ldc s1,sr */
+	emit_load_const(d, 0x40000000);
+	emit_dsp_lds(d, "X0");
+	emit_dsp_lds(d, "Y0");
+	emit_dsp_p(PW(0xB1, 0, 0, DA0));      /* PADD -> saturates to 0x7fffffff */
+	emit16(0x0002 | (s1 << 8));           /* stc sr,s1 */
+	emit_mov_imm(s2, -3);                 /* ~2 */
+	emit_rr(0x2009, s1, s2);              /* and s2,s1 (clear S) */
+	emit16(0x400E | (s1 << 8));           /* ldc s1,sr */
+	emit_dsp_sts("A0", d);                /* d = 0x7fffffff */
+	emit_load_const(s1, 0x7fffffff - val);
+	emit_rr(0x3008, d, s1);               /* d = d - (0x7fffffff - val) = val */
+	emit_pop(s2);
+	emit_pop(s1);
+}
+#endif
+
 void select_instruction(struct Ins *x, int return_label, int last)
 {
 	int d, a, b, i, k;
@@ -496,6 +650,13 @@ void select_instruction(struct Ins *x, int return_label, int last)
 	case IADDRL:
 		if (spill_slot[x->dest] < -1)
 			break; /* every use loads it again */
+#ifndef SH4CC_POCKET
+		if (x->op == IIMM && (x->aux & OBF_SATBIT) && !x->sym) {
+			emit_sat_const(dest_reg(x->dest), x->imm);
+			store_dest(x->dest);
+			break;
+		}
+#endif
 		emit_known(dest_reg(x->dest), x);
 		store_dest(x->dest);
 		break;
@@ -527,6 +688,13 @@ void select_instruction(struct Ins *x, int return_label, int last)
 		d = dest_reg(x->dest);
 		a = source_reg(x->src1, 0);
 		b = source_reg(x->src2, 1);
+#ifndef SH4CC_POCKET
+		if ((x->aux & OBF_DSPBIT) && obf_dsp_can(x->op)) {
+			emit_dsp_alu(x->op, d, a, b);
+			store_dest(x->dest);
+			break;
+		}
+#endif
 		if (d == b && d != a) {
 			if (x->op == ISUB) {
 				emit_rr(0x600B, d, d);
@@ -551,8 +719,16 @@ void select_instruction(struct Ins *x, int return_label, int last)
 		break;
 	case INEG:
 	case INOT:
-		emit_rr(x->op == INEG ? 0x600B : 0x6007, dest_reg(x->dest),
-		        source_reg(x->src1, 0));
+		d = dest_reg(x->dest);
+		a = source_reg(x->src1, 0);
+#ifndef SH4CC_POCKET
+		if (x->aux & OBF_DSPBIT) {
+			emit_dsp_alu(x->op, d, a, 0);
+			store_dest(x->dest);
+			break;
+		}
+#endif
+		emit_rr(x->op == INEG ? 0x600B : 0x6007, d, a);
 		store_dest(x->dest);
 		break;
 	case IEXT:
@@ -987,6 +1163,10 @@ void gen_function(struct Sym *f)
 		return;
 	}
 	current_function = f;
+#ifndef SH4CC_POCKET
+	if (obf.on && (obf.mask & OBF_VM) && obf_vm_wanted(f) && obf_emit_vm(f))
+		return;
+#endif
 	ir_count = 0;
 	vreg_count = 0;
 	call_arg_count = 0;
@@ -1051,6 +1231,9 @@ void gen_function(struct Sym *f)
 	simplify_branches(return_label);
 	out = place_locals();
 	optimize();
+#ifndef SH4CC_POCKET
+	obf_transform(f, return_label);
+#endif
 	find_tail_calls(frame + variadic + 1);
 	leaf = 1;
 	for (i = 0; i < ir_count; i++)

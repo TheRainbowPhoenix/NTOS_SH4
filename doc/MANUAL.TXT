@@ -115,6 +115,20 @@ SH-Compiler Toolchain                                      User's Guide
                 a union holding its type, name... in a macro, and
                 __attribute__((packed)) on an enum, which makes it one or
                 two bytes. 0x1.8p+3 is a hexadecimal float.
+                __auto_type. (type){ } also at file scope. In a function
+                __asm__ volatile ("text" : "=r"(x)); with one result at
+                most and no inputs. It costs a call, and may change r0
+                to r7 but not r8 to r14 or pr.
+
+    Protect     -obf1..-obf4 turn on code protection (off by default; the
+                opposite of the optimiser). Or pick layers: -obf-subst,
+                -obf-opaque, -obf-sat, -obf-dsp [-obf-dsp-rate N], -obf-shuffle,
+                -obf-flatten. -obf-sat and -obf-dsp route integer work through
+                the SH4AL-DSP, saturation and all. -obf-vm func ships one
+                simple "return expr;" function as ARM Thumb-2 big-endian
+                bytecode, JIT-ed to SH4 at run time (link vmrt). -obf-seed N
+                makes the output reproducible. Host builds only; the pocket
+                compiler is unchanged. See OBFUSCATION.TXT.
 
     Not here    double is a float. A function that spells out the
                 function pointer it returns (give the type a name

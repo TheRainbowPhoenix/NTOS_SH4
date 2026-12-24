@@ -21,6 +21,7 @@
 #include "src/irgen.c"
 #include "src/regalloc.c"
 #include "src/optimize.c"
+#include "src/obfusc.c"
 #include "src/select.c"
 
 /* Object writer */
@@ -166,6 +167,12 @@ static int tool_main(int argc, char **argv)
 			if (include_dir_count >= 16)
 				compile_error("too many -I options");
 			include_dirs[include_dir_count++] = arg[2] ? arg + 2 : argv[++i];
+#ifndef SH4CC_POCKET
+		} else if (arg[0] == '-' && arg[1] == 'o' && arg[2] == 'b' && arg[3] == 'f') {
+			int used;
+			obf_option(arg, i + 1 < argc ? argv[i + 1] : 0, &used);
+			i += used;
+#endif
 		} else if (arg[0] == '-' && arg[1] != 'c') {
 			error_detail(arg);
 			compile_error(": unknown option");
@@ -175,6 +182,11 @@ static int tool_main(int argc, char **argv)
 	if (!input || !output) {
 		print_text(
 		    "usage: sh4cc [-I dir] [-D name] [-abi gcc|shc|ms] [-map] [-list file.lis] [-P] input.c -o output.obj\n");
+#ifndef SH4CC_POCKET
+		print_text(
+		    "  protect: [-obf1..4 | -obf-{subst,opaque,sat,dsp,mba,shuffle,flatten}] [-obf-dsp-rate N] [-obf-dsp-level 1..3]\n"
+		    "           [-obf-vm func] [-obf-gate] [-obf-smc func] [-obf-seed N]\n");
+#endif
 		return 2;
 	}
 	output_path = output;
@@ -190,6 +202,9 @@ static int tool_main(int argc, char **argv)
 		return 0;
 	}
 	want_listing = listing != 0;
+#ifndef SH4CC_POCKET
+	obf_begin();
+#endif
 	compile_unit();
 	write_object(output);
 

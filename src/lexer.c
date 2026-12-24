@@ -35,7 +35,7 @@ enum {
 	KEY_VOLATILE,
 	KEY_ATTRIBUTE,
 	KEY_DECLSPEC,
-	KEY_TYPE = 39
+	KEY_TYPE = 40
 };
 char *keywords[] = {
     "const",    "signed",    "inline",   "register",      "far",
@@ -45,7 +45,7 @@ char *keywords[] = {
     "__inline", "static",    "extern",   "volatile",      "__attribute__",
     "__declspec", "__int64", "int",     "char",     "void",          "short",
     "long",     "unsigned",  "struct",   "union",         "enum",
-    "typedef",  "float",     "double",   "if",            "else",
+    "typedef",  "float",     "double",   "__auto_type", "if",            "else",
     "while",    "for",       "do",       "return",        "break",
     "continue", "switch",    "case",     "default",       "goto",
     "sizeof",   0};
